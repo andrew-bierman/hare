@@ -10,6 +10,7 @@ import {
 import { defineOperation, OperationError } from './operation'
 
 const HTTP_METHODS = OPENAPI_HTTP_METHODS
+const WHITESPACE_RE = /\s+/
 
 export const SearchOpenApiQuery = z.object({
 	query: z
@@ -96,13 +97,14 @@ export function searchOpenApiDocument(
 	input: SearchOpenApiQuery,
 ): SearchOpenApiOutput {
 	const entries = openApiIndexOf(spec)
-	const tokens = (input.query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+	const rawQuery = input.query?.trim()
+	const tokens = rawQuery ? rawQuery.toLowerCase().split(WHITESPACE_RE) : []
 	const methodFilter = input.method?.toUpperCase()
 	const pathPrefix = input.pathPrefix?.trim()
 	const includeSchemas = input.includeSchemas ?? false
 	const limit = input.limit ?? 20
 
-	const scored: Array<{ score: number; match: ReturnType<typeof matchOf> }> = []
+	const scored: Array<{ score: number; entry: OpenApiIndexEntry }> = []
 
 	for (const entry of entries) {
 		if (pathPrefix && !entry.path.startsWith(pathPrefix)) continue
@@ -110,7 +112,14 @@ export function searchOpenApiDocument(
 
 		let score = 1
 		if (tokens.length > 0) {
-			if (!tokens.every((t) => entry.haystack.includes(t))) continue
+			let matched = true
+			for (const t of tokens) {
+				if (!entry.haystack.includes(t)) {
+					matched = false
+					break
+				}
+			}
+			if (!matched) continue
 
 			score = 0
 			for (const t of tokens) {
@@ -121,14 +130,21 @@ export function searchOpenApiDocument(
 			}
 		}
 
-		scored.push({ score, match: matchOf(entry, includeSchemas) })
+		scored.push({ score, entry })
 	}
 
-	scored.sort((a, b) => b.score - a.score || a.match.path.localeCompare(b.match.path))
+	scored.sort((a, b) => b.score - a.score || a.entry.path.localeCompare(b.entry.path))
+
+	const take = Math.min(limit, scored.length)
+	const endpoints: Array<ReturnType<typeof matchOf>> = []
+	for (let i = 0; i < take; i++) {
+		const item = scored[i]
+		if (item) endpoints.push(matchOf(item.entry, includeSchemas))
+	}
 
 	return {
 		totalMatches: scored.length,
-		endpoints: scored.slice(0, limit).map((s) => s.match),
+		endpoints,
 	}
 }
 

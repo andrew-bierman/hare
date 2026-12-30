@@ -26,4 +26,15 @@ describe('openapi search query booleans', () => {
 		const { endpoints } = await search('query=provider-keys&includeSchemas=true')
 		expect(endpoints.some((e) => e.responseSchema !== null)).toBe(true)
 	})
+
+	it('respects limit while reporting full totalMatches count', async () => {
+		const res = await api.handle(new Request('https://hare.test/api/v1/openapi/search?limit=3'))
+		expect(res.status).toBe(200)
+		const body = (await res.json()) as {
+			totalMatches: number
+			endpoints: Array<{ path: string }>
+		}
+		expect(body.endpoints).toHaveLength(3)
+		expect(body.totalMatches).toBeGreaterThan(3)
+	})
 })

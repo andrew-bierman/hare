@@ -138,6 +138,8 @@ export function vendorModelId(modelId: string): string {
  * Gateway, the gateway token. A leg with no provider key sends no credential of the vendor's: the clients insist
  * on a key, and AI Gateway would take a placeholder for the provider's own.
  */
+const VENDOR_KEY_HEADERS = ['authorization', 'x-api-key', 'x-goog-api-key'] as const
+
 export function vendorClientSettings(options: {
 	leg: Pick<OwnKeyLeg, 'apiKey' | 'gatewayToken' | 'baseUrl'>
 	/** Replaced in tests; production uses the global `fetch`. */
@@ -145,17 +147,20 @@ export function vendorClientSettings(options: {
 }) {
 	const { apiKey, gatewayToken } = options.leg
 	const baseURL = options.leg.baseUrl?.trim()
-	const send = options.fetch ?? ((input, init) => fetch(input, init))
-	const withoutKey: typeof fetch = (input, init) => {
-		const headers = new Headers(init?.headers)
-		for (const name of ['authorization', 'x-api-key', 'x-goog-api-key']) headers.delete(name)
-		return send(input, { ...init, headers })
+	let customFetch: typeof fetch | undefined = options.fetch
+	if (apiKey === null) {
+		const send = options.fetch ?? ((input, init) => fetch(input, init))
+		customFetch = (input, init) => {
+			const headers = new Headers(init?.headers)
+			for (const name of VENDOR_KEY_HEADERS) headers.delete(name)
+			return send(input, { ...init, headers })
+		}
 	}
 	return {
 		apiKey: apiKey ?? 'held-by-the-gateway',
 		...(baseURL && { baseURL }),
 		headers: cloudflareGatewayHeaders({ baseUrl: baseURL, gatewayToken }),
-		...(apiKey === null ? { fetch: withoutKey } : options.fetch && { fetch: options.fetch }),
+		...(customFetch && { fetch: customFetch }),
 	}
 }
 

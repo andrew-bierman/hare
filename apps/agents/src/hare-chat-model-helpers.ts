@@ -170,28 +170,31 @@ export function withReasoningFallback(
 	}
 }
 
+const TIMEOUT_ERROR_RE = /cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout/i
+const RATE_LIMIT_ERROR_RE = /\b429\b|rate.?limit|too many requests/i
+const UPSTREAM_ERROR_RE =
+	/\b50[023]\b|bad gateway|service unavailable|ai gateway|upstream|provider.?error/i
+
 /** Formats timeout, rate-limit, and upstream gateway errors clearly while preserving other errors. */
 export function formatModelChatError(error: unknown): unknown {
 	if (error instanceof SpendRefusedError || error instanceof AgentUnavailableError) return error
 	const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
 	if (!message) return error
-	if (/cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout/i.test(message)) {
+	if (TIMEOUT_ERROR_RE.test(message)) {
 		return message.startsWith('The model timed out')
 			? error
 			: new Error(
 					`The model timed out before answering (${message}). Try again or increase the request timeout.`,
 				)
 	}
-	if (/\b429\b|rate.?limit|too many requests/i.test(message)) {
+	if (RATE_LIMIT_ERROR_RE.test(message)) {
 		return message.startsWith('The model provider rate-limited')
 			? error
 			: new Error(
 					`The model provider rate-limited this request (${message}). Try again in a moment.`,
 				)
 	}
-	if (
-		/\b50[023]\b|bad gateway|service unavailable|ai gateway|upstream|provider.?error/i.test(message)
-	) {
+	if (UPSTREAM_ERROR_RE.test(message)) {
 		return message.startsWith('The model provider returned an error')
 			? error
 			: new Error(`The model provider returned an error (${message}). Try again in a moment.`)

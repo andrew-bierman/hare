@@ -1,12 +1,7 @@
 // Core operations for per-agent MCP server static header secrets. Plaintext is encrypted at rest
 // with AES-256-GCM bound to the org/agent/server and is never returned by any operation.
-import {
-	clearMcpServerSecret,
-	type Db,
-	getMcpServerSecretStatus,
-	setMcpServerSecret,
-} from '@hare/data'
-import { agents } from '@hare/data/schema'
+import { type Db, setMcpServerSecret } from '@hare/data'
+import { agentMcpServerSecrets, agents } from '@hare/data/schema'
 import { encryptMcpHeaderSecret, mcpHeaderSecretAad } from '@hare/kit'
 import { and, eq } from 'drizzle-orm'
 import * as z from 'zod'
@@ -76,14 +71,28 @@ export const getMcpServerSecretStatusOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
-		const [, status] = await Promise.all([
-			requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId }),
-			getMcpServerSecretStatus(ctx.db, {
-				agentId: input.agentId,
-				serverName: input.serverName,
-			}),
-		])
-		return toOutput(status)
+		const [row] = await ctx.db
+			.select({
+				agentId: agents.id,
+				headerName: agentMcpServerSecrets.headerName,
+				updatedAt: agentMcpServerSecrets.updatedAt,
+			})
+			.from(agents)
+			.leftJoin(
+				agentMcpServerSecrets,
+				and(
+					eq(agentMcpServerSecrets.agentId, agents.id),
+					eq(agentMcpServerSecrets.serverName, input.serverName),
+				),
+			)
+			.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, orgId)))
+			.limit(1)
+		if (!row) throw new OperationError('NOT_FOUND', 'Agent not found.')
+		return toOutput(
+			row.headerName === null
+				? { configured: false, headerName: null, updatedAt: null }
+				: { configured: true, headerName: row.headerName, updatedAt: row.updatedAt },
+		)
 	},
 })
 
@@ -152,11 +161,23 @@ export const clearMcpServerSecretOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
-		await clearMcpServerSecret(ctx.db, {
-			agentId: input.agentId,
-			serverName: input.serverName,
-		})
+		const [foundAgents] = await ctx.db.batch([
+			ctx.db
+				.select({ id: agents.id })
+				.from(agents)
+				.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, orgId)))
+				.limit(1),
+			ctx.db
+				.delete(agentMcpServerSecrets)
+				.where(
+					and(
+						eq(agentMcpServerSecrets.agentId, input.agentId),
+						eq(agentMcpServerSecrets.serverName, input.serverName),
+						eq(agentMcpServerSecrets.organizationId, orgId),
+					),
+				),
+		])
+		if (!foundAgents[0]) throw new OperationError('NOT_FOUND', 'Agent not found.')
 		return { configured: false, headerName: null, updatedAt: null }
 	},
 })
