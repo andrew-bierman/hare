@@ -390,6 +390,16 @@ export function createAuth(env: AuthEnv) {
 		baseURL,
 		secret,
 		trustedOrigins: baseURL ? [baseURL] : [],
+		logger: {
+			log: (level, message, ...args) => {
+				// Hare has logged why it refused the sign-in, at the level the reason deserves. Better Auth's
+				// line for it is always an error, which made an uninvited account look like an outage.
+				if (message === 'Unable to get user info' && signInContext.getStore()?.failure) return
+				const line = `[Better Auth]: ${message}`
+				if (level === 'error') console.error(line, ...args)
+				else console.warn(line, ...args)
+			},
+		},
 		hooks: {
 			before: createAuthMiddleware(async (ctx) => {
 				if (ctx.path.startsWith('/oauth2/')) await ensureNativeClient(db)
