@@ -256,9 +256,7 @@ export const SubAgentRunRowView = memo(function SubAgentRunRowView({
 			</div>
 			<TaskContent className="mt-1.5 space-y-1.5">
 				{inputSummary && inputSummary !== name && (
-					<TaskItem className="truncate text-muted-foreground text-xs">
-						{inputSummary}
-					</TaskItem>
+					<TaskItem className="truncate text-muted-foreground text-xs">{inputSummary}</TaskItem>
 				)}
 				{(progressLabel || percent !== null) && (
 					<TaskItem className="flex flex-col gap-1 text-xs">
