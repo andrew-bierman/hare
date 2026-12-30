@@ -127,6 +127,17 @@ struct ProviderModelsTests {
 		let whitespaceSearch = ProviderModelMerge.merge(
 			static: [ProviderModelOption(id: "static", label: "Static")], live: live, search: "   ")
 		#expect(whitespaceSearch.count == 6)
+
+		let unlimited = ProviderModelMerge.merge(
+			static: [], live: live, search: "model", limit: 0)
+		#expect(unlimited.count == 5)
+
+		let unicodeLive = [
+			OrgProviderModelsResponse.ProviderModel(id: "custom/cafe", label: "Café Reasoning"),
+		]
+		let unicodeMatch = ProviderModelMerge.merge(
+			static: [], live: unicodeLive, search: "café")
+		#expect(unicodeMatch.map(\.id) == ["custom/cafe"])
 	}
 
 	@Test func specJSONEmitsValueLabelDetailObjects() {
