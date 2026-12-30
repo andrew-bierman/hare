@@ -8,6 +8,9 @@ import {
 
 function createFakeRunKeyStore() {
 	let hasCreatedAtIndex = false
+	let hasCompletedIndex = false
+	let selectByKeyCalls = 0
+	let offsetDeleteCalls = 0
 	const rows = new Map<
 		string,
 		{ key: string; prompt: string; result: string | null; created_at: number }
@@ -19,8 +22,20 @@ function createFakeRunKeyStore() {
 			hasCreatedAtIndex = true
 			return []
 		}
+		if (query.includes('CREATE INDEX IF NOT EXISTS hare_run_keys_completed_created_at_idx')) {
+			hasCompletedIndex = true
+			return []
+		}
 		if (query.includes('CREATE TABLE')) return []
+		if (query.includes('SELECT COUNT(*) AS total FROM hare_run_keys WHERE result IS NOT NULL')) {
+			let total = 0
+			for (const row of rows.values()) {
+				if (row.result !== null) total += 1
+			}
+			return [{ total }]
+		}
 		if (query.includes('SELECT prompt, result FROM hare_run_keys')) {
+			selectByKeyCalls += 1
 			const row = rows.get(values[0] as string)
 			return row ? [{ prompt: row.prompt, result: row.result }] : []
 		}
@@ -43,6 +58,7 @@ function createFakeRunKeyStore() {
 			return []
 		}
 		if (query.includes('DELETE FROM hare_run_keys') && query.includes('OFFSET')) {
+			offsetDeleteCalls += 1
 			const offset = values[0] as number
 			const overflow = [...rows.values()]
 				.filter((row) => row.result !== null)
@@ -62,6 +78,9 @@ function createFakeRunKeyStore() {
 		store: new HareRunKeyStore<{ ok: boolean; value?: string }>(sql),
 		rows,
 		hasCreatedAtIndex: () => hasCreatedAtIndex,
+		hasCompletedIndex: () => hasCompletedIndex,
+		selectByKeyCalls: () => selectByKeyCalls,
+		offsetDeleteCalls: () => offsetDeleteCalls,
 	}
 }
 
@@ -149,5 +168,36 @@ describe('HareRunKeyStore', () => {
 		const store = new HareRunKeyStore<{ ok: boolean }>(sql)
 		expect(store.lookupOrReserve('k-bad', 'prompt-a', 2)).toEqual({ kind: 'new' })
 		expect(rows.get('k-bad')?.result).toBeNull()
+	})
+
+	it('serves in-flight retries and conflicts from memory without SQLite SELECTs and skips OFFSET prunes under cap', async () => {
+		const fx = createFakeRunKeyStore()
+		expect(fx.store.lookupOrReserve('k-live', 'fp-1', 10_000)).toEqual({ kind: 'new' })
+		expect(fx.hasCompletedIndex()).toBe(true)
+		expect(fx.offsetDeleteCalls()).toBe(0)
+
+		let finish!: (v: { ok: boolean }) => void
+		const tracked = fx.store.track(
+			'k-live',
+			new Promise((resolve) => {
+				finish = resolve
+			}),
+		)
+
+		const selectsBeforeInFlight = fx.selectByKeyCalls()
+		expect(fx.store.lookupOrReserve('k-live', 'fp-1', 10_050).kind).toBe('running')
+		expect(fx.store.lookupOrReserve('k-live', 'fp-wrong', 10_060)).toEqual({ kind: 'conflict' })
+		expect(fx.selectByKeyCalls()).toBe(selectsBeforeInFlight)
+
+		finish({ ok: true })
+		await tracked
+		fx.store.saveResult('k-live', { ok: true })
+
+		// Additional reserves well under MAX_STORED_RUN_KEYS issue zero OFFSET prune DELETEs.
+		for (let i = 0; i < 20; i++) {
+			fx.store.lookupOrReserve(`under-${i}`, `fp-${i}`, 10_100 + i)
+			fx.store.saveResult(`under-${i}`, { ok: true })
+		}
+		expect(fx.offsetDeleteCalls()).toBe(0)
 	})
 })

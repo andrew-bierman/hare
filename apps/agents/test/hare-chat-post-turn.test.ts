@@ -69,6 +69,48 @@ describe('HarePostTurnErrorStore', () => {
 			errSpy.mockRestore()
 		}
 	})
+
+	it('skips retention DELETE writes while RETURNING id <= MAX_STORED_POST_TURN_ERRORS and prunes by direct PK cutoff past cap', () => {
+		let nextId = 0
+		let deleteCalls = 0
+		let rows: Array<{ id: number; kind: PostTurnErrorKind; message: string; created_at: number }> =
+			[]
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+			const query = strings.join('?')
+			if (query.includes('CREATE TABLE')) return []
+			if (query.includes('INSERT INTO hare_post_turn_errors')) {
+				const [kind, message, created_at] = values as [PostTurnErrorKind, string, number]
+				const id = ++nextId
+				rows.push({ id, kind, message, created_at })
+				return [{ id }]
+			}
+			if (query.includes('DELETE FROM hare_post_turn_errors')) {
+				deleteCalls += 1
+				const cutoffId = values[0] as number
+				rows = rows.filter((r) => r.id > cutoffId)
+				return []
+			}
+			return []
+		}) as SqlExec
+
+		try {
+			const store = new HarePostTurnErrorStore({ sql, broadcast: () => {} })
+			for (let i = 0; i < MAX_STORED_POST_TURN_ERRORS; i++) {
+				store.report('hook', `under-${i}`)
+			}
+			expect(deleteCalls).toBe(0)
+			expect(rows).toHaveLength(MAX_STORED_POST_TURN_ERRORS)
+
+			store.report('hook', 'overflow-1')
+			expect(deleteCalls).toBe(1)
+			expect(rows).toHaveLength(MAX_STORED_POST_TURN_ERRORS)
+			expect(rows[0]?.message).toBe('under-1')
+			expect(rows.at(-1)?.message).toBe('overflow-1')
+		} finally {
+			errSpy.mockRestore()
+		}
+	})
 })
 
 describe('HarePostTurnErrorStore removal', () => {
