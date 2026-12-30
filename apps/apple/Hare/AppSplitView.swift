@@ -27,6 +27,12 @@ struct AppSplitView: View {
 			if agentID != nil, !section.listsAgents { section = .agents }
 		}
 		.hareSensoryFeedback(.selection, trigger: section)
+		#if DEBUG
+			// Screenshots: `-HareSection home` opens Home.
+			.onAppear {
+				if UserDefaults.standard.string(forKey: "HareSection") == "home" { section = .home }
+			}
+		#endif
 	}
 
 	private var sidebarSelection: Binding<AppSection?> {
