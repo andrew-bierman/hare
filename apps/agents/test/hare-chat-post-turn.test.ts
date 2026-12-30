@@ -48,7 +48,7 @@ describe('HarePostTurnErrorStore', () => {
 			store.report('compaction', 'compaction failed')
 
 			expect(broadcasts).toHaveLength(2)
-			expect(JSON.parse(broadcasts[0]!)).toMatchObject({
+			expect(JSON.parse(broadcasts[0])).toMatchObject({
 				type: 'hare_post_turn_error',
 				kind: 'push',
 				message: 'push failed',

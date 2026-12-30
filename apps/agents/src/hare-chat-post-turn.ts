@@ -99,7 +99,7 @@ export class HarePostTurnErrorStore {
 		if (!Number.isFinite(upTo)) return
 		this.ensureTable()
 		const only = kind ?? null
-		this.#sql`DELETE FROM hare_post_turn_errors
+		void this.#sql`DELETE FROM hare_post_turn_errors
 			WHERE created_at <= ${upTo} AND (${only} IS NULL OR kind = ${only})`
 		this.#broadcast(CLEARED_FRAME)
 	}

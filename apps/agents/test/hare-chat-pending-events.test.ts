@@ -104,8 +104,9 @@ describe('HarePendingEventStore', () => {
 		const submitted: PendingEventItem[] = []
 		await store.flush({
 			hasActiveCall: () => false,
-			submit: async (event) => {
+			submit: (event) => {
 				submitted.push(event)
+				return Promise.resolve()
 			},
 			isUnavailable: () => false,
 		})
@@ -122,7 +123,7 @@ describe('HarePendingEventStore', () => {
 		let activeCall = true
 		await store.flush({
 			hasActiveCall: () => activeCall,
-			submit: async () => {
+			submit: () => {
 				throw new Error('should not submit while call is active')
 			},
 			isUnavailable: () => false,
@@ -146,9 +147,10 @@ describe('HarePendingEventStore', () => {
 		const submitted: string[] = []
 		await store.flush({
 			hasActiveCall: () => activeCall,
-			submit: async (event) => {
+			submit: (event) => {
 				submitted.push(event.webhookId)
 				activeCall = true
+				return Promise.resolve()
 			},
 			isUnavailable: () => false,
 		})
@@ -187,8 +189,9 @@ describe('HarePendingEventStore', () => {
 		const submitted: PendingEventItem[] = []
 		await store.flush({
 			hasActiveCall: () => false,
-			submit: async (event) => {
+			submit: (event) => {
 				submitted.push(event)
+				return Promise.resolve()
 			},
 			isUnavailable: () => false,
 		})
@@ -223,7 +226,7 @@ describe('HarePendingEventStore', () => {
 			await expect(
 				store.flush({
 					hasActiveCall: () => false,
-					submit: async (event) => {
+					submit: (event) => {
 						if (event.webhookId === 'wh-unavail') {
 							throw new Error('Agent disabled')
 						}
@@ -247,7 +250,7 @@ describe('HarePendingEventStore', () => {
 		// First cold-wake flush checks SQLite once and caches empty state.
 		await store.flush({
 			hasActiveCall: () => false,
-			submit: async () => {},
+			submit: () => Promise.resolve(),
 			isUnavailable: () => false,
 		})
 		expect(db.selectCalls()).toBe(1)
@@ -256,7 +259,7 @@ describe('HarePendingEventStore', () => {
 		for (let i = 0; i < 5; i++) {
 			await store.flush({
 				hasActiveCall: () => false,
-				submit: async () => {},
+				submit: () => Promise.resolve(),
 				isUnavailable: () => false,
 			})
 		}
@@ -272,8 +275,9 @@ describe('HarePendingEventStore', () => {
 		const ran: string[] = []
 		await store.flush({
 			hasActiveCall: () => false,
-			submit: async (ev) => {
+			submit: (ev) => {
 				ran.push(ev.webhookId)
+				return Promise.resolve()
 			},
 			isUnavailable: () => false,
 		})
@@ -282,7 +286,7 @@ describe('HarePendingEventStore', () => {
 
 		await store.flush({
 			hasActiveCall: () => false,
-			submit: async () => {},
+			submit: () => Promise.resolve(),
 			isUnavailable: () => false,
 		})
 		expect(db.selectCalls()).toBe(2)
