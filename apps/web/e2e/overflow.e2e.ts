@@ -521,6 +521,9 @@ function buildSubAgentFrames() {
 	]
 }
 
+// A click that can never succeed must fail fast: the tests' own long timeout would overrun the CI shard.
+test.use({ actionTimeout: 30_000 })
+
 test.describe('overflow audit', () => {
 	test.setTimeout(360_000)
 	test.skip(({ isMobile }) => isMobile, 'overflow audit drives its own 320-1440 width matrix')
