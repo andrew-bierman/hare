@@ -13,6 +13,9 @@ public struct MessageStreamReducer: Sendable {
 	private var activeText: [String: Int] = [:]
 	private var activeReasoning: [String: Int] = [:]
 	private var partialToolCalls: [String: PartialToolCall] = [:]
+	private var currentStepStart = 0
+	private var currentStepTools: [String: Int] = [:]
+	private var allTools: [String: Int] = [:]
 
 	private struct PartialToolCall: Sendable {
 		var text: String
@@ -31,6 +34,7 @@ public struct MessageStreamReducer: Sendable {
 	/// chunks extend the last assistant message instead of starting another.
 	public init(continuing message: UIMessage) {
 		self.message = message
+		rebuildToolIndexes()
 	}
 
 	/// Applies one chunk. Chunks it doesn't know are ignored, as the AI SDK does; a chunk that refers to a
@@ -51,13 +55,16 @@ public struct MessageStreamReducer: Sendable {
 			errorText = chunk["errorText"]?.string
 		case "start-step":
 			message.parts.append(["type": "step-start"])
+			currentStepStart = message.parts.count
+			currentStepTools.removeAll(keepingCapacity: true)
 		case "finish-step":
 			break
 		case "reset-step":
-			activeText = [:]
-			activeReasoning = [:]
-			partialToolCalls = [:]
+			activeText.removeAll(keepingCapacity: true)
+			activeReasoning.removeAll(keepingCapacity: true)
+			partialToolCalls.removeAll(keepingCapacity: true)
 			message.parts.removeLast(currentStepRange.count)
+			rebuildToolIndexes()
 		case "text-start", "reasoning-start":
 			let kind = type == "text-start" ? "text" : "reasoning"
 			var part: JSONValue = ["type": .string(kind), "text": "", "state": "streaming"]
@@ -67,7 +74,9 @@ public struct MessageStreamReducer: Sendable {
 			message.parts.append(part)
 		case "text-delta", "reasoning-delta":
 			guard let index = type == "text-delta" ? activeText[id] : activeReasoning[id] else { return }
-			message.parts[index]["text"] = .string((message.parts[index]["text"]?.string ?? "") + (chunk["delta"]?.string ?? ""))
+			if let delta = chunk["delta"]?.string, !delta.isEmpty {
+				message.parts[index].appendString(delta, forKey: "text")
+			}
 			if let metadata = chunk["providerMetadata"] { message.parts[index]["providerMetadata"] = metadata }
 		case "text-end", "reasoning-end":
 			let isText = type == "text-end"
@@ -198,19 +207,31 @@ public struct MessageStreamReducer: Sendable {
 
 	/// Indices of the parts after the last `step-start`.
 	private var currentStepRange: Range<Int> {
-		let start = (message.parts.lastIndex { $0["type"]?.string == "step-start" } ?? -1) + 1
-		return start..<message.parts.count
+		currentStepStart..<message.parts.count
+	}
+
+	private mutating func rebuildToolIndexes() {
+		currentStepStart = (message.parts.lastIndex { $0["type"]?.string == "step-start" } ?? -1) + 1
+		currentStepTools.removeAll(keepingCapacity: true)
+		allTools.removeAll(keepingCapacity: true)
+		for index in message.parts.indices {
+			let part = message.parts[index]
+			guard Self.isTool(part), let toolCallId = part["toolCallId"]?.string else { continue }
+			allTools[toolCallId] = index
+			if index >= currentStepStart, currentStepTools[toolCallId] == nil {
+				currentStepTools[toolCallId] = index
+			}
+		}
 	}
 
 	private func currentStepToolIndex(_ toolCallId: String) -> Int? {
-		currentStepRange.first { Self.isTool(message.parts[$0]) && message.parts[$0]["toolCallId"]?.string == toolCallId }
+		currentStepTools[toolCallId]
 	}
 
 	/// The tool part for a call: in the current step, else the latest anywhere.
 	private func toolIndex(_ toolCallId: String?) -> Int? {
 		guard let toolCallId else { return nil }
-		return currentStepToolIndex(toolCallId)
-			?? message.parts.lastIndex { Self.isTool($0) && $0["toolCallId"]?.string == toolCallId }
+		return currentStepTools[toolCallId] ?? allTools[toolCallId]
 	}
 
 	/// `updateToolPart`/`updateDynamicToolPart`: updates the call's part in the current step, or adds one.
@@ -222,10 +243,23 @@ public struct MessageStreamReducer: Sendable {
 		let field = { (key: String) -> JSONValue? in fields[key] ?? nil }
 		let providerMetadata = field("providerMetadata")
 		let isResult = state == "output-available" || state == "output-error"
-		let index = existing ?? currentStepRange.first {
-			let part = message.parts[$0]
-			let type = part["type"]?.string ?? ""
-			return (dynamic ? type == "dynamic-tool" : type.hasPrefix("tool-")) && part["toolCallId"]?.string == toolCallId
+		let index: Int?
+		if let existing {
+			index = existing
+		} else if let cached = currentStepTools[toolCallId] {
+			let type = message.parts[cached]["type"]?.string ?? ""
+			if dynamic ? type == "dynamic-tool" : type.hasPrefix("tool-") {
+				index = cached
+			} else {
+				index = currentStepRange.first {
+					let part = message.parts[$0]
+					let partType = part["type"]?.string ?? ""
+					return (dynamic ? partType == "dynamic-tool" : partType.hasPrefix("tool-"))
+						&& part["toolCallId"]?.string == toolCallId
+				}
+			}
+		} else {
+			index = nil
 		}
 		if let index {
 			var part = message.parts[index]
@@ -245,7 +279,10 @@ public struct MessageStreamReducer: Sendable {
 			part["toolMetadata"] = toolMetadata
 			for key in ["input", "inputEncoding", "output", "rawInput", "errorText", "providerExecuted", "preliminary"] { part[key] = field(key) }
 			if let providerMetadata { part[isResult ? "resultProviderMetadata" : "callProviderMetadata"] = providerMetadata }
+			let newIndex = message.parts.count
 			message.parts.append(part)
+			if currentStepTools[toolCallId] == nil { currentStepTools[toolCallId] = newIndex }
+			allTools[toolCallId] = newIndex
 		}
 	}
 
@@ -260,26 +297,34 @@ public struct MessageStreamReducer: Sendable {
 enum PartialJSON {
 	static func parse(_ text: String) -> JSONValue? {
 		if let value = JSONValue.parse(text) { return value }
-		var closers: [Character] = []
+		var closers: [UInt8] = []
 		var inString = false
 		var escaped = false
-		for char in text {
+		for byte in text.utf8 {
 			if inString {
-				if escaped { escaped = false } else if char == "\\" { escaped = true } else if char == "\"" { inString = false }
+				if escaped {
+					escaped = false
+				} else if byte == 0x5C {
+					escaped = true
+				} else if byte == 0x22 {
+					inString = false
+				}
 				continue
 			}
-			switch char {
-			case "\"": inString = true
-			case "{": closers.append("}")
-			case "[": closers.append("]")
-			case "}", "]": if !closers.isEmpty { closers.removeLast() }
+			switch byte {
+			case 0x22: inString = true
+			case 0x7B: closers.append(0x7D)
+			case 0x5B: closers.append(0x5D)
+			case 0x7D, 0x5D: if !closers.isEmpty { closers.removeLast() }
 			default: break
 			}
 		}
 		var repaired = text
 		if inString { repaired += escaped ? "\\\"" : "\"" }
 		while let last = repaired.last, last == "," || last == ":" || last.isWhitespace { repaired.removeLast() }
-		repaired += String(closers.reversed())
+		if !closers.isEmpty {
+			repaired.append(String(decoding: closers.reversed(), as: UTF8.self))
+		}
 		return JSONValue.parse(repaired)
 	}
 }
