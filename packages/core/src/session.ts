@@ -25,6 +25,7 @@ import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { promoteSuccessor } from './members'
 import { assertOrganizationScope, defineOperation, OperationError } from './operation'
+import { readEmailSignInSettings } from './sign-in-settings'
 import {
 	AgentIdInput,
 	type LandingData,
@@ -319,12 +320,16 @@ export const getSignInConfigOp = defineOperation({
 	input: EmptyInput,
 	output: SignInConfigOutput,
 	run: async (ctx) => {
-		if (ctx.signInConfig) return ctx.signInConfig
+		const emailSignIn = await readEmailSignInSettings(ctx)
 		return {
-			mode: ctx.mode ?? 'hosted',
-			githubConfigured: false,
-			appleConfigured: false,
-			emailPasswordEnabled: ctx.mode === 'self',
+			...(ctx.signInConfig ?? {
+				mode: ctx.mode ?? 'hosted',
+				githubConfigured: false,
+				appleConfigured: false,
+				emailPasswordEnabled: ctx.mode === 'self',
+			}),
+			emailLinkEnabled: emailSignIn.enabled,
+			emailLinkMinutes: emailSignIn.linkMinutes,
 		}
 	},
 })

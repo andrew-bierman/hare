@@ -17,8 +17,17 @@
 		// Sign-up is closed until billing lands: numeric GitHub user ids that may sign in (andrew-bierman).
 		"HARE_ALLOWED_GITHUB_IDS": "94939237",
 		// Set to "true" at launch to open GitHub sign-up and show the pricing section on /.
-		"HARE_LAUNCHED": "false"
+		"HARE_LAUNCHED": "false",
+		// Sender for sign-in links and invites. hare.biermancollective.com is onboarded to Email Sending.
+		"HARE_EMAIL_FROM": "noreply@hare.biermancollective.com",
+		// Mailboxes for automated sign-in tests: Email Routing delivers them to this Worker, which keeps
+		// the latest message to each in PLATFORM_KV (src/lib/test-inbox.ts).
+		"HARE_TEST_INBOX_ADDRESSES": "e2e@hare.biermancollective.com"
 	},
+	// Cloudflare Email Sending; local dev logs the message instead of sending it.
+	"send_email": [{ "name": "EMAIL" }],
+	// Platform switches (the admin's email sign-in switch) and the test mailboxes.
+	"kv_namespaces": [{ "binding": "PLATFORM_KV", "id": "d234398c021c4289bfcc1d9e4077b210" }],
 	"d1_databases": [
 		{
 			"binding": "DB",
@@ -32,7 +41,7 @@
 	// In `vite dev` the binding resolves to the auxiliary Worker; in prod hare-agents must be deployed first.
 	"services": [{ "binding": "HARE_AGENTS", "service": "hare-agents" }],
 	// Native Workers Rate Limiting bindings (packages/kit/src/rate-limit.ts).
-	// Namespace IDs 2001-2006 are unique per bucket on this account (1001-1003 were used by legacy hare).
+	// Namespace IDs 2001-2007 are unique per bucket on this account (1001-1003 were used by legacy hare).
 	"ratelimits": [
 		{
 			"name": "RL_AUTH",
@@ -58,6 +67,12 @@
 			"name": "RL_CONNECT_TOKEN",
 			"namespace_id": "2005",
 			"simple": { "limit": 30, "period": 60 }
+		},
+		{
+			// Keyed on the recipient: sign-in links and invites to one address.
+			"name": "RL_EMAIL_SEND",
+			"namespace_id": "2007",
+			"simple": { "limit": 3, "period": 60 }
 		}
 	]
 }

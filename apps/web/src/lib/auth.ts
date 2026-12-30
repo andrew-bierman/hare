@@ -16,6 +16,7 @@ import { apple } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { and, asc, count, eq, isNull, notExists, or, sql } from 'drizzle-orm'
 import { createAppleClientSecret } from './apple-client-secret'
+import { emailSignIn } from './email-sign-in'
 import { fetchGithubUserInfo } from './github-user-info'
 
 export type AuthEnv = Cloudflare.Env
@@ -592,6 +593,7 @@ export function createAuth(env: AuthEnv) {
 				},
 			}),
 			admin({ adminUserIds }),
+			emailSignIn({ env, launched: isLaunched(env) }),
 			jwt(),
 			// Native app (S0) and MCP clients (K2 slice 2): authorization code + PKCE, JWT access tokens
 			// bound to `resource` (RFC 8707): `/api/v1` for native, `/mcp` for MCP.

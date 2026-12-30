@@ -32,6 +32,8 @@ function SignIn() {
 					githubConfigured={config.githubConfigured}
 					appleConfigured={config.appleConfigured}
 					emailPasswordEnabled={config.emailPasswordEnabled}
+					emailLinkEnabled={config.emailLinkEnabled}
+					emailLinkMinutes={config.emailLinkMinutes}
 				/>
 				<nav
 					aria-label="Legal and help"

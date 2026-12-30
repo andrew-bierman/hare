@@ -1,5 +1,5 @@
 import { oauthProviderClient } from '@better-auth/oauth-provider/client'
-import { adminClient, organizationClient } from 'better-auth/client/plugins'
+import { adminClient, magicLinkClient, organizationClient } from 'better-auth/client/plugins'
 import { createAuthClient } from 'better-auth/react'
 
 /**
@@ -7,5 +7,5 @@ import { createAuthClient } from 'better-auth/react'
  * authorization query from /sign-in into the GitHub sign-in, so the native app's flow resumes after it.
  */
 export const authClient = createAuthClient({
-	plugins: [organizationClient(), adminClient(), oauthProviderClient()],
+	plugins: [organizationClient(), adminClient(), magicLinkClient(), oauthProviderClient()],
 })

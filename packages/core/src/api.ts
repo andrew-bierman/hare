@@ -38,6 +38,8 @@ import {
 	ChangeMemberRoleBody,
 	changeMemberRoleOp,
 	createInviteLinkOp,
+	InviteByEmailBody,
+	inviteByEmailOp,
 	getInviteInfo,
 	InviteInfoOutput,
 	leaveOrganizationOp,
@@ -45,6 +47,7 @@ import {
 	removeMemberOp,
 	revokeInviteOp,
 } from './members'
+import { getEmailSignInSettingsOp, SetEmailSignInBody, setEmailSignInOp } from './sign-in-settings'
 import { getMcpConnectionsOp } from './mcp'
 import { listMcpCatalogOp, ListMcpCatalogQuery } from './mcp-catalog'
 import {
@@ -483,6 +486,15 @@ export function createApi(deps: ApiDeps) {
 	})
 	const leaveOrganization = opRoute(deps, leaveOrganizationOp, { hasBody: false })
 	const createInvite = opRoute(deps, createInviteLinkOp, { hasBody: false })
+	const inviteByEmail = opRoute(deps, inviteByEmailOp, {
+		hasBody: true,
+		bodySchema: InviteByEmailBody,
+	})
+	const emailSignInSettings = opRoute(deps, getEmailSignInSettingsOp, { hasBody: false })
+	const setEmailSignIn = opRoute(deps, setEmailSignInOp, {
+		hasBody: true,
+		bodySchema: SetEmailSignInBody,
+	})
 	const revokeInvite = opRoute(deps, revokeInviteOp, {
 		hasBody: false,
 		input: (params) => ({ invitationId: params.invitationId }),
@@ -890,6 +902,8 @@ export function createApi(deps: ApiDeps) {
 		.patch('/admin/orgs/:orgId/caps', setOrgCaps.handler, setOrgCaps.hook)
 		.patch('/admin/orgs/:orgId/status', setOrgSuspended.handler, setOrgSuspended.hook)
 		.patch('/admin/orgs/:orgId/voice', setOrgVoice.handler, setOrgVoice.hook)
+		.get('/admin/email-sign-in', emailSignInSettings.handler, emailSignInSettings.hook)
+		.patch('/admin/email-sign-in', setEmailSignIn.handler, setEmailSignIn.hook)
 		.get('/me/push-devices', pushDevices.handler, pushDevices.hook)
 		.post('/me/push-devices', registerPushDevice.handler, registerPushDevice.hook)
 		.delete('/me/push-devices', unregisterPushDevice.handler, unregisterPushDevice.hook)
@@ -909,6 +923,7 @@ export function createApi(deps: ApiDeps) {
 		.patch('/push/preferences', pushPreference.handler, pushPreference.hook)
 		.post('/reports', reportMessage.handler, reportMessage.hook)
 		.post('/orgs/:orgId/invites', createInvite.handler, createInvite.hook)
+		.post('/orgs/:orgId/invites/email', inviteByEmail.handler, inviteByEmail.hook)
 		.delete('/orgs/:orgId/invites/:invitationId', revokeInvite.handler, revokeInvite.hook)
 		.get(
 			'/invites/:invitationId',

@@ -4,6 +4,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { SearchIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { AdminEmailSignInCard } from '@/components/admin-email-sign-in-card'
 import { CapsMarkupDialog, GrantCreditsDialog } from '@/components/admin/admin-dialogs'
 import { AdminReconcileRunsCard } from '@/components/admin/admin-reconcile-card'
 import { AdminMoney, type AdminOrg, formatMarkup } from '@/components/admin/admin-types'
@@ -318,6 +319,7 @@ function AdminPage() {
 					onOpenCaps={openCaps}
 					onToggleSuspend={(orgId, suspended) => suspendMutation.mutate({ orgId, suspended })}
 				/>
+				<AdminEmailSignInCard />
 				<AdminReconcileRunsCard reconciles={reconciles} />
 			</div>
 			<GrantCreditsDialog

@@ -1,7 +1,7 @@
 import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { CopyIcon, LinkIcon, SearchIcon, Trash2Icon, UserIcon } from 'lucide-react'
+import { CopyIcon, LinkIcon, MailIcon, SearchIcon, Trash2Icon, UserIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { LoadError } from '@/components/load-error'
@@ -27,6 +27,7 @@ import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
 	createInviteLinkRequest,
+	inviteByEmailRequest,
 	memberActions,
 	membersQuery,
 	revokeInviteRequest,
@@ -99,6 +100,19 @@ function MembersPage() {
 		},
 		onError: (err) => {
 			toast.error(err.message || 'Could not create invite link')
+		},
+	})
+
+	const [inviteEmail, setInviteEmail] = useState('')
+	const emailInviteMutation = useMutation({
+		mutationFn: (email: string) => inviteByEmailRequest(orgId, email),
+		onSuccess: async (inv) => {
+			await queryClient.invalidateQueries({ queryKey: query.queryKey })
+			setInviteEmail('')
+			toast.success(`Invitation emailed to ${inv.email}`)
+		},
+		onError: (err) => {
+			toast.error(err.message || 'Could not send the invitation')
 		},
 	})
 
@@ -200,19 +214,50 @@ function MembersPage() {
 								<Separator />
 								<div className="flex flex-col gap-3">
 									<h2 className="text-sm font-medium text-muted-foreground">Pending invites</h2>
+									{canManage ? (
+										<form
+											className="flex flex-wrap items-end gap-2"
+											onSubmit={(event) => {
+												event.preventDefault()
+												emailInviteMutation.mutate(inviteEmail.trim())
+											}}
+										>
+											<Field className="min-w-56 flex-1">
+												<FieldLabel htmlFor="invite-email">Invite by email</FieldLabel>
+												<Input
+													id="invite-email"
+													type="email"
+													autoComplete="off"
+													placeholder="name@example.com"
+													required
+													value={inviteEmail}
+													onChange={(event) => setInviteEmail(event.target.value)}
+													disabled={emailInviteMutation.isPending}
+												/>
+											</Field>
+											<Button
+												type="submit"
+												variant="outline"
+												disabled={emailInviteMutation.isPending}
+											>
+												<MailIcon />
+												Send invite
+											</Button>
+										</form>
+									) : null}
 									{data.invitations.length === 0 ? (
 										<p className="text-sm text-muted-foreground">
-											No pending invites. Create an invite link to add a member.
+											No pending invites. Invite someone by email or create an invite link.
 										</p>
 									) : (
 										<ItemGroup>
 											{data.invitations.map((inv) => (
 												<Item key={inv.id} variant="outline">
 													<ItemMedia variant="icon">
-														<LinkIcon />
+														{inv.email ? <MailIcon /> : <LinkIcon />}
 													</ItemMedia>
 													<ItemContent>
-														<ItemTitle>Member invite</ItemTitle>
+														<ItemTitle>{inv.email ?? 'Member invite'}</ItemTitle>
 														<ItemDescription>
 															Expires <LocalDateTime value={inv.expiresAt} />
 														</ItemDescription>

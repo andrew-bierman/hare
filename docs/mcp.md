@@ -47,8 +47,8 @@ Error challenges follow RFC 6750 / RFC 9728:
 | Scope | Meaning | Tools |
 |-------|---------|-------|
 | `hare:read` | Read your workspace | `getMe`, `listConnectedApps`, `getLandingData`, `getSignInConfig`, `listAgents`, `newAgentOptions`, `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`, `getMcpConnections`², `listMembersAndInvites`, `getActivity`, `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries` |
-| `hare:write` | Make changes | `createAgent`, `duplicateAgent`, `setAgentPaused`, `saveAgentVersion`, `createInviteLink`, `revokeInvite`, `acceptInvite`, `setOrgTimezone` |
-| `hare:admin` | Platform administration (platform admins only) | `listAdminOrgs`, `listAdminReconcileRuns`, `grantCredits`, `setOrgCaps`, `setOrgSuspended`, `setOrgVoice` |
+| `hare:write` | Make changes | `createAgent`, `duplicateAgent`, `setAgentPaused`, `saveAgentVersion`, `createInviteLink`, `inviteByEmail`, `revokeInvite`, `acceptInvite`, `setOrgTimezone` |
+| `hare:admin` | Platform administration (platform admins only) | `listAdminOrgs`, `listAdminReconcileRuns`, `grantCredits`, `setOrgCaps`, `setOrgSuspended`, `setOrgVoice`, `getEmailSignInSettings`, `setEmailSignIn` |
 
 Mutating tools carry `readOnlyHint: false`, and destructive tools (`revokeInvite`,
 `setOrgSuspended`) carry `destructiveHint: true`.

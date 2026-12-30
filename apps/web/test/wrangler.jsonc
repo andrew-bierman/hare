@@ -11,6 +11,7 @@
 		"WEBHOOK_KEK": "dGVzdC1rZWstMzItYnl0ZXMtb25seS1mb3ItdGVzdHM=", "BYOK_KEK": "dGVzdC1rZWstMzItYnl0ZXMtb25seS1mb3ItdGVzdHM=",
 		"HARE_ALLOWED_GITHUB_IDS": "94939237"
 	},
+	"kv_namespaces": [{ "binding": "PLATFORM_KV", "id": "hare-platform-test" }],
 	"d1_databases": [
 		{ "binding": "DB", "database_name": "hare-db-test", "database_id": "hare-db-test" }
 	]

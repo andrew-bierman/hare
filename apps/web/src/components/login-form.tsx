@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { useState } from 'react'
+import { EmailSignInForm } from '@/components/email-sign-in-form'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -22,6 +23,9 @@ export interface LoginFormProps extends React.ComponentProps<'div'> {
 	githubConfigured?: boolean
 	appleConfigured?: boolean
 	emailPasswordEnabled?: boolean
+	/** Whether a sign-in link can be emailed, and how many minutes one works for. */
+	emailLinkEnabled?: boolean
+	emailLinkMinutes?: number
 }
 
 /** Failures that a second attempt can fix; the page offers one. */
@@ -31,11 +35,16 @@ const RETRYABLE = {
 	sign_in_check_failed: 'Hare could not check your account just now. This is usually temporary.',
 } as const
 
+/** The `?error=` values a sign-in link that no longer works comes back with. */
+const EMAIL_LINK_ERRORS = new Set(['INVALID_TOKEN', 'EXPIRED_TOKEN', 'ATTEMPTS_EXCEEDED'])
+
 /** Plain wording for the `?error=` a refused sign-in lands with. */
 export function signInErrorMessage(error: string) {
 	if (error in RETRYABLE) return RETRYABLE[error as keyof typeof RETRYABLE]
 	if (error === 'github_not_allowed')
 		return 'This GitHub account has not been invited to Hare yet. Sign in with a different GitHub account, or ask for an invite.'
+	if (EMAIL_LINK_ERRORS.has(error))
+		return 'That sign-in link has expired or was already used. Ask for a new one.'
 	return 'Sign-in did not finish. Please try again.'
 }
 
@@ -184,6 +193,8 @@ export function LoginForm({
 	githubConfigured = true,
 	appleConfigured = false,
 	emailPasswordEnabled = false,
+	emailLinkEnabled = false,
+	emailLinkMinutes = 10,
 	...props
 }: LoginFormProps) {
 	const navigate = useNavigate()
@@ -281,6 +292,14 @@ export function LoginForm({
 							pending={pending}
 							onSocialSignIn={startSocialSignIn}
 						/>
+						{emailLinkEnabled ? (
+							<EmailSignInForm
+								callbackURL="/"
+								errorCallbackURL="/sign-in"
+								linkMinutes={emailLinkMinutes}
+								disabled={pending}
+							/>
+						) : null}
 						{displayedError ? (
 							<FieldDescription role="alert" className="text-center text-destructive">
 								{displayedError}{' '}
