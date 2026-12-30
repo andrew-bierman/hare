@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { TestInfo } from '@playwright/test'
 import { BASE_URL, createAgent, expect, GATED_WORKFLOW, saveWorkflows, test } from './fixtures'
@@ -61,6 +62,21 @@ test('the CLI signs in, runs an agent and a workflow, and loses access when revo
 	// The same operation through the generic command, with the organization filled in.
 	const settings = JSON.parse(await hare(['call', 'getAgentDefinition', '--agent-id', agentId]))
 	expect(settings.definition.name).toBe('Terminal')
+
+	// The definition as a file: edited, compared, saved, and refused once it is out of date.
+	const file = testInfo.outputPath('terminal.json')
+	await hare(['pull', 'Terminal', file])
+	const pulled = await readFile(file, 'utf8')
+	const edited = JSON.parse(pulled)
+	edited.definition.instructions = 'Answer from the file.'
+	await writeFile(file, JSON.stringify(edited))
+	expect(await hare(['diff', file])).toContain('+ "Answer from the file."')
+	expect(await hare(['push', file])).toContain(`Saved version ${edited.version + 1}.`)
+	expect(await hare(['push', file])).toContain('Already at version')
+	await writeFile(file, pulled.replace('"name": "Terminal"', '"name": "Stale"'))
+	const stale = await start(['push', file]).done
+	expect(stale.exitCode, stale.stderr).toBe(1)
+	expect(stale.stderr).toContain('--force')
 
 	const waiting = await start(['workflow', 'start', agentId, 'gated', 'the plan', '--wait']).done
 	expect(waiting.exitCode).toBe(1)

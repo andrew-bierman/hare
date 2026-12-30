@@ -1,6 +1,7 @@
 import packageJson from '../package.json' with { type: 'json' }
 import { login, logout, whoami } from './commands/account'
 import { agents, run } from './commands/agents'
+import { diff, pull, push } from './commands/definition'
 import { call, ops } from './commands/operations'
 import { workflow } from './commands/workflow'
 import type { Command, Context } from './context'
@@ -13,6 +14,9 @@ const COMMANDS: Record<string, Command> = {
 	whoami,
 	agents,
 	run,
+	pull,
+	diff,
+	push,
 	workflow,
 	ops,
 	call,
