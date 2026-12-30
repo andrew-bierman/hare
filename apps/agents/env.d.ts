@@ -10,6 +10,8 @@ interface __BaseEnv_Env {
 	HARE_WEB_ORIGIN?: string
 	HARE_AGENTS_ORIGIN?: string
 	AI_GATEWAY_ID?: string
+	/** Slug of the gateway account's custom provider for MiniMax; unset sends MiniMax BYOK calls direct. */
+	AI_GATEWAY_MINIMAX_PROVIDER?: string
 	HARE_ENV: 'production'
 	HARE_WEB_SEARCH_MICRO_USD?: string
 	/** VAPID public key (base64url) for Web Push; the private key is a secret, never a var. */

@@ -58,16 +58,108 @@ export function buildAIOptions(input: {
 	}
 }
 
+/** The origin the AI binding's own `fetch` answers on, as `agents/models/ai-sdk` calls it. */
+const BINDING_ORIGIN = 'https://workers-binding.ai'
+
+type GatewayRequestOptions = NonNullable<ReturnType<typeof buildAIOptions>['gateway']>
+
+/** The `cf-aig-*` headers that carry a gateway request's options on a provider-native call. */
+function gatewayRequestHeaders(gateway: GatewayRequestOptions): Record<string, string> {
+	return {
+		...DEFAULT_GATEWAY_HEADERS,
+		'cf-aig-metadata': JSON.stringify(gateway.metadata),
+		'cf-aig-request-timeout': String(gateway.requestTimeoutMs),
+		...(gateway.eventId && { 'cf-aig-event-id': gateway.eventId }),
+		...(gateway.retries && { 'cf-aig-max-attempts': String(gateway.retries.maxAttempts) }),
+	}
+}
+
+/** Whether a failed answer is the gateway's own error (no such provider, not allowed) and not the provider's. */
+function isGatewayFailure(body: unknown): boolean {
+	if (body === null || typeof body !== 'object' || Array.isArray(body)) return false
+	const record = body as { name?: unknown; success?: unknown; error?: unknown; errors?: unknown }
+	if (record.name === 'AiGatewayError') return true
+	const errors = record.error ?? record.errors
+	return record.success === false && Array.isArray(errors)
+}
+
+/**
+ * A `fetch` that sends a vendor client's requests to an AI Gateway custom provider (`custom-<slug>`) through
+ * the AI binding, so a provider the gateway has no native route for is still logged, limited and retried by
+ * the named gateway. The request, the org's key included, is the vendor client's own; only its origin changes.
+ *
+ * When the gateway itself cannot take the request (the custom provider is missing or the binding throws), the
+ * call goes to the provider directly, as it did before the gateway was in the path: a gateway misconfiguration
+ * must not take an agent on its own key offline. The provider's own errors are returned as they are.
+ */
+export function customProviderFetch(options: {
+	binding: Pick<Ai, 'fetch'>
+	gateway: GatewayRequestOptions
+	/** The gateway's name for the provider, `custom-<slug>`. */
+	provider: string
+	/** Told the gateway log id (`cf-aig-log-id`) of each answer, or undefined for one the gateway did not give. */
+	onLogId?: (logId: string | undefined) => void
+	/** Replaced in tests; production uses the global `fetch`. */
+	direct?: typeof fetch
+}): typeof fetch {
+	const { binding, gateway, provider, onLogId } = options
+	const sendDirect = options.direct ?? ((input, init) => fetch(input, init))
+	const direct: typeof fetch = (input, init) => {
+		onLogId?.(undefined)
+		return sendDirect(input, init)
+	}
+	return async (input, init) => {
+		const url = new URL(input instanceof Request ? input.url : String(input))
+		const endpoint = `${url.pathname.replace(/^\/+/, '')}${url.search}`
+		const headers = new Headers(init?.headers)
+		for (const [name, value] of Object.entries(gatewayRequestHeaders(gateway))) headers.set(name, value)
+		let response: Response
+		try {
+			response = await binding.fetch(
+				`${BINDING_ORIGIN}/ai-gateway/gateways/${encodeURIComponent(gateway.id)}/${provider}/${endpoint}`,
+				{ ...init, headers },
+			)
+		} catch (error) {
+			if (init?.signal?.aborted) throw error
+			console.error(`AI Gateway could not reach ${provider}; calling the provider directly`, error)
+			return direct(input, init)
+		}
+		if (!response.ok) {
+			const body: unknown = await response
+				.clone()
+				.json()
+				.catch(() => null)
+			if (isGatewayFailure(body)) {
+				console.error(
+					`AI Gateway refused ${provider} (${response.status}); calling the provider directly`,
+					body,
+				)
+				return direct(input, init)
+			}
+		}
+		onLogId?.(response.headers.get('cf-aig-log-id') ?? undefined)
+		return response
+	}
+}
+
 /**
  * Reports a BYOK leg's answer under hare's own model id. The gateway reports a vendor model by the vendor's
  * spelling (`claude-x`, not `anthropic/claude-x`) and a leg that skips the gateway reports none, so without
- * this a step could not be told from one on the credits leg beside it.
+ * this a step could not be told from one on the credits leg beside it. A leg sent through `customProviderFetch`
+ * also reports its gateway log id here, since the vendor client never sees the gateway.
  */
-export function answeredAsMiddleware(modelId: string): LanguageModelMiddleware {
-	const stamp = (metadata: SharedV4ProviderMetadata | undefined): SharedV4ProviderMetadata => ({
-		...metadata,
-		cloudflare: { ...metadata?.cloudflare, model: modelId },
-	})
+export function answeredAsMiddleware(
+	modelId: string,
+	/** The gateway log id of the leg's last answer, for a leg whose client does not report one itself. */
+	logId?: () => string | undefined,
+): LanguageModelMiddleware {
+	const stamp = (metadata: SharedV4ProviderMetadata | undefined): SharedV4ProviderMetadata => {
+		const id = logId?.()
+		return {
+			...metadata,
+			cloudflare: { ...(id && { logId: id }), ...metadata?.cloudflare, model: modelId },
+		}
+	}
 	return {
 		specificationVersion: 'v4',
 		wrapGenerate: async ({ doGenerate }) => {
