@@ -168,6 +168,27 @@ describe('agent skills API operations', () => {
 		const fx = await seed('owner')
 		let batchCalls = 0
 		let standaloneRuns = 0
+		const wrapStatement = (stmt: D1PreparedStatement): D1PreparedStatement =>
+			new Proxy(stmt, {
+				get(target, prop) {
+					const record = target as unknown as Record<PropertyKey, unknown>
+					if (prop === 'all' || prop === 'run' || prop === 'raw') {
+						const fn = record[prop] as (...args: unknown[]) => unknown
+						return (...args: unknown[]) => {
+							standaloneRuns += 1
+							return fn.apply(target, args)
+						}
+					}
+					if (prop === 'bind') {
+						const fn = record.bind as (...args: unknown[]) => D1PreparedStatement
+						return (...args: unknown[]) => wrapStatement(fn.apply(target, args))
+					}
+					const value = record[prop]
+					return typeof value === 'function'
+						? (value as (...args: unknown[]) => unknown).bind(target)
+						: value
+				},
+			})
 		const wrappedD1 = new Proxy(env.DB, {
 			get(target, prop) {
 				if (prop === 'batch') {
@@ -177,26 +198,13 @@ describe('agent skills API operations', () => {
 					}
 				}
 				if (prop === 'prepare') {
-					return (sql: string) => {
-						const stmt = target.prepare(sql)
-						return new Proxy(stmt, {
-							get(sTarget, sProp) {
-								if (sProp === 'all' || sProp === 'run' || sProp === 'raw') {
-									return (...args: unknown[]) => {
-										standaloneRuns += 1
-										return (Reflect.get(sTarget, sProp, sTarget) as (...a: unknown[]) => unknown)(
-											...args,
-										)
-									}
-								}
-								const val = Reflect.get(sTarget, sProp, sTarget)
-								return typeof val === 'function' ? val.bind(sTarget) : val
-							},
-						})
-					}
+					return (sql: string) => wrapStatement(target.prepare(sql))
 				}
-				const value = Reflect.get(target, prop, target)
-				return typeof value === 'function' ? value.bind(target) : value
+				const record = target as unknown as Record<PropertyKey, unknown>
+				const value = record[prop]
+				return typeof value === 'function'
+					? (value as (...args: unknown[]) => unknown).bind(target)
+					: value
 			},
 		})
 		const api = createApi({
