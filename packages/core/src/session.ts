@@ -68,7 +68,18 @@ function mapVoiceModels(
 		let hasEntries = false
 		for (const unit in rawPrice) {
 			if (!Object.hasOwn(rawPrice, unit)) continue
-			price[unit] = applyMarkup(rawPrice[unit], markupBps)
+			const markedUp = applyMarkup(rawPrice[unit], markupBps)
+			// Assignment would trigger Object.prototype.__proto__ for a unit with that name.
+			if (unit === '__proto__') {
+				Object.defineProperty(price, unit, {
+					value: markedUp,
+					enumerable: true,
+					writable: true,
+					configurable: true,
+				})
+			} else {
+				price[unit] = markedUp
+			}
 			hasEntries = true
 		}
 		if (hasEntries) models.push({ id: row.id, label: row.label, kind, price })

@@ -142,7 +142,11 @@ export function applyGeminiFileSlicing(prompt: LanguageModelV4Prompt): LanguageM
 /** Slices files for one `google/*` model leg. */
 export const geminiFileSlicingMiddleware: LanguageModelMiddleware = {
 	transformParams: ({ params }) => {
-		const prompt = applyGeminiFileSlicing(params.prompt)
-		return Promise.resolve(prompt === params.prompt ? params : { ...params, prompt })
+		try {
+			const prompt = applyGeminiFileSlicing(params.prompt)
+			return Promise.resolve(prompt === params.prompt ? params : { ...params, prompt })
+		} catch (error) {
+			return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+		}
 	},
 }
