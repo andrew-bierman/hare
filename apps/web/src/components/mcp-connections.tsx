@@ -1,11 +1,12 @@
-// This member's connection to an agent's MCP servers, and what to do about the ones that need it.
+// This member's connection to an agent's MCP servers, live tool inspector trigger, and notice for servers needing action.
 // The sign-in URL comes from the Agents SDK's own client state (`getMcpServers().servers[].auth_url`),
 // which the SDK broadcasts to writable sockets only; the result of a sign-in arrives as an MCP update.
 import type { McpServerStatus } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { PlugIcon, XIcon } from 'lucide-react'
+import { PlugIcon, WrenchIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { McpToolsInspectorDialog, McpToolsInspectorView } from '@/components/mcp-tools-dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,9 @@ import {
 	mcpNoticeSignature,
 	subAgentMcpRefetchInterval,
 } from '@/lib/mcp-connections-ui'
+import { inspectMcpServer } from '@/lib/mcp-inspector'
+
+export { McpToolsInspectorView }
 
 /** Why a server is not usable yet, in the member's words; provider text stays plain text. */
 function stateText(status: McpServerStatus) {
@@ -41,9 +45,10 @@ function stateText(status: McpServerStatus) {
 }
 
 /**
- * A saved server's state for this member, with Connect while it waits for sign-in. The sign-in opens in a
- * popup that closes itself; the result arrives as an MCP update broadcast. `subAgentId` marks a
- * sub-agent's server, which is retried on that sub-agent and re-read rather than broadcast here.
+ * A saved server's state for this member, with Connect while it waits for sign-in and a clickable
+ * tool-count badge to inspect discovered tools. The sign-in opens in a popup that closes itself;
+ * the result arrives as an MCP update broadcast. `subAgentId` marks a sub-agent's server, which
+ * is retried on that sub-agent and re-read rather than broadcast here.
  */
 export function McpConnection({
 	status,
@@ -54,6 +59,7 @@ export function McpConnection({
 }) {
 	const hare = useHareAgent()
 	const queryClient = useQueryClient()
+	const [toolsOpen, setToolsOpen] = useState(false)
 	const retry = useMutation({
 		mutationFn: () =>
 			subAgentId
@@ -85,18 +91,33 @@ export function McpConnection({
 		onError: (error) => toast.error(error.message),
 	})
 	const isBusy = retry.isPending || control.isPending
+	const diag = inspectMcpServer(status)
 	const toolLabel =
-		typeof status.toolCount === 'number'
-			? `${status.toolCount} tool${status.toolCount === 1 ? '' : 's'}`
-			: null
+		diag.toolCount !== null ? `${diag.toolCount} tool${diag.toolCount === 1 ? '' : 's'}` : null
 
 	switch (status.state) {
 		case 'ready':
 		case 'connected':
 			return (
 				<div className="flex flex-wrap items-center gap-1.5">
-					<Badge variant="secondary">Connected</Badge>
-					{toolLabel && <Badge variant="outline">{toolLabel}</Badge>}
+					<Badge variant="secondary" className="gap-1.5">
+						<span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+						Connected
+					</Badge>
+					{toolLabel && (
+						<Button
+							type="button"
+							size="xs"
+							variant="outline"
+							className="h-6 gap-1 px-2 text-xs tabular-nums"
+							aria-label={`Inspect ${toolLabel} for ${status.name}`}
+							title="Inspect live MCP tools"
+							onClick={() => setToolsOpen(true)}
+						>
+							<WrenchIcon className="size-3" />
+							{toolLabel}
+						</Button>
+					)}
 					{!subAgentId && (
 						<>
 							<Button
@@ -140,6 +161,9 @@ export function McpConnection({
 							)}
 						</>
 					)}
+					{toolsOpen ? (
+						<McpToolsInspectorDialog status={status} open={toolsOpen} onOpenChange={setToolsOpen} />
+					) : null}
 				</div>
 			)
 		case 'rejected':
@@ -217,11 +241,7 @@ function writeDismissed(options: { agentId: string; signature: string }) {
 
 /**
  * The chat's MCP row: one line per server this member still has to act on (sign in, retry, fix a
- * refused URL), and nothing at all while every server is connected or still connecting. It is part of
- * the thread, so it scrolls away with the messages instead of staying pinned above them, and it can be
- * dismissed for the browser session; a server that newly needs action brings it back. The sign-in
- * popup closes itself and the row updates from the agent's MCP broadcast, so a finished sign-in
- * removes the row without a reload.
+ * refused URL), and nothing at all while every server is connected or still connecting.
  */
 export function McpConnectionsNotice() {
 	const hare = useHareAgent()
