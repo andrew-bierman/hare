@@ -243,7 +243,7 @@ export function createAuth(env: AuthEnv) {
 		// Prefer an explicit secret; otherwise derive the ES256 client-secret JWT from the .p8 key.
 		const appleClientSecret =
 			appleStaticSecret ||
-			(appleTeamId && appleKeyId && applePrivateKey
+			(appleClientId && appleTeamId && appleKeyId && applePrivateKey
 				? createAppleClientSecret({
 						clientId: appleClientId,
 						teamId: appleTeamId,
