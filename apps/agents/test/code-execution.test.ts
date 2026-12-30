@@ -1,7 +1,12 @@
 import { tool } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { approvalProblem, executionOutput, sandboxTool } from '../src/code-execution'
+import {
+	approvalProblem,
+	executionOutput,
+	isToolErrorResult,
+	sandboxTool,
+} from '../src/code-execution'
 
 const pendingAction = (seq: number, args: unknown = {}) => ({
 	executionId: 'exec_1',
