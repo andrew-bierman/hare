@@ -24,6 +24,9 @@ import {
 } from '@/components/ui/select'
 import { Toggle } from '@/components/ui/toggle'
 import { agentsQuery } from '@/lib/agent-queries'
+import { appendTemplateVariable, summarizeStepCardMeta } from '@/lib/memory-webhooks-ux'
+import { problemNames } from '@/lib/settings-groups'
+import { revalidate, STEP_TYPES } from '@/lib/workflow-controls'
 import {
 	possibleNeeds,
 	renameStep,
@@ -32,8 +35,6 @@ import {
 	type Workflow,
 	type WorkflowStep,
 } from '@/lib/workflow-edit'
-import { problemNames } from '@/lib/settings-groups'
-import { revalidate, STEP_TYPES } from '@/lib/workflow-controls'
 import { ConditionFields } from './workflow-condition-fields'
 import {
 	MoreOptions,
@@ -86,13 +87,22 @@ export const StepCard = memo(function StepCard({
 		],
 		[before],
 	)
+	const metaBadges = useMemo(() => summarizeStepCardMeta(step), [step])
 	return (
 		<div className="rounded-lg bg-muted/40 p-3" role="group" aria-label={`Step ${title}`}>
-			<div className="mb-3 flex items-center gap-1">
+			<div className="mb-3 flex flex-wrap items-center gap-1.5">
+				<Badge variant="outline" className="text-[11px] tabular-nums">
+					#{index + 1}
+				</Badge>
 				<Badge variant="secondary">
 					<Icon />
 					{label}
 				</Badge>
+				{metaBadges.map((badge) => (
+					<Badge key={badge.key} variant="outline" className="text-[11px]">
+						{badge.label}
+					</Badge>
+				))}
 				<span className="ml-auto" />
 				<Button
 					type="button"
@@ -144,7 +154,20 @@ export const StepCard = memo(function StepCard({
 				{step.type === 'agent' && (
 					<form.AppField name={`${name}.prompt`}>
 						{(f) => (
-							<f.TextField label="Prompt" multiline rows={4} hint={<TemplateHint uses={uses} />} />
+							<f.TextField
+								label="Prompt"
+								multiline
+								rows={4}
+								hint={
+									<TemplateHint
+										uses={uses}
+										disabled={disabled}
+										onInsert={(token) =>
+											f.handleChange(appendTemplateVariable(String(f.state.value ?? ''), token))
+										}
+									/>
+								}
+							/>
 						)}
 					</form.AppField>
 				)}
@@ -155,7 +178,15 @@ export const StepCard = memo(function StepCard({
 								label="Question to approve"
 								multiline
 								rows={3}
-								hint={<TemplateHint uses={uses} />}
+								hint={
+									<TemplateHint
+										uses={uses}
+										disabled={disabled}
+										onInsert={(token) =>
+											f.handleChange(appendTemplateVariable(String(f.state.value ?? ''), token))
+										}
+									/>
+								}
 							/>
 						)}
 					</form.AppField>
@@ -220,18 +251,38 @@ export const StepCard = memo(function StepCard({
 	)
 })
 
-function TemplateHint({ uses }: { uses: string[] }) {
+/** Clickable workflow template variable chips, exported for SSR/unit testing. */
+export function TemplateHint({
+	uses,
+	disabled = false,
+	onInsert,
+}: {
+	uses: readonly string[]
+	disabled?: boolean
+	onInsert?: (token: string) => void
+}) {
 	return (
-		<>
-			You can use{' '}
-			{uses.map((use, i) => (
-				<span key={use}>
-					{i > 0 && ', '}
-					<code className="break-all text-xs">{use}</code>
-				</span>
-			))}
-			.
-		</>
+		<span className="inline-flex flex-wrap items-center gap-1" data-workflow-template-hint>
+			<span>You can use</span>
+			{uses.map((use) =>
+				onInsert ? (
+					<button
+						key={use}
+						type="button"
+						disabled={disabled}
+						title={`Insert ${use}`}
+						onClick={() => onInsert(use)}
+						className="rounded border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+					>
+						<code className="break-all text-[11px]">{use}</code>
+					</button>
+				) : (
+					<code key={use} className="break-all text-xs">
+						{use}
+					</code>
+				),
+			)}
+		</span>
 	)
 }
 
