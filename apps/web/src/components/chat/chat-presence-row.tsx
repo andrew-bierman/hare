@@ -1,8 +1,8 @@
-// The one thing that says the agent is at work: its persona under the thread, with a few plain words. It
-// stays put from send to reply, so nothing stacks and nothing jumps.
+// The one thing that says the agent is at work: an activity orb under the thread, with one plain line. It
+// stays put from send to reply, so nothing stacks and nothing jumps. Nothing else there moves.
 import type { PersonaLook } from '@hare/definition'
 import { useEffect, useState } from 'react'
-import { Shimmer } from '@/components/ai-elements/shimmer'
+import { ActivityOrb } from '@/components/chat/activity-orb'
 import { AgentPersona } from '@/components/persona/agent-persona'
 import { Button } from '@/components/ui/button'
 import type { Presence } from '@/lib/presence'
@@ -50,6 +50,7 @@ function statusText({
 	if (wait === 'slow') return 'This is taking longer than usual…'
 	if (presence.state === 'thinking') return 'Thinking…'
 	if (presence.state === 'tool') return `${presence.activity}…`
+	if (presence.state === 'speaking') return 'Replying…'
 	return null
 }
 
@@ -76,20 +77,19 @@ export function ChatPresenceRow({
 	const waiting = presence.state === 'thinking' || presence.state === 'tool'
 	const wait = useWait({ waiting, progress })
 	const text = statusText({ presence, wait, stopped, recovering })
-	// At rest the header already shows the character, and a failure has its own box with a way to retry:
+	const working = !stopped && (waiting || presence.state === 'speaking')
+	// At rest the header already shows the persona, and a failure has its own box with a way to retry:
 	// the thread has one only while there is news it alone can tell.
 	const quiet =
 		presence.state === 'idle' || presence.state === 'asleep' || presence.state === 'error'
 	if (!stopped && quiet) return null
 	return (
 		<div className="flex min-h-10 items-center gap-3 text-muted-foreground text-sm">
-			<AgentPersona look={look} state={presence.state} label={agentName} className="size-9" />
-			{text &&
-				(waiting && wait !== 'stuck' ? (
-					<Shimmer duration={1.8}>{text}</Shimmer>
-				) : (
-					<span>{text}</span>
-				))}
+			{working && <ActivityOrb look={look} state={presence.state} />}
+			{presence.state === 'approval' && (
+				<AgentPersona look={look} state="approval" label={agentName} className="size-9" />
+			)}
+			{text && <span>{text}</span>}
 			{wait === 'stuck' && !stopped && (
 				<Button size="sm" variant="ghost" onClick={onStop}>
 					Stop

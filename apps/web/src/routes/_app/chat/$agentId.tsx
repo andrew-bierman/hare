@@ -34,7 +34,6 @@ import { isStaleDeployError } from '@/lib/app-version'
 import { HareAgentProvider } from '@/lib/hare-chat'
 import type { PersonaState } from '@/lib/presence'
 import { useAgentPersona } from '@/lib/use-persona'
-import { cn } from '@/lib/utils'
 import { callPresence, isCallLive } from '@/lib/voice-call'
 
 // Not under /agents/: hare-web passes that prefix to hare-agents (src/server.ts).
@@ -285,16 +284,7 @@ function HeaderPersona({
 		: state === 'asleep'
 			? 'asleep'
 			: 'idle'
-	// While the thread's character is at work this one steps aside, keeping its place so the name stays put.
-	// (A failure shows nothing down there, so it stays.)
-	const busy = !onCall && state !== 'idle' && state !== 'asleep' && state !== 'error'
-	return (
-		<AgentPersona
-			look={look}
-			state={shown}
-			className={cn('size-8 shrink-0', busy && 'invisible')}
-		/>
-	)
+	return <AgentPersona look={look} state={shown} className="size-8 shrink-0" />
 }
 
 function PausedAgent(props: { orgId: string; agentId: string; name: string; canManage: boolean }) {
