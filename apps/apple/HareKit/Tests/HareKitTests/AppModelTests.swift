@@ -459,6 +459,28 @@ struct StaleLoadTests {
 		#expect(model.activity?.hasRuns == true)
 		#expect(model.usageSummary != nil)
 	}
+
+	@Test func downloadAttachmentCoalescesConcurrentDownloadsForSameURL() async throws {
+		let client = CoalescingDownloadClient()
+		let model = AppModel(client: client)
+		let url = "https://hare.test/files/report.png"
+
+		let first = Task { try await model.downloadAttachment(urlString: url) }
+		let second = Task { try await model.downloadAttachment(urlString: url) }
+		while await client.pendingCount < 1 { await Task.yield() }
+		await client.releaseAll()
+
+		let (a, b) = try await (first.value, second.value)
+		#expect(a.data == Data("payload".utf8))
+		#expect(b.data == Data("payload".utf8))
+		#expect(a.contentType == "image/png")
+		#expect(await client.downloadCalls == 1)
+
+		// Subsequent request hits the in-memory LRU cache without another network call.
+		let cached = try await model.downloadAttachment(urlString: url)
+		#expect(cached.data == Data("payload".utf8))
+		#expect(await client.downloadCalls == 1)
+	}
 }
 
 private actor AppModelFakeTransport: HTTPTransport {
@@ -504,5 +526,46 @@ private struct NotSignedInActionClient: HareClient {
 	}
 	func createInviteLink(orgId: Org.ID) async throws -> CreatedInviteResponse {
 		throw SignInError.notSignedIn
+	}
+}
+
+private actor CoalescingDownloadClient: HareClient {
+	private(set) var downloadCalls = 0
+	private var waiters: [CheckedContinuation<Void, Never>] = []
+	var pendingCount: Int { waiters.count }
+
+	func releaseAll() {
+		let current = waiters
+		waiters.removeAll()
+		for waiter in current { waiter.resume() }
+	}
+
+	func hasSession() async -> Bool { true }
+	func signIn(using authenticate: WebAuthenticate) async throws {}
+	func signInWithApple(_ credential: AppleSignInCredential) async throws {}
+	func signOut() async {}
+	func orgs() async throws -> [Org] { [] }
+	func agents(orgId: Org.ID) async throws -> [Agent] { [] }
+	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken {
+		throw CancellationError()
+	}
+	func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
+		throw CancellationError()
+	}
+	func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
+		throw CancellationError()
+	}
+	func catalog(_ kind: CatalogKind) async throws -> [CatalogModel] { [] }
+	func definitionSchema() async throws -> JSONValue { [:] }
+	func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse {
+		throw CancellationError()
+	}
+	func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse {
+		throw CancellationError()
+	}
+	func downloadFile(url: URL) async throws -> (data: Data, contentType: String?) {
+		downloadCalls += 1
+		await withCheckedContinuation { waiters.append($0) }
+		return (Data("payload".utf8), "image/png")
 	}
 }
