@@ -1,3 +1,4 @@
+import Charts
 import HareKit
 import HareUI
 import SwiftUI
@@ -32,19 +33,30 @@ struct UsageView: View {
 						turnsToday: model.dailySpend?.turnsToday,
 						onChangeTimezone: { showsTimezonePicker = true }
 					)
+					.equatable()
 
 					if !summary.todayByAgent.isEmpty {
 						Section("Today by Agent") {
 							ForEach(summary.todayByAgent) { agent in
-								LabeledContent(agent.agentName, value: Price.usd(agent.spendMicroUsd))
+								AgentSpendRow(
+									agent: agent,
+									orgTotalMicroUsd: summary.todayOrgSpendMicroUsd
+								)
+								.equatable()
 							}
 						}
 					}
 
 					if let daily = model.dailySpend, !daily.days.isEmpty {
+						let recentDays = Array(daily.days.suffix(7))
 						Section("Recent Daily Spend") {
-							ForEach(daily.days.suffix(7).reversed()) { day in
-								LabeledContent(day.date, value: Price.usd(day.spendMicroUsd))
+							if DailySpendChart.canRender(days: recentDays) {
+								DailySpendChart(days: recentDays)
+									.equatable()
+							}
+							ForEach(recentDays.reversed()) { day in
+								DailySpendRow(day: day)
+									.equatable()
 							}
 						}
 					}
@@ -61,11 +73,13 @@ struct UsageView: View {
 					)
 
 					if let ledger = model.ledgerEntries {
-						let byokCount = ledger.items.filter { $0.credential == "byok" }.count
+						let byokCount = ledger.items.reduce(0) { $0 + ($1.credential == "byok" ? 1 : 0) }
 						if byokCount > 0 {
 							ByokUsageSection(byokCount: byokCount)
+								.equatable()
 						}
 						LedgerSection(ledger: ledger)
+							.equatable()
 					}
 				}
 				.formStyle(.grouped)
@@ -213,23 +227,38 @@ struct UsageView: View {
 	}
 }
 
-private struct OverviewSection: View {
+private struct OverviewSection: View, Equatable {
 	let summary: UsageSummary
 	let turnsToday: Int?
 	let onChangeTimezone: () -> Void
 
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.summary == rhs.summary && lhs.turnsToday == rhs.turnsToday
+	}
+
 	var body: some View {
 		Section("Overview") {
 			LabeledContent("Balance", value: Price.usd(summary.balanceMicroUsd))
+				.monospacedDigit()
 				.accessibilityIdentifier("usageBalance")
 			LabeledContent("Today's Spend", value: Price.usd(summary.todayOrgSpendMicroUsd))
+				.monospacedDigit()
 			if let cap = summary.dailyCapMicroUsd {
 				LabeledContent("Daily Cap", value: Price.usd(cap))
+					.monospacedDigit()
+				if let capStatus = hareDailyCapStatus(
+					spendMicroUsd: summary.todayOrgSpendMicroUsd,
+					capMicroUsd: cap
+				) {
+					DailyCapProgressRow(status: capStatus)
+						.equatable()
+				}
 			} else {
 				LabeledContent("Daily Cap", value: "No cap")
 			}
 			if let turnsToday {
 				LabeledContent("Turns Today", value: "\(turnsToday)")
+					.monospacedDigit()
 			}
 			LabeledContent("Status", value: summary.status == .active ? "Active" : "Suspended")
 			LabeledContent("Voice", value: summary.voiceEnabled ? "Enabled" : "Disabled by admin")
@@ -243,6 +272,200 @@ private struct OverviewSection: View {
 				LabeledContent("Spend-Day Timezone", value: summary.timezone)
 			}
 		}
+	}
+}
+
+private struct DailyCapProgressRow: View, Equatable {
+	let status: HareDailyCapStatus
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.status == rhs.status
+	}
+
+	private var detailLabel: String {
+		if status.isOverCap {
+			return "Daily cap reached"
+		}
+		return "\(Price.usd(status.remainingMicroUsd)) remaining"
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
+			HStack(spacing: HareSpacing.sm) {
+				Text(detailLabel)
+					.font(HareTypography.caption)
+					.foregroundStyle(status.isOverCap ? HareColors.error : HareColors.secondaryLabel)
+				Spacer(minLength: HareSpacing.sm)
+				HareBadge("\(status.percent)% used", tone: status.tone)
+			}
+			ProgressView(value: status.fraction)
+				.progressViewStyle(.linear)
+				.tint(status.tone.foregroundColor)
+				.accessibilityHidden(true)
+		}
+		.padding(.vertical, HareSpacing.xxs)
+		.accessibilityElement(children: .combine)
+		.accessibilityLabel("Daily cap progress, \(status.percent) percent used, \(detailLabel)")
+		.accessibilityIdentifier("dailyCapProgress")
+	}
+}
+
+private struct AgentSpendRow: View, Equatable {
+	let agent: UsageSummary.AgentSpend
+	let orgTotalMicroUsd: Int
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.agent == rhs.agent && lhs.orgTotalMicroUsd == rhs.orgTotalMicroUsd
+	}
+
+	private var share: Double? {
+		guard orgTotalMicroUsd > 0, agent.spendMicroUsd > 0 else { return nil }
+		return min(1, max(0, Double(agent.spendMicroUsd) / Double(orgTotalMicroUsd)))
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
+			LabeledContent {
+				HStack(spacing: HareSpacing.xs) {
+					if let share {
+						Text(ActivityFormat.percent(share))
+							.font(HareTypography.caption.monospacedDigit())
+							.foregroundStyle(HareColors.secondaryLabel)
+					}
+					Text(Price.usd(agent.spendMicroUsd))
+						.monospacedDigit()
+				}
+			} label: {
+				Text(agent.agentName)
+			}
+			if let share {
+				ProgressView(value: share)
+					.progressViewStyle(.linear)
+					.tint(HareColors.accent)
+					.accessibilityHidden(true)
+			}
+		}
+		.accessibilityElement(children: .combine)
+	}
+}
+
+private struct DailySpendRow: View, Equatable {
+	let day: DailySpendResponse.DaySpend
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.day == rhs.day
+	}
+
+	var body: some View {
+		LabeledContent(day.date, value: Price.usd(day.spendMicroUsd))
+			.monospacedDigit()
+	}
+}
+
+private struct DailySpendChart: View, Equatable {
+	private struct Bar: Identifiable, Equatable {
+		let id: String
+		let date: Date
+		let day: DailySpendResponse.DaySpend
+
+		var dollars: Double { Double(max(0, day.spendMicroUsd)) / 1_000_000.0 }
+	}
+
+	private let days: [DailySpendResponse.DaySpend]
+	private let bars: [Bar]
+	@State private var selectedDate: Date?
+	@ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 140
+
+	init(days: [DailySpendResponse.DaySpend]) {
+		self.days = days
+		self.bars = days.compactMap { day in
+			ActivityFormat.day(day.date).map { Bar(id: day.date, date: $0, day: day) }
+		}
+	}
+
+	static func canRender(days: [DailySpendResponse.DaySpend]) -> Bool {
+		var validDates = 0
+		var hasPositiveSpend = false
+		for day in days {
+			if ActivityFormat.day(day.date) != nil {
+				validDates += 1
+				if day.spendMicroUsd > 0 { hasPositiveSpend = true }
+			}
+		}
+		return validDates >= 2 && hasPositiveSpend
+	}
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.days == rhs.days
+	}
+
+	private var selectedBar: Bar? {
+		guard let selectedDate else { return nil }
+		return bars.first { Calendar.current.isDate($0.date, inSameDayAs: selectedDate) }
+	}
+
+	var body: some View {
+		Chart {
+			ForEach(bars) { bar in
+				BarMark(
+					x: .value("Day", bar.date, unit: .day),
+					y: .value("Spend", bar.dollars)
+				)
+				.foregroundStyle(
+					selectedBar == nil || selectedBar?.id == bar.id
+						? HareColors.accent
+						: HareColors.accent.opacity(0.35)
+				)
+				.cornerRadius(4)
+				.accessibilityLabel(Text(bar.date, format: .dateTime.weekday(.wide).month(.wide).day()))
+				.accessibilityValue(Text(Price.usd(bar.day.spendMicroUsd)))
+			}
+
+			if let selectedBar {
+				RuleMark(x: .value("Selected Day", selectedBar.date, unit: .day))
+					.foregroundStyle(HareColors.secondaryLabel.opacity(0.35))
+					.lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+					.annotation(
+						position: .top,
+						spacing: HareSpacing.xs,
+						overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
+					) {
+						VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+							Text(selectedBar.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+								.font(HareTypography.caption2.weight(.semibold))
+							Text(Price.usd(selectedBar.day.spendMicroUsd))
+								.font(HareTypography.caption2.monospacedDigit())
+								.foregroundStyle(HareColors.secondaryLabel)
+						}
+						.padding(.horizontal, HareSpacing.sm)
+						.padding(.vertical, HareSpacing.xs)
+						.hareGlassSurface(cornerRadius: HareRadius.sm)
+						.accessibilityHidden(true)
+					}
+			}
+		}
+		.chartXSelection(value: $selectedDate)
+		.hareSensoryFeedback(.selection, trigger: selectedBar?.id)
+		.chartXAxis {
+			AxisMarks(values: .stride(by: .day)) { _ in
+				AxisValueLabel(format: Date.FormatStyle().weekday(.narrow), centered: true)
+			}
+		}
+		.chartYAxis {
+			AxisMarks { value in
+				AxisGridLine()
+				if let dollars = value.as(Double.self) {
+					AxisValueLabel {
+						Text(Price.usd(Int((dollars * 1_000_000).rounded())))
+					}
+				}
+			}
+		}
+		.frame(height: chartHeight)
+		.padding(.vertical, HareSpacing.sm)
+		.accessibilityLabel("Recent daily spend chart")
+		.accessibilityHint("Touch and drag across bars to inspect daily spend.")
+		.accessibilityIdentifier("dailySpendChart")
 	}
 }
 
@@ -273,8 +496,7 @@ private struct ProviderKeysSection: View {
 	var body: some View {
 		Section {
 			if let error {
-				Label(error, systemImage: "exclamationmark.triangle")
-					.foregroundStyle(.red)
+				HareInlineErrorView(error)
 			} else if keys.isEmpty {
 				Text("No provider keys configured.")
 					.foregroundStyle(.secondary)
@@ -382,8 +604,12 @@ private struct ProviderKeyRow: View, Equatable {
 	}
 }
 
-private struct ByokUsageSection: View {
+private struct ByokUsageSection: View, Equatable {
 	let byokCount: Int
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.byokCount == rhs.byokCount
+	}
 
 	var body: some View {
 		Section {
@@ -398,8 +624,12 @@ private struct ByokUsageSection: View {
 	}
 }
 
-private struct LedgerSection: View {
+private struct LedgerSection: View, Equatable {
 	let ledger: LedgerEntriesResponse
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.ledger == rhs.ledger
+	}
 
 	var body: some View {
 		Section("Ledger") {
@@ -457,16 +687,16 @@ private struct LedgerEntryRow: View, Equatable {
 }
 
 private struct TimezonePickerSheet: View {
+	private static let allTimezones = TimeZone.knownTimeZoneIdentifiers
 	@Environment(\.dismiss) private var dismiss
 	let currentTimezone: String
 	let onSelect: (String) -> Void
 	@State private var search = ""
 
 	private var filteredTimezones: [String] {
-		let all = TimeZone.knownTimeZoneIdentifiers
 		let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard !query.isEmpty else { return all }
-		return all.filter { $0.localizedCaseInsensitiveContains(query) }
+		guard !query.isEmpty else { return Self.allTimezones }
+		return Self.allTimezones.filter { $0.localizedCaseInsensitiveContains(query) }
 	}
 
 	var body: some View {
