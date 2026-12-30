@@ -1,0 +1,39 @@
+name: Mac App Store screenshots
+
+# Captures the Mac screenshots on a hosted Mac (it has a desktop) and uploads them as an artifact.
+# Commit the PNGs to docs/app-store/screenshots/mac, then run asc-submit with upload_screenshots.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [asc-mac-screenshots]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Debug app for the Mac
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project apps/apple/Hare.xcodeproj \
+            -scheme Hare \
+            -configuration Debug \
+            -destination "platform=macOS,arch=$(uname -m)" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS= \
+            -quiet
+      - name: Capture screenshots
+        run: apps/apple/scripts/capture_mac_screenshots.sh "$RUNNER_TEMP/DerivedData/Build/Products/Debug/Hare.app" "$RUNNER_TEMP/mac-screenshots"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-screenshots
+          path: ${{ runner.temp }}/mac-screenshots
+          if-no-files-found: error
