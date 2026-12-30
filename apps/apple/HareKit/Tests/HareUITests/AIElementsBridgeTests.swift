@@ -94,6 +94,22 @@ struct AIElementsBridgeTests {
 		#expect(a != c)
 		#expect(a != d)
 	}
+
+	@MainActor
+	@Test func defaultPromptSuggestionsAndBarEquality() {
+		let named = hareDefaultPromptSuggestions(agentName: "Assistant")
+		#expect(named.count == 3)
+		#expect(named.first?.prompt.contains("Assistant") == true)
+
+		let fallback = hareDefaultPromptSuggestions(agentName: "   ")
+		#expect(fallback.first?.prompt.contains("this agent") == true)
+
+		let barA = HareAISuggestionsBar(suggestions: named, layout: .wrapping) { _ in }
+		let barB = HareAISuggestionsBar(suggestions: named, layout: .wrapping) { _ in }
+		let barC = HareAISuggestionsBar(suggestions: named, layout: .horizontal) { _ in }
+		#expect(barA == barB)
+		#expect(barA != barC)
+	}
 }
 #endif
 

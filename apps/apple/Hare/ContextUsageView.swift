@@ -13,37 +13,58 @@ enum ContextUsageEstimator {
 
 	@MainActor
 	static func estimateTokens(in messages: [UIMessage]) -> Int {
+		estimateTokens(inSlice: messages[...], latestVolatile: false)
+	}
+
+	/// Estimates tokens for the active verbatim window after the latest compaction summary without
+	/// slicing a copy of `messages` or thrashing the cache on the volatile streaming message.
+	@MainActor
+	static func estimateTokens(inTranscript messages: [UIMessage]) -> Int {
+		let startIndex = messages.lastIndex(where: { $0.id.hasPrefix(ChatSession.summaryPrefix) })
+			.map { messages.index(after: $0) } ?? messages.startIndex
+		return estimateTokens(inSlice: messages[startIndex...], latestVolatile: true)
+	}
+
+	@MainActor
+	private static func estimateTokens(inSlice messages: ArraySlice<UIMessage>, latestVolatile: Bool) -> Int {
+		guard !messages.isEmpty else { return 0 }
 		var chars = 0
-		for message in messages {
-			chars += charCount(for: message)
+		let lastIndex = messages.index(before: messages.endIndex)
+		var index = messages.startIndex
+		while index < messages.endIndex {
+			let isVolatile = latestVolatile && index == lastIndex
+			chars += charCount(for: messages[index], cacheResult: !isVolatile)
+			messages.formIndex(after: &index)
 		}
 		return (chars + 3) / 4
 	}
 
 	@MainActor
-	private static func charCount(for message: UIMessage) -> Int {
-		let key = "\(message.id):\(message.parts.count):\(message.text.count)" as NSString
-		if let cached = messageCharCache.object(forKey: key) {
+	private static func charCount(for message: UIMessage, cacheResult: Bool) -> Int {
+		let key: NSString? = cacheResult ? "\(message.id):\(message.parts.count)" as NSString : nil
+		if let key, let cached = messageCharCache.object(forKey: key) {
 			return cached.intValue
 		}
 		var chars = 0
 		for part in message.uiParts {
 			switch part {
 			case .text(let text, _), .reasoning(let text, _):
-				chars += text.count
+				chars += text.utf8.count
 			case .tool(let tool):
 				if let input = tool.input { chars += jsonCharCount(input) }
 				if let output = tool.output { chars += jsonCharCount(output) }
-				if let errorText = tool.errorText { chars += errorText.count }
+				if let errorText = tool.errorText { chars += errorText.utf8.count }
 			default:
 				break
 			}
 		}
-		messageCharCache.setObject(NSNumber(value: chars), forKey: key)
+		if let key {
+			messageCharCache.setObject(NSNumber(value: chars), forKey: key)
+		}
 		return chars
 	}
 
-	/// Estimates JSON character count in-place without allocating pretty-printed strings on every stream chunk.
+	/// Estimates JSON character count in-place using O(1) UTF-8 byte lengths without allocating pretty-printed strings.
 	private static func jsonCharCount(_ value: JSONValue) -> Int {
 		switch value {
 		case .null:
@@ -53,11 +74,11 @@ enum ContextUsageEstimator {
 		case .number:
 			6
 		case .string(let text):
-			text.count + 2
+			text.utf8.count + 2
 		case .array(let items):
 			2 + items.reduce(0) { $0 + jsonCharCount($1) + 2 }
 		case .object(let entries):
-			2 + entries.reduce(0) { $0 + $1.key.count + 4 + jsonCharCount($1.value) + 2 }
+			2 + entries.reduce(0) { $0 + $1.key.utf8.count + 4 + jsonCharCount($1.value) + 2 }
 		}
 	}
 
@@ -70,12 +91,19 @@ enum ContextUsageEstimator {
 }
 
 /// Compact context-window ring + popover showing estimated token usage, model capacity, and auto-compact threshold.
-struct ContextUsageButton: View {
+struct ContextUsageButton: View, Equatable {
 	let usedTokens: Int
 	let maxTokens: Int
 	let modelLabel: String?
 	let compactAfterTokens: Int?
 	@State private var isPresented = false
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.usedTokens == rhs.usedTokens
+			&& lhs.maxTokens == rhs.maxTokens
+			&& lhs.modelLabel == rhs.modelLabel
+			&& lhs.compactAfterTokens == rhs.compactAfterTokens
+	}
 
 	private var fraction: Double {
 		guard maxTokens > 0 else { return 0 }
