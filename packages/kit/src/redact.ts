@@ -43,22 +43,40 @@ const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi
 /** Shorter configured values would mask ordinary words. */
 const MIN_SECRET_LENGTH = 6
 
+/** True when `JSON.stringify(value).slice(1, -1)` differs from `value` (quotes, backslashes, or ASCII control chars). */
+function needsJsonEscape(value: string): boolean {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i)
+		if (code < 0x20 || code === 0x22 || code === 0x5c) return true
+	}
+	return false
+}
+
 export function redact(text: string, secrets: readonly (string | undefined)[] = []) {
 	if (!text) return text
 	let out = text
 	if (secrets.length > 0) {
 		const values: string[] = []
+		const seen = secrets.length > 1 ? new Set<string>() : null
 		for (const secret of secrets) {
 			const trimmed = secret?.trim()
-			if (trimmed && trimmed.length >= MIN_SECRET_LENGTH) values.push(trimmed)
+			if (trimmed && trimmed.length >= MIN_SECRET_LENGTH) {
+				if (seen) {
+					if (seen.has(trimmed)) continue
+					seen.add(trimmed)
+				}
+				values.push(trimmed)
+			}
 		}
 		// Longest first: masking a value that is part of a longer one would leave the rest of the longer one readable.
 		if (values.length > 1) values.sort((a, b) => b.length - a.length)
 		for (const value of values) {
 			// The value as written, and as it appears inside a JSON string.
 			if (out.includes(value)) out = out.replaceAll(value, REDACTED)
-			const jsonForm = JSON.stringify(value).slice(1, -1)
-			if (jsonForm !== value && out.includes(jsonForm)) out = out.replaceAll(jsonForm, REDACTED)
+			if (needsJsonEscape(value)) {
+				const jsonForm = JSON.stringify(value).slice(1, -1)
+				if (jsonForm !== value && out.includes(jsonForm)) out = out.replaceAll(jsonForm, REDACTED)
+			}
 		}
 	}
 	if (out.includes('-----BEGIN ')) out = redactPemBlocks(out)
