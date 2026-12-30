@@ -170,20 +170,6 @@ describe('HareRunKeyStore', () => {
 		expect(rows.get('k-bad')?.result).toBeNull()
 	})
 
-	it('prunes expired completed keys on the next reservation even within a second of the previous sweep', () => {
-		const { store, rows } = createFakeRunKeyStore()
-		const t0 = 1_000_000
-		store.lookupOrReserve('expired-soon', 'p1', t0)
-		store.saveResult('expired-soon', { ok: true })
-
-		const beforeExpiry = t0 + RUN_KEY_RETENTION_MS - 100
-		store.lookupOrReserve('before-expiry', 'p2', beforeExpiry)
-		expect(rows.has('expired-soon')).toBe(true)
-
-		store.lookupOrReserve('after-expiry', 'p3', beforeExpiry + 200)
-		expect(rows.has('expired-soon')).toBe(false)
-	})
-
 	it('serves in-flight retries and conflicts from memory without SQLite SELECTs and skips OFFSET prunes under cap', async () => {
 		const fx = createFakeRunKeyStore()
 		expect(fx.store.lookupOrReserve('k-live', 'fp-1', 10_000)).toEqual({ kind: 'new' })

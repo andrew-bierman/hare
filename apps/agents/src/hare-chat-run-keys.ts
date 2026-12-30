@@ -22,6 +22,7 @@ export class HareRunKeyStore<TOutcome> {
 	readonly #pendingFingerprints = new Map<string, string>()
 	#ready = false
 	#completedCount: number | null = null
+	#lastExpiredSweepAt: number | null = null
 
 	constructor(sql: SqlExec) {
 		this.#sql = sql
@@ -49,12 +50,20 @@ export class HareRunKeyStore<TOutcome> {
 				ORDER BY created_at DESC
 				LIMIT -1 OFFSET ${MAX_STORED_RUN_KEYS}
 			)`
+		this.#lastExpiredSweepAt = now
 		this.#completedCount = null
 	}
 
 	#pruneOnReserve(now: number) {
-		void this.#sql`DELETE FROM hare_run_keys
-			WHERE result IS NOT NULL AND created_at < ${now - RUN_KEY_RETENTION_MS}`
+		if (
+			this.#lastExpiredSweepAt === null ||
+			now < this.#lastExpiredSweepAt ||
+			now - this.#lastExpiredSweepAt >= 1_000
+		) {
+			void this.#sql`DELETE FROM hare_run_keys
+				WHERE result IS NOT NULL AND created_at < ${now - RUN_KEY_RETENTION_MS}`
+			this.#lastExpiredSweepAt = now
+		}
 		if (this.#completedCount !== null && this.#completedCount <= MAX_STORED_RUN_KEYS) {
 			return
 		}
