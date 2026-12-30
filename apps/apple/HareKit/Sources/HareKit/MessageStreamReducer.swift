@@ -16,6 +16,21 @@ public struct MessageStreamReducer: Sendable {
 	private var currentStepStart = 0
 	private var currentStepTools: [String: Int] = [:]
 	private var allTools: [String: Int] = [:]
+	private var approvalsByID: [JSONValue: Int] = [:]
+
+	private static let sourceURLKeys = ["sourceId", "url", "title", "providerMetadata"]
+	private static let sourceDocumentKeys = ["sourceId", "mediaType", "title", "filename", "providerMetadata"]
+
+	private struct ToolFields {
+		var input: JSONValue? = nil
+		var inputEncoding: JSONValue? = nil
+		var output: JSONValue? = nil
+		var rawInput: JSONValue? = nil
+		var errorText: JSONValue? = nil
+		var providerExecuted: JSONValue? = nil
+		var providerMetadata: JSONValue? = nil
+		var preliminary: JSONValue? = nil
+	}
 
 	private struct PartialToolCall: Sendable {
 		var text: String
@@ -99,9 +114,7 @@ public struct MessageStreamReducer: Sendable {
 			message.parts.append(part)
 		case "source-url", "source-document":
 			var part: JSONValue = ["type": .string(type)]
-			let keys = type == "source-url"
-				? ["sourceId", "url", "title", "providerMetadata"]
-				: ["sourceId", "mediaType", "title", "filename", "providerMetadata"]
+			let keys = type == "source-url" ? Self.sourceURLKeys : Self.sourceDocumentKeys
 			for key in keys { part[key] = chunk[key] }
 			message.parts.append(part)
 		case "steering-message":
@@ -116,18 +129,35 @@ public struct MessageStreamReducer: Sendable {
 				text: "", toolName: toolName, dynamic: dynamic, inputEncoding: chunk["inputEncoding"],
 				title: chunk["title"], toolMetadata: chunk["toolMetadata"]
 			)
-			updateTool(dynamic: dynamic, toolCallId: toolCallId, toolName: toolName, state: "input-streaming", fields: [
-				"inputEncoding": chunk["inputEncoding"], "providerExecuted": chunk["providerExecuted"],
-				"providerMetadata": chunk["providerMetadata"],
-			], title: chunk["title"], toolMetadata: chunk["toolMetadata"])
+			updateTool(
+				dynamic: dynamic, toolCallId: toolCallId, toolName: toolName, state: "input-streaming",
+				fields: ToolFields(
+					inputEncoding: chunk["inputEncoding"],
+					providerExecuted: chunk["providerExecuted"],
+					providerMetadata: chunk["providerMetadata"]
+				),
+				title: chunk["title"], toolMetadata: chunk["toolMetadata"]
+			)
 		case "tool-input-delta":
-			guard let toolCallId = chunk["toolCallId"]?.string, var partial = partialToolCalls[toolCallId] else { return }
-			partial.text += chunk["inputTextDelta"]?.string ?? ""
+			guard let toolCallId = chunk["toolCallId"]?.string,
+				var partial = partialToolCalls.removeValue(forKey: toolCallId)
+			else { return }
+			if let delta = chunk["inputTextDelta"]?.string, !delta.isEmpty {
+				partial.text.append(delta)
+			}
+			let text = partial.text
+			let input: JSONValue? = partial.inputEncoding?.string == "text" ? .string(text) : PartialJSON.parse(text)
+			let dynamic = partial.dynamic
+			let toolName = partial.toolName
+			let inputEncoding = partial.inputEncoding
+			let title = partial.title
+			let toolMetadata = partial.toolMetadata
 			partialToolCalls[toolCallId] = partial
-			let input: JSONValue? = partial.inputEncoding?.string == "text" ? .string(partial.text) : PartialJSON.parse(partial.text)
-			updateTool(dynamic: partial.dynamic, toolCallId: toolCallId, toolName: partial.toolName, state: "input-streaming", fields: [
-				"inputEncoding": partial.inputEncoding, "input": input, "rawInput": .string(partial.text),
-			], title: partial.title, toolMetadata: partial.toolMetadata)
+			updateTool(
+				dynamic: dynamic, toolCallId: toolCallId, toolName: toolName, state: "input-streaming",
+				fields: ToolFields(input: input, inputEncoding: inputEncoding, rawInput: .string(text)),
+				title: title, toolMetadata: toolMetadata
+			)
 		case "tool-input-available", "tool-input-error":
 			guard let toolCallId = chunk["toolCallId"]?.string, let toolName = chunk["toolName"]?.string else { return }
 			let available = type == "tool-input-available"
@@ -139,13 +169,21 @@ public struct MessageStreamReducer: Sendable {
 			} else {
 				dynamic = chunk["dynamic"]?.bool ?? false
 			}
-			updateTool(dynamic: dynamic, toolCallId: toolCallId, toolName: toolName, state: available ? "input-available" : "output-error", fields: [
-				"input": chunk["input"], "errorText": chunk["errorText"], "providerExecuted": chunk["providerExecuted"],
-				"providerMetadata": chunk["providerMetadata"],
-			], title: available ? chunk["title"] : nil, toolMetadata: chunk["toolMetadata"])
+			updateTool(
+				dynamic: dynamic, toolCallId: toolCallId, toolName: toolName,
+				state: available ? "input-available" : "output-error",
+				fields: ToolFields(
+					input: chunk["input"],
+					errorText: chunk["errorText"],
+					providerExecuted: chunk["providerExecuted"],
+					providerMetadata: chunk["providerMetadata"]
+				),
+				title: available ? chunk["title"] : nil, toolMetadata: chunk["toolMetadata"]
+			)
 		case "tool-approval-request":
 			guard let index = toolIndex(chunk["toolCallId"]?.string) else { return }
-			var approval: JSONValue = ["id": chunk["approvalId"] ?? .null]
+			let approvalId = chunk["approvalId"] ?? .null
+			var approval: JSONValue = ["id": approvalId]
 			approval["descriptor"] = chunk["approvalDescriptor"]
 			approval["inputSchemaInput"] = chunk["inputSchemaInput"]
 			approval["requestReason"] = chunk["reason"]
@@ -153,9 +191,11 @@ public struct MessageStreamReducer: Sendable {
 			approval["signature"] = chunk["signature"]
 			message.parts[index]["state"] = "approval-requested"
 			message.parts[index]["approval"] = approval
+			approvalsByID[approvalId] = index
 		case "tool-approval-response":
 			guard let approvalId = chunk["approvalId"],
-				let index = message.parts.lastIndex(where: { Self.isTool($0) && $0["approval"]?["id"] == approvalId })
+				let index = approvalsByID[approvalId]
+					?? message.parts.lastIndex(where: { Self.isTool($0) && $0["approval"]?["id"] == approvalId })
 			else { return }
 			var approval = message.parts[index]["approval"] ?? ["id": approvalId]
 			approval["approved"] = chunk["approved"]
@@ -173,18 +213,24 @@ public struct MessageStreamReducer: Sendable {
 			let dynamic = part["type"]?.string == "dynamic-tool"
 			let toolName = dynamic ? part["toolName"]?.string ?? "" : String((part["type"]?.string ?? "").dropFirst(5))
 			let available = type == "tool-output-available"
-			var fields: [String: JSONValue?] = [
-				"input": part["input"], "providerExecuted": chunk["providerExecuted"], "providerMetadata": chunk["providerMetadata"],
-			]
+			var fields = ToolFields(
+				input: part["input"],
+				providerExecuted: chunk["providerExecuted"],
+				providerMetadata: chunk["providerMetadata"]
+			)
 			if available {
-				fields["output"] = chunk["output"]
-				fields["preliminary"] = chunk["preliminary"]
+				fields.output = chunk["output"]
+				fields.preliminary = chunk["preliminary"]
 			} else {
-				fields["errorText"] = chunk["errorText"]
-				if !dynamic { fields["rawInput"] = part["rawInput"] }
+				fields.errorText = chunk["errorText"]
+				if !dynamic { fields.rawInput = part["rawInput"] }
 			}
-			updateTool(dynamic: dynamic, toolCallId: toolCallId, toolName: toolName, state: available ? "output-available" : "output-error",
-				fields: fields, title: part["title"], toolMetadata: chunk["toolMetadata"] ?? part["toolMetadata"], at: index)
+			updateTool(
+				dynamic: dynamic, toolCallId: toolCallId, toolName: toolName,
+				state: available ? "output-available" : "output-error",
+				fields: fields, title: part["title"], toolMetadata: chunk["toolMetadata"] ?? part["toolMetadata"],
+				at: index
+			)
 		default:
 			guard type.hasPrefix("data-") else { return }
 			if chunk["transient"]?.bool == true { return }
@@ -214,9 +260,14 @@ public struct MessageStreamReducer: Sendable {
 		currentStepStart = (message.parts.lastIndex { $0["type"]?.string == "step-start" } ?? -1) + 1
 		currentStepTools.removeAll(keepingCapacity: true)
 		allTools.removeAll(keepingCapacity: true)
+		approvalsByID.removeAll(keepingCapacity: true)
 		for index in message.parts.indices {
 			let part = message.parts[index]
-			guard Self.isTool(part), let toolCallId = part["toolCallId"]?.string else { continue }
+			guard Self.isTool(part) else { continue }
+			if let approvalID = part["approval"]?["id"] {
+				approvalsByID[approvalID] = index
+			}
+			guard let toolCallId = part["toolCallId"]?.string else { continue }
 			allTools[toolCallId] = index
 			if index >= currentStepStart, currentStepTools[toolCallId] == nil {
 				currentStepTools[toolCallId] = index
@@ -237,11 +288,10 @@ public struct MessageStreamReducer: Sendable {
 	/// `updateToolPart`/`updateDynamicToolPart`: updates the call's part in the current step, or adds one.
 	/// `fields` holds what the options carry; a missing or nil field is left undefined, as in JavaScript.
 	private mutating func updateTool(
-		dynamic: Bool, toolCallId: String, toolName: String, state: String, fields: [String: JSONValue?],
+		dynamic: Bool, toolCallId: String, toolName: String, state: String, fields: ToolFields,
 		title: JSONValue?, toolMetadata: JSONValue?, at existing: Int? = nil
 	) {
-		let field = { (key: String) -> JSONValue? in fields[key] ?? nil }
-		let providerMetadata = field("providerMetadata")
+		let providerMetadata = fields.providerMetadata
 		let isResult = state == "output-available" || state == "output-error"
 		let index: Int?
 		if let existing {
@@ -262,25 +312,39 @@ public struct MessageStreamReducer: Sendable {
 			index = nil
 		}
 		if let index {
-			var part = message.parts[index]
+			var part: JSONValue = .null
+			swap(&part, &message.parts[index])
 			part["state"] = .string(state)
 			if dynamic { part["toolName"] = .string(toolName) } else { part["type"] = .string("tool-\(toolName)") }
-			for key in ["input", "output", "errorText", "rawInput", "preliminary"] { part[key] = field(key) }
-			part["inputEncoding"] = field("inputEncoding")
+			part["input"] = fields.input
+			part["output"] = fields.output
+			part["errorText"] = fields.errorText
+			part["rawInput"] = fields.rawInput
+			part["preliminary"] = fields.preliminary
+			part["inputEncoding"] = fields.inputEncoding
 			if let title { part["title"] = title }
 			if let toolMetadata { part["toolMetadata"] = toolMetadata }
-			part["providerExecuted"] = field("providerExecuted") ?? part["providerExecuted"]
+			part["providerExecuted"] = fields.providerExecuted ?? part["providerExecuted"]
 			if let providerMetadata { part[isResult ? "resultProviderMetadata" : "callProviderMetadata"] = providerMetadata }
 			message.parts[index] = part
 		} else {
-			var part: JSONValue = ["type": .string(dynamic ? "dynamic-tool" : "tool-\(toolName)"), "toolCallId": .string(toolCallId), "state": .string(state)]
-			if dynamic { part["toolName"] = .string(toolName) }
-			part["title"] = title
-			part["toolMetadata"] = toolMetadata
-			for key in ["input", "inputEncoding", "output", "rawInput", "errorText", "providerExecuted", "preliminary"] { part[key] = field(key) }
-			if let providerMetadata { part[isResult ? "resultProviderMetadata" : "callProviderMetadata"] = providerMetadata }
+			var object: [String: JSONValue] = Dictionary(minimumCapacity: 10)
+			object["type"] = .string(dynamic ? "dynamic-tool" : "tool-\(toolName)")
+			object["toolCallId"] = .string(toolCallId)
+			object["state"] = .string(state)
+			if dynamic { object["toolName"] = .string(toolName) }
+			if let title { object["title"] = title }
+			if let toolMetadata { object["toolMetadata"] = toolMetadata }
+			if let v = fields.input { object["input"] = v }
+			if let v = fields.inputEncoding { object["inputEncoding"] = v }
+			if let v = fields.output { object["output"] = v }
+			if let v = fields.rawInput { object["rawInput"] = v }
+			if let v = fields.errorText { object["errorText"] = v }
+			if let v = fields.providerExecuted { object["providerExecuted"] = v }
+			if let v = fields.preliminary { object["preliminary"] = v }
+			if let providerMetadata { object[isResult ? "resultProviderMetadata" : "callProviderMetadata"] = providerMetadata }
 			let newIndex = message.parts.count
-			message.parts.append(part)
+			message.parts.append(.object(object))
 			if currentStepTools[toolCallId] == nil { currentStepTools[toolCallId] = newIndex }
 			allTools[toolCallId] = newIndex
 		}
@@ -296,7 +360,7 @@ public struct MessageStreamReducer: Sendable {
 /// objects. Nil when even that doesn't parse.
 enum PartialJSON {
 	static func parse(_ text: String) -> JSONValue? {
-		if let value = JSONValue.parse(text) { return value }
+		guard !text.isEmpty else { return nil }
 		var closers: [UInt8] = []
 		var inString = false
 		var escaped = false
@@ -318,6 +382,9 @@ enum PartialJSON {
 			case 0x7D, 0x5D: if !closers.isEmpty { closers.removeLast() }
 			default: break
 			}
+		}
+		if !inString && closers.isEmpty, let value = JSONValue.parse(text) {
+			return value
 		}
 		var repaired = text
 		if inString { repaired += escaped ? "\\\"" : "\"" }

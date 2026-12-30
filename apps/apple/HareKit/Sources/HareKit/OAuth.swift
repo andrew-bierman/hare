@@ -30,10 +30,18 @@ public struct PKCE: Sendable {
 
 extension Data {
 	func base64URLEncoded() -> String {
-		base64EncodedString()
-			.replacingOccurrences(of: "+", with: "-")
-			.replacingOccurrences(of: "/", with: "_")
-			.replacingOccurrences(of: "=", with: "")
+		let encoded = base64EncodedData()
+		var out: [UInt8] = []
+		out.reserveCapacity(encoded.count)
+		for byte in encoded {
+			switch byte {
+			case 0x2B: out.append(0x2D) // '+' -> '-'
+			case 0x2F: out.append(0x5F) // '/' -> '_'
+			case 0x3D: continue // strip '=' padding
+			default: out.append(byte)
+			}
+		}
+		return String(decoding: out, as: UTF8.self)
 	}
 }
 
@@ -100,10 +108,20 @@ public struct OAuthFlow: Sendable {
 	/// The code from the callback, after checking `state`.
 	public func code(from callback: URL, expectedState: String) throws -> String {
 		let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
-		let value = { (name: String) in items.first { $0.name == name }?.value }
-		if let error = value("error") { throw SignInError.denied(error) }
-		guard value("state") == expectedState else { throw SignInError.stateMismatch }
-		guard let code = value("code"), !code.isEmpty else { throw SignInError.missingCode }
+		var error: String?
+		var state: String?
+		var code: String?
+		for item in items {
+			switch item.name {
+			case "error" where error == nil: error = item.value
+			case "state" where state == nil: state = item.value
+			case "code" where code == nil: code = item.value
+			default: break
+			}
+		}
+		if let error { throw SignInError.denied(error) }
+		guard state == expectedState else { throw SignInError.stateMismatch }
+		guard let code, !code.isEmpty else { throw SignInError.missingCode }
 		return code
 	}
 
@@ -203,6 +221,7 @@ public struct OAuthFlow: Sendable {
 		}
 
 		var pairs: [String] = []
+		var seenNames: Set<String> = []
 		for raw in rawValues {
 			for line in raw.components(separatedBy: "\n") {
 				for part in line.components(separatedBy: ",") {
@@ -212,7 +231,7 @@ public struct OAuthFlow: Sendable {
 					let name = String(pair[..<equals]).trimmingCharacters(in: .whitespaces)
 					let value = String(pair[pair.index(after: equals)...]).trimmingCharacters(in: .whitespaces)
 					guard !name.isEmpty, !value.isEmpty, !Self.cookieAttributes.contains(name.lowercased()) else { continue }
-					guard !pairs.contains(where: { $0.hasPrefix(name + "=") }) else { continue }
+					guard seenNames.insert(name).inserted else { continue }
 					pairs.append("\(name)=\(value)")
 				}
 			}

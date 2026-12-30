@@ -62,4 +62,25 @@ struct JSONValueStreamReducerTests {
 		#expect(toolPart?["state"] == "output-available")
 		#expect(toolPart?["output"] == ["hits": 2])
 	}
+
+	@Test func partialJSONAndMultiTextMessageJoinHandleEdgeCases() {
+		#expect(PartialJSON.parse("") == nil)
+		#expect(PartialJSON.parse(#"{"a":1,"b":"unclosed"#) == ["a": 1, "b": "unclosed"])
+		#expect(PartialJSON.parse(#"{"a":[1,2,"#) == ["a": [1, 2]])
+		#expect(PartialJSON.parse(#"{"complete":true}"#) == ["complete": true])
+
+		let single = UIMessage(id: "m1", role: .assistant, parts: [["type": "text", "text": "Only one"]])
+		#expect(single.text == "Only one")
+		let multi = UIMessage(
+			id: "m2", role: .assistant,
+			parts: [
+				["type": "text", "text": "First"],
+				["type": "reasoning", "text": "Hidden"],
+				["type": "text", "text": "Second"],
+				["type": "text", "text": "Third"],
+			]
+		)
+		#expect(multi.text == "First\n\nSecond\n\nThird")
+		#expect(UIMessage(id: "m3", role: .assistant, parts: []).text == "")
+	}
 }

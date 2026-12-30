@@ -57,11 +57,24 @@ public struct UIMessage: Identifiable, Hashable, Sendable, Codable {
 
 	/// The message's text parts joined, for copying.
 	public var text: String {
-		var texts: [String] = []
+		var first: String?
+		var joined: String?
 		for part in parts where part["type"]?.string == "text" {
-			if let text = part["text"]?.string { texts.append(text) }
+			guard let text = part["text"]?.string else { continue }
+			if joined != nil {
+				joined!.append("\n\n")
+				joined!.append(text)
+			} else if let existing = first {
+				var combined = existing
+				combined.reserveCapacity(existing.utf8.count + text.utf8.count + 2)
+				combined.append("\n\n")
+				combined.append(text)
+				joined = combined
+			} else {
+				first = text
+			}
 		}
-		return texts.joined(separator: "\n\n")
+		return joined ?? first ?? ""
 	}
 
 	/// The message's file attachment parts, in display order.
@@ -138,7 +151,10 @@ public enum UIPart: Hashable, Sendable {
 		}
 
 		public var isFinished: Bool {
-			["output-available", "output-error", "output-denied"].contains(state)
+			switch state {
+			case "output-available", "output-error", "output-denied": true
+			default: false
+			}
 		}
 	}
 
@@ -204,6 +220,14 @@ public enum UIPart: Hashable, Sendable {
 
 	/// A tool's display name: no `tool_<server id>_` MCP prefix, spaces for underscores (as the web chat).
 	public static func toolTitle(_ name: String) -> String {
-		stripToolPrefix(name).replacingOccurrences(of: "_", with: " ")
+		let stripped = stripToolPrefix(name)
+		let utf8 = stripped.utf8
+		guard utf8.contains(0x5F) else { return String(stripped) }
+		var out: [UInt8] = []
+		out.reserveCapacity(utf8.count)
+		for byte in utf8 {
+			out.append(byte == 0x5F ? 0x20 : byte)
+		}
+		return String(decoding: out, as: UTF8.self)
 	}
 }

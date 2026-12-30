@@ -88,7 +88,7 @@ struct ByokKeyFormTests {
 		cloudflare.apiKey = "sk\r\nline"
 		#expect(cloudflare.problems().apiKey == "The key must be a single line.")
 
-		var provider = ByokKeyForm(kind: .provider, provider: "openai", apiKey: "sk\nline")
+		let provider = ByokKeyForm(kind: .provider, provider: "openai", apiKey: "sk\nline")
 		#expect(provider.problems().apiKey == "The key must be a single line.")
 	}
 
