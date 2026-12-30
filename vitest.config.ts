@@ -24,6 +24,7 @@ export default defineConfig({
 		exclude: ['node_modules/**', '**/node_modules/**', 'e2e/**', '**/e2e/**', '**/*.spec.ts'],
 		projects: [
 			...revampApps,
+			'apps/cli',
 			'packages/data',
 			'packages/core',
 			{

@@ -71,6 +71,7 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 - `@hare/core` operations layer behind one Elysia `/api/v1` + OpenAPI contract, with agents, members and invites, settings and versions, usage and platform admin, connect token, me, landing and sign-in config all as operations; no `createServerFn` left in `hare-web` — K1 (#408, #428, #429, #430, #440); easy self-host basics — H1 (#425)
 - Read-only MCP server at `/mcp` generated from the `@hare/core` `operations` registry via `createMcpHandler` (`docs/mcp.md`) — K2 slice 1
 - MCP OAuth scopes, write tools, consent screen and client revocation — K2 slice 2 (#447)
+- `hare` CLI over `/mcp`: browser sign-in, agent runs, workflows and every operation (`docs/cli.md`) — K2
 - Agent definition export and import — X1 (#450); web push for background turns (#454)
 - Quality ratchet: strict lint with inline suppressions ignored, `check:conventions` (server-function ban, model ids from the catalog, import boundaries, browser-safe kit imports, E2E hygiene), a client-bundle leak check, and an E2E guard that fails on hydration and console errors (#438)
 - AGPL-3.0-or-later (#420); README with screenshots and `docs/development.md`; Biome replaced by Bun lint/fmt (#427)
@@ -91,7 +92,7 @@ What is left of the plan's "Order from here" (`docs/revamp/03-m1-plan.md`):
 1. **S4** — APNs push notifications in the native apps for fired reminders and background replies (web push has shipped)
 2. **W6** — TanStack DB as the web data layer (collections and live queries over the API), route loaders on `ensureQueryData`, and `keepPreviousData` so pages never show spinners
 3. **V1** — Voice on real devices: test and polish call mode (non-blocking call bar, interruptions, wake lock, audio routing) and decide mp3 vs pcm16 for replies
-4. **K2, the rest** — Per-agent MCP servers, CLI (`hare`), and TS SDK (`hareai`)
+4. **K2, the rest** — Per-agent MCP servers and TS SDK (`hareai`)
 5. **A15** — File and image attachments in chat (R2, org-scoped, vision/text extraction)
 6. **A10, the rest** — MCP Events (SEP-3415)
 7. **A11, the rest** — MCP Tasks, resource subscriptions, structured output, MCP Apps UI
