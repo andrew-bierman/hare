@@ -445,3 +445,34 @@ test('a WebSocket dropped mid-stream reconnects without losing or duplicating th
 	await expect(page.getByText('could not answer')).toBeHidden()
 	await expect(page.getByTitle('Charged for this turn')).toBeVisible()
 })
+
+test('the slash menu lists saved skills and fills the message box from the keyboard or a click', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	const skill = (slug: string, title: string) => ({
+		slug,
+		command: `/${slug}`,
+		title,
+		description: `${title} steps`,
+	})
+	await page.route(new RegExp(`/agents/${agentId}/skills`), (route) =>
+		route.fulfill({ json: { skills: [skill('brief', 'Brief'), skill('bugs', 'Bug triage')] } }),
+	)
+	await page.reload()
+	await expect(badge(page, 'Connected')).toBeVisible()
+
+	await messageBox(page).fill('/b')
+	const options = page.getByRole('listbox', { name: 'Saved skills' }).getByRole('option')
+	await expect(options).toHaveCount(2)
+	await messageBox(page).press('ArrowDown')
+	await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true')
+	await messageBox(page).press('Tab')
+	await expect(messageBox(page)).toHaveValue('/bugs ')
+
+	await messageBox(page).fill('/b')
+	await options.filter({ hasText: 'Brief' }).click()
+	await expect(messageBox(page)).toHaveValue('/brief ')
+	await expect(messageBox(page)).toBeFocused()
+})

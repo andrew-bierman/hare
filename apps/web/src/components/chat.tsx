@@ -413,6 +413,7 @@ export function Chat({
 				<ChatSlashMenu
 					matches={slash.slashMatches}
 					activeIndex={slash.activeSlashIndex}
+					onActiveIndexChange={slash.setSlashIndex}
 					onSelect={slash.applySlashSkill}
 				/>
 				<ChatComposer

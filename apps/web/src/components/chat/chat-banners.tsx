@@ -1,9 +1,9 @@
 import { MessageSquareIcon, TriangleAlertIcon, WifiOffIcon } from 'lucide-react'
+import { ConversationEmptyState } from '@/components/ai-elements/conversation'
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 import type { ConnectionStatus } from '@/lib/chat-view'
 
@@ -77,19 +77,19 @@ export function ChatEmptyState({
 	onSelectStarter: (text: string) => void
 }) {
 	return (
-		<Empty>
-			<EmptyHeader>
-				<EmptyMedia variant="icon">
-					<MessageSquareIcon />
-				</EmptyMedia>
-				<EmptyTitle>Start talking to {agentName}</EmptyTitle>
-				<EmptyDescription>Type a message below or pick a starter.</EmptyDescription>
-			</EmptyHeader>
-			<Suggestions className="w-full flex-wrap justify-center pt-2">
+		// The conversation's content box has no fixed height, so the state takes its own.
+		<div className="flex min-h-[40vh] flex-col items-center justify-center gap-4">
+			<ConversationEmptyState
+				className="size-auto p-0"
+				icon={<MessageSquareIcon className="size-8" />}
+				title={`Start talking to ${agentName}`}
+				description="Type a message below or pick a starter."
+			/>
+			<Suggestions className="w-full flex-wrap justify-center px-4">
 				{STARTER_SUGGESTIONS.map((suggestion) => (
 					<Suggestion key={suggestion} suggestion={suggestion} onClick={onSelectStarter} />
 				))}
 			</Suggestions>
-		</Empty>
+		</div>
 	)
 }
