@@ -36,7 +36,10 @@ describe('org switcher ordering', () => {
 	})
 
 	it('only assigns hotkeys to the first nine', () => {
-		const many = Array.from({ length: 11 }, (_, i) => ({ id: `o${i}`, name: `Org ${String(i).padStart(2, '0')}` }))
+		const many = Array.from({ length: 11 }, (_, i) => ({
+			id: `o${i}`,
+			name: `Org ${String(i).padStart(2, '0')}`,
+		}))
 		const ordered = orderOrgsForSwitcher(many, [], null)
 		expect(ordered[8]?.hotkey).toBe(9)
 		expect(ordered[9]?.hotkey).toBeNull()
