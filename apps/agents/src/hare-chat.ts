@@ -219,6 +219,7 @@ import {
 import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
+import { GPT_LIVE_DELEGATION_INSTRUCTIONS, GptLiveSession, type LiveCall } from './gptlive-session'
 import { kitesurfTool } from './kitesurf'
 import { HareMcpSecretStateStore, mcpToolRefusalReason, redactMcpSecrets } from './mcp'
 import {
@@ -509,7 +510,7 @@ export class HareChat extends VoiceThink<Env> {
 	/** Counts what each caller has said or cut off, so a reply that was talked over knows if it is stale. */
 	#spokenTurns = new Map<string, number>()
 	/** Active full-duplex Live Agent voice sessions, keyed by connection id. */
-	#liveCalls = new Map<string, LiveVoiceSession>()
+	#liveCalls = new Map<string, LiveCall>()
 	/** In-flight `start_call` setups, keyed by connection id, buffering early audio/controls until ready. */
 	#pendingLiveStarts = new Map<
 		string,
@@ -636,7 +637,7 @@ export class HareChat extends VoiceThink<Env> {
 								live.interrupt()
 								return
 							case 'text_message':
-								if (typeof parsed.text === 'string') live.sendText(parsed.text)
+								if (typeof parsed.text === 'string') live.sendText(parsed.text, 'caller')
 								return
 						}
 					}
@@ -1418,7 +1419,8 @@ export class HareChat extends VoiceThink<Env> {
 			)
 			return
 		}
-		const tools = await this.#buildLiveTools(mode)
+		// GPT-Live has no tools of its own: everything it cannot answer goes to Think as a delegation.
+		const tools = api === 'openai-live' ? [] : await this.#buildLiveTools(mode)
 		if (this.#liveStartGen.get(connection.id) !== gen) return
 		const baseInstructions = [
 			loaded.def.instructions,
@@ -1429,9 +1431,11 @@ export class HareChat extends VoiceThink<Env> {
 			.join('\n\n')
 		if (this.#liveStartGen.get(connection.id) !== gen) return
 		const instructions =
-			mode === 'dual'
-				? [baseInstructions, live.dual.delegationInstructions].filter(Boolean).join('\n\n')
-				: baseInstructions
+			api === 'openai-live'
+				? [baseInstructions, GPT_LIVE_DELEGATION_INSTRUCTIONS].filter(Boolean).join('\n\n')
+				: mode === 'dual'
+					? [baseInstructions, live.dual.delegationInstructions].filter(Boolean).join('\n\n')
+					: baseInstructions
 		const call: CallMeter = {
 			startedAt: Date.now(),
 			lastActivity: Date.now(),
@@ -1444,79 +1448,101 @@ export class HareChat extends VoiceThink<Env> {
 		this.#touchCall(call)
 
 		let transcriptQueue: Promise<void> = Promise.resolve()
-		const session = new LiveVoiceSession({
-			api,
-			model: vendorModelId(live.model),
-			speaker: live.speaker,
-			instructions,
-			leg,
-			connection,
-			tools,
-			vad: live.vad,
-			transcription: live.transcription,
-			connect: this.liveSocketConnect(),
-			onActivity: () => {
-				const active = this.#calls.get(connection.id)
-				if (active) this.#touchCall(active)
-			},
-			onTranscriptCommit: (role, text) => {
-				// Think's session is the only history: persist spoken live turns into the thread in order.
-				transcriptQueue = transcriptQueue
-					.then(() =>
-						this.addMessages([
-							{
-								id: crypto.randomUUID(),
-								role,
-								parts: [{ type: 'text', text }],
-							},
-						]),
-					)
-					.catch((error: unknown) =>
-						console.error('Saving live voice transcript to Think session failed', error),
-					)
-			},
-			onToolCall: async (name, args, signal) => {
-				const active = this.#calls.get(connection.id)
-				if (active) this.#touchCall(active)
-				if (mode === 'dual' && name === DELEGATE_TOOL_NAME) {
-					const task = typeof args.task === 'string' ? args.task : JSON.stringify(args)
-					// Neither the wait running out, the caller talking, nor hanging up cancels the task.
-					const answer = (async () => {
-						let text = ''
-						for await (const delta of streamTurnText((callback) =>
-							this.runTurn({ mode: 'stream', input: task, channel: VOICE_CHANNEL, callback }),
-						)) {
-							text += delta
-						}
-						return (loaded.def.voice.plainSpeech ? speakable(text) : text) ?? text
-					})()
-					this.ctx.waitUntil(answer.catch(() => {}))
-					let timer: ReturnType<typeof setTimeout> | undefined
-					const waited = new Promise<null>((resolve) => {
-						timer = setTimeout(() => resolve(null), live.dual.thinkTimeoutMs)
-					})
-					const spoken = await Promise.race([answer, waited]).finally(() => clearTimeout(timer))
-					// The session drops a response to a call it cancelled, so say that answer separately.
-					if (spoken !== null && !signal.aborted) return { answer: spoken || 'Done.' }
-					void answer.then(
-						(late) => this.#announce(connection.id, late),
-						(error: unknown) => console.error('A delegated voice task failed', error),
-					)
-					return { status: 'still running', note: 'You will be given the result when it is ready.' }
+		const onActivity = () => {
+			const active = this.#calls.get(connection.id)
+			if (active) this.#touchCall(active)
+		}
+		// Think's session is the only history: persist spoken live turns into the thread in order.
+		const onTranscriptCommit = (role: 'user' | 'assistant', text: string) => {
+			transcriptQueue = transcriptQueue
+				.then(() =>
+					this.addMessages([{ id: crypto.randomUUID(), role, parts: [{ type: 'text', text }] }]),
+				)
+				.catch((error: unknown) =>
+					console.error('Saving live voice transcript to Think session failed', error),
+				)
+		}
+		const onFatalError = () => {
+			void this.#endLiveCall(connection.id)
+		}
+		// Neither the caller talking nor hanging up cancels a delegated task.
+		const askThink = (task: string) => {
+			const answer = (async () => {
+				let text = ''
+				for await (const delta of streamTurnText((callback) =>
+					this.runTurn({ mode: 'stream', input: task, channel: VOICE_CHANNEL, callback }),
+				)) {
+					text += delta
 				}
-				const found = this.getTools()[name]
-				if (!found?.execute) return { error: `Unknown tool: ${name}` }
-				return found.execute(args as never, {
-					toolCallId: `live-${Date.now()}`,
-					messages: [],
-					abortSignal: signal,
-					context: undefined as never,
-				})
-			},
-			onFatalError: () => {
-				void this.#endLiveCall(connection.id)
-			},
-		})
+				return (loaded.def.voice.plainSpeech ? speakable(text) : text) ?? text
+			})()
+			this.ctx.waitUntil(answer.catch(() => {}))
+			return answer
+		}
+		const session: LiveCall =
+			api === 'openai-live'
+				? new GptLiveSession({
+						model: vendorModelId(live.model),
+						speaker: live.speaker,
+						instructions,
+						leg,
+						connection,
+						connect: this.liveSocketConnect(),
+						onActivity,
+						onTranscriptCommit,
+						onDelegate: askThink,
+						onFatalError,
+					})
+				: new LiveVoiceSession({
+						api,
+						model: vendorModelId(live.model),
+						speaker: live.speaker,
+						instructions,
+						leg,
+						connection,
+						tools,
+						vad: live.vad,
+						transcription: live.transcription,
+						connect: this.liveSocketConnect(),
+						onActivity,
+						onTranscriptCommit,
+						onToolCall: async (name, args, signal) => {
+							const active = this.#calls.get(connection.id)
+							if (active) this.#touchCall(active)
+							if (mode === 'dual' && name === DELEGATE_TOOL_NAME) {
+								// The wait running out does not cancel the task either.
+								const answer = askThink(
+									typeof args.task === 'string' ? args.task : JSON.stringify(args),
+								)
+								let timer: ReturnType<typeof setTimeout> | undefined
+								const waited = new Promise<null>((resolve) => {
+									timer = setTimeout(() => resolve(null), live.dual.thinkTimeoutMs)
+								})
+								const spoken = await Promise.race([answer, waited]).finally(() =>
+									clearTimeout(timer),
+								)
+								// The session drops a response to a call it cancelled, so say that answer separately.
+								if (spoken !== null && !signal.aborted) return { answer: spoken || 'Done.' }
+								void answer.then(
+									(late) => this.#announce(connection.id, late),
+									(error: unknown) => console.error('A delegated voice task failed', error),
+								)
+								return {
+									status: 'still running',
+									note: 'You will be given the result when it is ready.',
+								}
+							}
+							const found = this.getTools()[name]
+							if (!found?.execute) return { error: `Unknown tool: ${name}` }
+							return found.execute(args as never, {
+								toolCallId: `live-${Date.now()}`,
+								messages: [],
+								abortSignal: signal,
+								context: undefined as never,
+							})
+						},
+						onFatalError,
+					})
 		// A setup that fails at once (no key, bad base URL) ends the session, and its call, inside the constructor:
 		// registering it now would leave a dead session answering this connection's messages until it closes.
 		if (session.ended) return
@@ -1524,7 +1550,7 @@ export class HareChat extends VoiceThink<Env> {
 		const pending = this.#takePendingLiveStart(connection.id, gen)
 		if (pending) {
 			for (const chunk of pending.audio) session.sendAudio(chunk)
-			for (const text of pending.pendingText) session.sendText(text)
+			for (const text of pending.pendingText) session.sendText(text, 'caller')
 			if (pending.interrupted) session.interrupt()
 		}
 	}
