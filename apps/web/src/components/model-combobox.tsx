@@ -132,15 +132,19 @@ const ModelListGroups = memo(function ModelListGroups({
 			<CommandItem key={m.id} value={m.id} keywords={[m.label]} onSelect={() => onChoose(m.id)}>
 				<CheckIcon className={m.id === value ? 'shrink-0 opacity-100' : 'shrink-0 opacity-0'} />
 				<div className="flex min-w-0 flex-1 flex-col">
-					<div className="flex items-center gap-1.5">
-						<span className="truncate">{m.label}</span>
+					<div className="flex min-w-0 items-center gap-1.5">
+						<span className="truncate" title={m.label}>
+							{m.label}
+						</span>
 						{provider && (
 							<Badge variant="outline" className="h-4 shrink-0 px-1 font-normal text-[10px]">
 								{provider}
 							</Badge>
 						)}
 					</div>
-					<span className="truncate text-muted-foreground text-xs">{m.detail}</span>
+					<span className="truncate text-muted-foreground text-xs" title={m.detail}>
+						{m.detail}
+					</span>
 				</div>
 			</CommandItem>
 		)
@@ -299,9 +303,16 @@ export function ModelList({
 				</p>
 			)}
 			{value && (
-				<div className="flex items-center justify-between gap-2 border-t bg-muted/20 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-					<span className="min-w-0 truncate font-mono" title={value}>
-						Selected: {value}
+				<div className="flex min-w-0 items-center justify-between gap-2 border-t bg-muted/20 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+					<span className="flex min-w-0 items-center gap-1.5">
+						<span className="min-w-0 truncate font-mono" title={value}>
+							Selected: {value}
+						</span>
+						{modelProviderBadge(value) && (
+							<Badge variant="outline" className="h-4 shrink-0 px-1 font-normal text-[10px]">
+								{modelProviderBadge(value)}
+							</Badge>
+						)}
 					</span>
 					<Button
 						type="button"
@@ -355,6 +366,7 @@ export function ModelCombobox({
 		[models, byokModels, value],
 	)
 	const provider = useMemo(() => (value ? modelProviderBadge(value) : null), [value])
+	const displayLabel = selected?.label ?? (value || 'Select a model')
 	return (
 		<Popover modal={modal} open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
@@ -363,20 +375,18 @@ export function ModelCombobox({
 					variant="outline"
 					role="combobox"
 					aria-expanded={open}
-					className="w-full justify-between gap-2 font-normal"
+					data-provider-badge={provider ?? undefined}
+					title={provider && value ? `${displayLabel} (${provider})` : displayLabel}
+					className="w-full min-w-0 justify-between gap-2 font-normal"
 				>
-					<span className="flex min-w-0 items-center gap-1.5">
-						<span className="truncate">{selected?.label ?? (value || 'Select a model')}</span>
-						{provider && (
-							<Badge variant="outline" className="h-4 shrink-0 px-1 font-normal text-[10px]">
-								{provider}
-							</Badge>
-						)}
-					</span>
+					<span className="truncate">{displayLabel}</span>
 					<ChevronsUpDownIcon className="shrink-0 opacity-50" />
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
+			<PopoverContent
+				className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] min-w-0 p-0"
+				align="start"
+			>
 				<ModelList
 					kind={kind}
 					value={value}

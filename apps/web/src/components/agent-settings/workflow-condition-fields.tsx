@@ -71,18 +71,18 @@ export function ConditionFields({
 				<>
 					{summary && (
 						<div
-							className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/30 px-2.5 py-1.5 text-xs"
+							className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-md border bg-muted/30 px-2.5 py-1.5 text-xs"
 							data-workflow-condition-preview
 						>
 							<GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
 							<span className="text-muted-foreground">Runs only when</span>
-							<code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+							<code className="max-w-full break-all rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
 								{summary.target}
 							</code>
 							<span className="text-muted-foreground">{summary.verb}</span>
 							{summary.valueDisplay !== null && (
 								<>
-									<code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+									<code className="max-w-full break-all rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
 										{summary.valueDisplay}
 									</code>
 									{summary.valueKind && when.path !== undefined && (

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ModelList } from '../src/components/model-combobox'
+import { ModelCombobox, ModelList } from '../src/components/model-combobox'
 import { orgByok } from '../src/lib/byok'
 import { modelProviderBadge } from '../src/lib/model-combobox'
 import { formatWorkflowConditionSummary } from '../src/lib/workflow-controls'
@@ -103,5 +103,22 @@ describe('ModelList UX markup', () => {
 		expect(html).toContain('OpenAI')
 		expect(html).toContain('Selected: openai/gpt-5')
 		expect(html).toContain('Copy ID')
+	})
+
+	it('keeps ModelCombobox trigger text exact without concatenating provider badge text', () => {
+		const html = renderToStaticMarkup(
+			createElement(ModelCombobox, {
+				id: 'agent-model',
+				kind: 'chat',
+				value: 'cfgateway/groq/listed-model',
+				models: [],
+				byokModels: [],
+				byok: orgByok('org-1', []),
+				onChange: () => undefined,
+			}),
+		)
+		const textContent = html.replace(/<[^>]+>/g, '')
+		expect(textContent).toBe('cfgateway/groq/listed-model')
+		expect(html).toContain('data-provider-badge="CF Gateway"')
 	})
 })
