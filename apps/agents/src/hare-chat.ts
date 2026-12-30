@@ -2254,10 +2254,16 @@ export class HareChat extends VoiceThink<Env> {
 		// Registered before the call, so the compaction function finds its timeout however soon it runs.
 		const run = { timeoutMs: options.timeoutMs } as CompactionRun
 		control.running = run
-		run.result = control.rawCompact(options.leafId).finally(() => {
-			control.allowed.delete(token)
-			if (control.running === run) control.running = undefined
-		})
+		run.result = control
+			.rawCompact(options.leafId)
+			.then((result) => {
+				if (result) this.#postTurnErrors.resolve('compaction')
+				return result
+			})
+			.finally(() => {
+				control.allowed.delete(token)
+				if (control.running === run) control.running = undefined
+			})
 		return run.result
 	}
 
@@ -4454,15 +4460,20 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	override async onChatResponse(result: ChatResponseResult) {
+		let hookFailed = false
+		const reportHookFailure = (error: unknown) => {
+			hookFailed = true
+			this.#reportPostTurnFailure('hook', error)
+		}
 		try {
 			await super.onChatResponse(result)
 		} catch (error) {
-			this.#reportPostTurnFailure('hook', error)
+			reportHookFailure(error)
 		}
 		try {
 			this.#updateRun(result.requestId, { status: result.status })
 		} catch (error) {
-			this.#reportPostTurnFailure('hook', error)
+			reportHookFailure(error)
 		}
 		try {
 			this.#billing.delete(result.requestId)
@@ -4485,8 +4496,9 @@ export class HareChat extends VoiceThink<Env> {
 				structuredJson,
 			})
 		} catch (error) {
-			this.#reportPostTurnFailure('hook', error)
+			reportHookFailure(error)
 		}
+		if (!hookFailed) this.#postTurnErrors.resolve('hook')
 		// A background task's reply is not the answer to anything said, so a call hears it only from here.
 		const asked = this.messages.filter((m) => m.role === 'user').at(-1)?.metadata as
 			{ source?: unknown } | undefined
@@ -4538,6 +4550,7 @@ export class HareChat extends VoiceThink<Env> {
 		const hareHosts = [this.env.HARE_WEB_ORIGIN, this.env.HARE_AGENTS_ORIGIN].filter(
 			(v): v is string => Boolean(v?.trim()),
 		)
+		let failed = false
 		await deliverBoundedPush({
 			db: this.env.DB,
 			userId: this.#identity().userId,
@@ -4545,8 +4558,12 @@ export class HareChat extends VoiceThink<Env> {
 			vapid,
 			hareHosts,
 			pushFetch: (input, init) => this.pushFetch(input, init),
-			onFailure: (failure) => this.#reportPostTurnFailure('push', failure),
+			onFailure: (failure) => {
+				failed = true
+				this.#reportPostTurnFailure('push', failure)
+			},
 		})
+		if (!failed) this.#postTurnErrors.resolve('push')
 	}
 
 	/** Runs post-turn work on waitUntil so it never delays the reply or a following turn. */
@@ -4574,6 +4591,12 @@ export class HareChat extends VoiceThink<Env> {
 	@callable()
 	getPostTurnErrors(limit = 20) {
 		return this.#postTurnErrors.list(limit)
+	}
+
+	/** Clears the member's background-failure notice: one kind, or all of them, up to what they saw. */
+	@callable()
+	dismissPostTurnErrors(upTo: number, kind?: PostTurnErrorKind) {
+		this.#postTurnErrors.dismiss(upTo, kind)
 	}
 
 	/** VAPID configuration from Worker env; no-op when unconfigured. */

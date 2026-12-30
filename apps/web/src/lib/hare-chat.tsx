@@ -56,6 +56,7 @@ export interface HareChatCallables {
 	getMemory(): Promise<string>
 	setMemory(text: string): Promise<string>
 	getPostTurnErrors(limit?: number): Promise<PostTurnErrorRow[]>
+	dismissPostTurnErrors(upTo: number, kind?: PostTurnErrorKind): Promise<void>
 	searchHistory(query: string, limit?: number): Promise<HistorySearchMatch[]>
 	readToolOutput(input: {
 		id: string

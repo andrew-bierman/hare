@@ -490,6 +490,10 @@ describe('HareChat', () => {
 				},
 				{ timeout: 5_000 },
 			)
+			await call(ws, 'dismissPostTurnErrors', [Date.now(), 'push'])
+			expect(await call<unknown[]>(ws, 'getPostTurnErrors', [10])).not.toHaveLength(0)
+			await call(ws, 'dismissPostTurnErrors', [Date.now()])
+			expect(await call<unknown[]>(ws, 'getPostTurnErrors', [10])).toEqual([])
 		} finally {
 			await stub.configureCompactionStubForTest(null)
 			ws.close()
