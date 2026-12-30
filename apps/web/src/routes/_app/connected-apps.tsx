@@ -59,7 +59,9 @@ const ConnectedAppRow = memo(function ConnectedAppRow({
 			</ItemMedia>
 			<ItemContent className="min-w-0">
 				<ItemTitle className="w-full flex-wrap gap-2">
-					<span className="truncate" title={app.clientName ?? app.clientId}>{app.clientName ?? app.clientId}</span>
+					<span className="truncate" title={app.clientName ?? app.clientId}>
+						{app.clientName ?? app.clientId}
+					</span>
 					{app.clientDisabled ? (
 						<Badge variant="secondary">Disabled</Badge>
 					) : (

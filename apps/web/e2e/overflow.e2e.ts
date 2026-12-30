@@ -10,11 +10,7 @@ import {
 	saveMcpServer,
 	test,
 } from './fixtures'
-import {
-	formatOverflowReport,
-	type OverflowScanResult,
-	scanOverflow,
-} from './overflow-detector'
+import { formatOverflowReport, type OverflowScanResult, scanOverflow } from './overflow-detector'
 import { adminMember, busyMember, crowdedMember } from './seed'
 
 // Worst-case horizontal overflow audit across widths, themes, and content-heavy states.
@@ -100,7 +96,10 @@ const RICH_MARKDOWN_REPLY = [
 ].join('\n')
 
 function sanitizeName(s: string) {
-	return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+	return s
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+|-+$/g, '')
 }
 
 async function setTheme(page: Page, theme: Theme) {
@@ -124,7 +123,10 @@ async function dismissToasts(page: Page) {
 	const closeButtons = page.locator('[data-sonner-toast] [data-close-button]')
 	const count = await closeButtons.count()
 	for (let i = 0; i < count; i++) {
-		await closeButtons.nth(i).click({ timeout: 500 }).catch(() => {})
+		await closeButtons
+			.nth(i)
+			.click({ timeout: 500 })
+			.catch(() => {})
 	}
 	// Hide remaining persistent toasts via CSS without mutating React-owned DOM nodes (calling
 	// .remove() triggers NotFoundError in React commitDeletionEffects).
@@ -591,7 +593,9 @@ test.describe('overflow audit', () => {
 		await expect(log.getByText(LONG_UNBROKEN.slice(0, 40))).toBeVisible()
 		await expect(log.locator('table').first()).toBeVisible()
 		await expect(log.locator('pre').first()).toBeVisible()
-		await expect(log.locator('code').filter({ hasText: 'very_long_inline_code' }).first()).toBeVisible()
+		await expect(
+			log.locator('code').filter({ hasText: 'very_long_inline_code' }).first(),
+		).toBeVisible()
 		await expect(log.locator('.katex, math').first()).toBeVisible()
 		await expect(log.locator('[data-streamdown="mermaid-block"]').first()).toBeVisible()
 
@@ -680,7 +684,8 @@ test.describe('overflow audit', () => {
 					{
 						deviceId: 'mic-overflow-1',
 						kind: 'audioinput',
-						label: 'Enterprise_Ultra_Long_Microphone_Device_Identifier_USB_Audio_Interface_Channel_1',
+						label:
+							'Enterprise_Ultra_Long_Microphone_Device_Identifier_USB_Audio_Interface_Channel_1',
 						groupId: 'grp-1',
 						toJSON: () => ({}),
 					},
@@ -732,10 +737,15 @@ test.describe('overflow audit', () => {
 		await expect(page.getByRole('region', { name: 'Running tasks' })).toBeVisible()
 
 		// Expand tool rows so running/done/error long names/args/output are visible and scanned
-		const toolButtons = log.locator('button').filter({ hasText: /mcp_enterprise|diagnostic_query/i })
+		const toolButtons = log
+			.locator('button')
+			.filter({ hasText: /mcp_enterprise|diagnostic_query/i })
 		const tbCount = await toolButtons.count()
 		for (let i = 0; i < Math.min(tbCount, 6); i++) {
-			await toolButtons.nth(i).click().catch(() => {})
+			await toolButtons
+				.nth(i)
+				.click()
+				.catch(() => {})
 		}
 		await settle(page)
 
@@ -750,7 +760,9 @@ test.describe('overflow audit', () => {
 
 		// Attachment preview dialog
 		await ensureChatTab(page)
-		const attachmentBtn = log.getByRole('button', { name: new RegExp(LONG_FILENAME.slice(0, 16)) }).first()
+		const attachmentBtn = log
+			.getByRole('button', { name: new RegExp(LONG_FILENAME.slice(0, 16)) })
+			.first()
 		if (await attachmentBtn.isVisible().catch(() => false)) {
 			await attachmentBtn.click()
 			const dialog = page.getByRole('dialog')
@@ -761,7 +773,9 @@ test.describe('overflow audit', () => {
 		}
 
 		// Tool output viewer dialog (via _toolOutput handle on tc-done-1)
-		const inspectOutputBtn = log.getByRole('button', { name: /Inspect|View full|Open output/i }).first()
+		const inspectOutputBtn = log
+			.getByRole('button', { name: /Inspect|View full|Open output/i })
+			.first()
 		if (await inspectOutputBtn.isVisible().catch(() => false)) {
 			await inspectOutputBtn.click()
 			const dialog = page.getByRole('dialog')
@@ -808,14 +822,20 @@ test.describe('overflow audit', () => {
 		await box.fill('fail this turn')
 		await box.press('Enter')
 		await expect(
-			page.getByRole('alert').filter({ hasText: /could not answer|went wrong/i }).first(),
+			page
+				.getByRole('alert')
+				.filter({ hasText: /could not answer|went wrong/i })
+				.first(),
 		).toBeVisible()
 		await checkMatrix(page, 'chat', 'turn-error', {
 			beforeScan: async (width) => {
 				await ensureChatTab(page, width)
 			},
 			assertInViewport: () =>
-				page.getByRole('alert').filter({ hasText: /could not answer|went wrong/i }).first(),
+				page
+					.getByRole('alert')
+					.filter({ hasText: /could not answer|went wrong/i })
+					.first(),
 			fullPage: false,
 		})
 
