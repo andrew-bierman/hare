@@ -28,6 +28,8 @@ test('every template creates an agent, and the dialog works on a phone', async (
 		.locator('label[for^="template-"] [data-slot=field-label]')
 		.allTextContents()
 	expect(templates.length).toBeGreaterThan(0)
+	// A template takes four to six seconds on CI, so ten no longer fit in the default 60s.
+	test.setTimeout(30_000 + templates.length * 10_000)
 	// One radio per template label, no more and no fewer.
 	await expect(dialog.getByRole('radio')).toHaveCount(templates.length)
 	// The fields scroll inside the dialog; Create agent stays on screen.
