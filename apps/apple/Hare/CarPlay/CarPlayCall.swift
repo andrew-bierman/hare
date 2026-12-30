@@ -12,25 +12,31 @@
 		/// The call on screen; both are nil once it is over or hung up.
 		private var voice: VoiceSession?
 		private var template: CPVoiceControlTemplate?
+		/// Runs when a call was placed, so the list can move its agent to the top.
+		private let onCallPlaced: @MainActor () -> Void
 
-		init(interface: CPInterfaceController, model: AppModel) {
+		init(interface: CPInterfaceController, model: AppModel, onCallPlaced: @escaping @MainActor () -> Void = {}) {
 			self.interface = interface
 			self.model = model
+			self.onCallPlaced = onCallPlaced
 		}
 
+		/// Whether a call or one of its alerts is on screen.
+		var isBusy: Bool { voice != nil || interface.presentedTemplate != nil }
+
 		func start(_ agent: Agent) async {
-			guard voice == nil, interface.presentedTemplate == nil else { return }
-			// The disclosure is too long to agree to while driving, so the phone asks.
-			guard UserDefaults.standard.bool(forKey: AIDataSharingConsent.acknowledgedKey) else {
-				await alert([
-					"Open Hare on iPhone and agree to AI data sharing first.",
-					"Agree to AI data sharing on iPhone first.",
-				])
+			guard !isBusy else { return }
+			// The disclosure is too long to agree to while driving, so the car only says it is missing. Apple's
+			// CarPlay guidelines forbid telling a driver to pick up the phone.
+			let hasConsent = UserDefaults.standard.bool(forKey: AIDataSharingConsent.acknowledgedKey)
+			if let blocker = model.handsFreeBlocker(hasConsent: hasConsent) {
+				await alert(blocker.titles)
 				return
 			}
-			guard let voice = model.voiceSession(for: agent) else { return }
+			guard let voice = model.voiceSession(for: agent, allowBargeIn: HandsFreeCall.allowBargeIn) else { return }
+			onCallPlaced()
 			let template = CPVoiceControlTemplate(
-				voiceControlStates: CallState.allCases.map { controlState($0, agentName: agent.name) })
+				voiceControlStates: HandsFreeCall.State.allCases.map { controlState($0, agentName: agent.name) })
 			self.voice = voice
 			self.template = template
 			do {
@@ -73,14 +79,16 @@
 			let clock = ContinuousClock()
 			while !Task.isCancelled {
 				// CarPlay drops state changes that come too fast, so repeat until the current one shows.
-				while !Task.isCancelled, let state = CallState(voice), template.activeStateIdentifier != state.rawValue {
+				while !Task.isCancelled, let state = HandsFreeCall.State(voice),
+					template.activeStateIdentifier != state.rawValue
+				{
 					template.activateVoiceControlState(withIdentifier: state.rawValue)
 					try? await clock.sleep(for: .milliseconds(300))
 				}
 				guard !Task.isCancelled else { break }
 				let (stream, continuation) = AsyncStream<Void>.makeStream()
 				withObservationTracking {
-					_ = CallState(voice)
+					_ = HandsFreeCall.State(voice)
 				} onChange: {
 					continuation.finish()
 				}
@@ -88,18 +96,24 @@
 			}
 		}
 
-		private func controlState(_ state: CallState, agentName: String) -> CPVoiceControlState {
+		private func controlState(_ state: HandsFreeCall.State, agentName: String) -> CPVoiceControlState {
 			let control = CPVoiceControlState(
 				identifier: state.rawValue, titleVariants: state.titles(agentName: agentName),
 				image: UIImage(systemName: state.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 60)),
 				repeats: false)
-			let end = button("End", symbol: "phone.down.fill") { [weak self] in self?.end() }
-			let isMuted = state == .muted
-			let mute = button(isMuted ? "Unmute" : "Mute", symbol: isMuted ? "mic.slash.fill" : "mic.fill") { [weak self] in
-				self?.voice?.toggleMute()
+			control.actionButtons = state.actions.map { action in
+				button(action.title, symbol: action.symbol) { [weak self] in self?.perform(action) }
 			}
-			control.actionButtons = state == .connecting ? [end] : [mute, end]
 			return control
+		}
+
+		private func perform(_ action: HandsFreeCall.State.Action) {
+			switch action {
+			case .mute, .unmute: voice?.toggleMute()
+			// The microphone is closed while the agent speaks, so this is how a driver cuts in.
+			case .interrupt: voice?.interrupt()
+			case .end: end()
+			}
 		}
 
 		private func button(_ title: String, symbol: String, action: @escaping @MainActor () -> Void) -> CPButton {
@@ -126,50 +140,6 @@
 		private func dismiss(_ template: CPTemplate) async {
 			guard interface.presentedTemplate === template else { return }
 			_ = try? await interface.dismissTemplate(animated: true)
-		}
-	}
-
-	/// What the call template shows; CarPlay allows at most five states.
-	private enum CallState: String, CaseIterable, Sendable {
-		case connecting, listening, thinking, speaking, muted
-
-		/// Nil when no call is running, so the last state stays up until the template goes.
-		@MainActor
-		init?(_ voice: VoiceSession) {
-			switch voice.phase {
-			case .idle: return nil
-			case .requestingMicrophone, .connecting: self = .connecting
-			case .inCall:
-				if voice.isMuted {
-					self = .muted
-				} else {
-					switch voice.status {
-					case .speaking: self = .speaking
-					case .thinking: self = .thinking
-					case .listening, .idle: self = .listening
-					}
-				}
-			}
-		}
-
-		func titles(agentName: String) -> [String] {
-			switch self {
-			case .connecting: ["Connecting to \(agentName)…", "Connecting…"]
-			case .listening: ["Listening"]
-			case .thinking: ["Thinking…"]
-			case .speaking: ["\(agentName) is speaking", "Speaking"]
-			case .muted: ["Muted"]
-			}
-		}
-
-		var symbol: String {
-			switch self {
-			case .connecting: "phone.arrow.up.right"
-			case .listening: "waveform"
-			case .thinking: "ellipsis"
-			case .speaking: "speaker.wave.2"
-			case .muted: "mic.slash"
-			}
 		}
 	}
 #endif

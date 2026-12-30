@@ -12,6 +12,7 @@ public enum CacheKey: Hashable, Sendable {
 	case agents(orgID: Org.ID)
 	case activity(orgID: Org.ID)
 	case chatSession(orgID: Org.ID, agentID: Agent.ID)
+	case recentCalls(orgID: Org.ID)
 
 	var fileName: String {
 		switch self {
@@ -21,6 +22,7 @@ public enum CacheKey: Hashable, Sendable {
 		case .agents(let orgID): "agents-\(sha256Hex(orgID)).json"
 		case .activity(let orgID): "activity-\(sha256Hex(orgID)).json"
 		case .chatSession(let orgID, let agentID): "chat-\(sha256Hex("\(orgID)/\(agentID)")).json"
+		case .recentCalls(let orgID): "recent-calls-\(sha256Hex(orgID)).json"
 		}
 	}
 }

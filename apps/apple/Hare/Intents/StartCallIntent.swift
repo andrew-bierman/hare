@@ -1,0 +1,109 @@
+import AppIntents
+import HareKit
+
+/// "Call Assistant in Hare": a voice call started by asking Siri, from Shortcuts, or from the Action button.
+struct StartCallIntent: AppIntent {
+	static let title: LocalizedStringResource = "Start Voice Call"
+	static let description = IntentDescription(
+		"Starts a voice call with one of your agents. Without an agent, it calls the one you spoke to last.")
+	/// The call needs the app's audio session and its call screen.
+	static let openAppWhenRun = true
+
+	@Parameter(title: "Agent")
+	var agent: AgentEntity?
+
+	static var parameterSummary: some ParameterSummary {
+		Summary("Call \(\.$agent)")
+	}
+
+	@MainActor
+	func perform() async throws -> some IntentResult {
+		let model = HareApp.model
+		// Siri can launch the app straight into this, before any window has restored the sign-in.
+		if !model.isSignedIn { await model.restore() }
+		let hasConsent = UserDefaults.standard.bool(forKey: AIDataSharingConsent.acknowledgedKey)
+		if let blocker = model.handsFreeBlocker(hasConsent: hasConsent) { throw StartCallError(blocker) }
+		let wanted = agent.flatMap { entity in model.agents.first { $0.id == entity.id } }
+		if agent != nil, wanted == nil { throw StartCallError.agentNotFound }
+		guard let target = wanted ?? model.handsFreeMenu().preferred else { throw StartCallError(.noAgents) }
+		guard target.isCallable else { throw StartCallError.agentPaused(target.name) }
+		#if ENABLE_CARPLAY && canImport(CarPlay)
+			if #available(iOS 26.4, *), let car = CarPlaySceneDelegate.connected {
+				car.startCall(with: target)
+				return .result()
+			}
+		#endif
+		model.startCall(with: target, allowBargeIn: HandsFreeCall.allowBargeIn)
+		return .result()
+	}
+}
+
+/// One of the selected organization's agents, as Siri and Shortcuts name it.
+struct AgentEntity: AppEntity {
+	static let typeDisplayRepresentation: TypeDisplayRepresentation = "Agent"
+	static let defaultQuery = AgentQuery()
+
+	let id: String
+	let name: String
+
+	var displayRepresentation: DisplayRepresentation { "\(name)" }
+
+	init(_ agent: Agent) {
+		id = agent.id
+		name = agent.name
+	}
+}
+
+struct AgentQuery: EntityStringQuery {
+	@MainActor
+	private func agents() async -> [Agent] {
+		let model = HareApp.model
+		if !model.isSignedIn { await model.restore() }
+		return model.agents.filter(\.isCallable)
+	}
+
+	func entities(for identifiers: [AgentEntity.ID]) async throws -> [AgentEntity] {
+		let wanted = Set(identifiers)
+		return await agents().filter { wanted.contains($0.id) }.map(AgentEntity.init)
+	}
+
+	func entities(matching string: String) async throws -> [AgentEntity] {
+		await agents().filter { $0.name.localizedCaseInsensitiveContains(string) }.map(AgentEntity.init)
+	}
+
+	func suggestedEntities() async throws -> [AgentEntity] {
+		await agents().map(AgentEntity.init)
+	}
+}
+
+enum StartCallError: Error, CustomLocalizedStringResourceConvertible, Equatable {
+	case blocked(HandsFreeCall.Blocker)
+	case agentNotFound
+	case agentPaused(String)
+
+	init(_ blocker: HandsFreeCall.Blocker) { self = .blocked(blocker) }
+
+	var localizedStringResource: LocalizedStringResource {
+		switch self {
+		case .blocked(let blocker): "\(blocker.titles[0])"
+		case .agentNotFound: "That agent isn’t in this organization."
+		case .agentPaused(let name): "\(name) is paused."
+		}
+	}
+}
+
+struct HareShortcuts: AppShortcutsProvider {
+	static var appShortcuts: [AppShortcut] {
+		AppShortcut(
+			intent: StartCallIntent(),
+			phrases: [
+				"Call \(\.$agent) in \(.applicationName)",
+				"Talk to \(\.$agent) in \(.applicationName)",
+				"Start a \(.applicationName) call",
+				"Talk to \(.applicationName)",
+			],
+			shortTitle: "Start Voice Call",
+			systemImageName: "phone.fill"
+		)
+	}
+}
