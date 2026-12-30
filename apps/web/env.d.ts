@@ -126,6 +126,29 @@ declare namespace Cloudflare {
 		HARE_RL_MCP_RETRY_AFTER?: string
 		HARE_RL_API_WRITE_RETRY_AFTER?: string
 		HARE_RL_CONNECT_TOKEN_RETRY_AFTER?: string
+		/** Per-recipient limit on outbound mail (sign-in links, invites). */
+		RL_EMAIL_SEND?: RateLimit
+		HARE_RL_EMAIL_SEND_RETRY_AFTER?: string
+		/** Cloudflare Email Sending. Without it (and HARE_EMAIL_FROM) no mail is sent. */
+		EMAIL?: {
+			send(message: {
+				from: string | { email: string; name: string }
+				to: string
+				subject: string
+				text: string
+				html: string
+			}): Promise<unknown>
+		}
+		/** The address mail is sent from; its domain must be onboarded to Email Sending. */
+		HARE_EMAIL_FROM?: string
+		/** Sign-in by emailed link is on wherever mail is set up; "false" disables it for the deployment. */
+		HARE_EMAIL_SIGN_IN?: string
+		/** How long a sign-in link works, in seconds (default 600). */
+		HARE_EMAIL_LINK_TTL_SECONDS?: string
+		/** Platform switches and the test mailboxes (src/lib/email-sign-in.ts, src/lib/test-inbox.ts). */
+		PLATFORM_KV?: KVNamespace
+		/** Comma-separated addresses whose latest inbound message is kept for automated sign-in tests. */
+		HARE_TEST_INBOX_ADDRESSES?: string
 	}
 }
 

@@ -68,6 +68,10 @@ export async function createInviteLinkRequest(orgId: string) {
 	return unwrap(await (await apiClient()).v1.orgs({ orgId }).invites.post())
 }
 
+export async function inviteByEmailRequest(orgId: string, email: string) {
+	return unwrap(await (await apiClient()).v1.orgs({ orgId }).invites.email.post({ email }))
+}
+
 export async function revokeInviteRequest(orgId: string, invitationId: string) {
 	return unwrap(await (await apiClient()).v1.orgs({ orgId }).invites({ invitationId }).delete())
 }

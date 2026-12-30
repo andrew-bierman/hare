@@ -5,10 +5,11 @@ import { env } from 'cloudflare:workers'
 import { enforceRateLimit } from '@hare/kit'
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
 import { isStaleServerFnMessage, STALE_HEADER } from './lib/app-version'
+import { receiveTestMail } from './lib/test-inbox'
 
 const SERVER_FN_PREFIX = '/_serverFn/'
 
-export default createServerEntry({
+const entry = createServerEntry({
 	async fetch(request) {
 		const { pathname } = new URL(request.url)
 		if (pathname.startsWith('/agents/') || pathname.startsWith('/hooks/'))
@@ -30,3 +31,9 @@ export default createServerEntry({
 		return response
 	},
 })
+
+export default {
+	...entry,
+	// Email Routing delivers the test mailboxes here (src/lib/test-inbox.ts).
+	email: (message: ForwardableEmailMessage) => receiveTestMail({ message, env }),
+}

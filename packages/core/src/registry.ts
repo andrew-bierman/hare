@@ -30,11 +30,13 @@ import {
 	acceptInviteOp,
 	changeMemberRoleOp,
 	createInviteLinkOp,
+	inviteByEmailOp,
 	leaveOrganizationOp,
 	listMembersAndInvitesOp,
 	removeMemberOp,
 	revokeInviteOp,
 } from './members'
+import { getEmailSignInSettingsOp, setEmailSignInOp } from './sign-in-settings'
 import { createLiveSessionOp } from './live-session'
 import {
 	getNotificationPreferencesOp,
@@ -158,6 +160,7 @@ export const operations: readonly Operation[] = [
 	removeMemberOp,
 	leaveOrganizationOp,
 	createInviteLinkOp,
+	inviteByEmailOp,
 	revokeInviteOp,
 	acceptInviteOp,
 	// Activity
@@ -173,6 +176,8 @@ export const operations: readonly Operation[] = [
 	setOrgCapsOp,
 	setOrgSuspendedOp,
 	setOrgVoiceOp,
+	getEmailSignInSettingsOp,
+	setEmailSignInOp,
 	// APNs devices & notification preferences
 	listPushDevicesOp,
 	registerPushDeviceOp,

@@ -14,10 +14,17 @@
  *   `HARE_RL_ENABLED="false"` (kill switch; enabled by default).
  */
 
-export type RateLimitBucket = 'auth' | 'oauth' | 'mcp' | 'api_write' | 'connect_token' | 'webhook'
+export type RateLimitBucket =
+	'auth' | 'oauth' | 'mcp' | 'api_write' | 'connect_token' | 'webhook' | 'email_send'
 
 export type RateLimitBindingName =
-	'RL_AUTH' | 'RL_OAUTH' | 'RL_MCP' | 'RL_API_WRITE' | 'RL_CONNECT_TOKEN' | 'RL_WEBHOOK'
+	| 'RL_AUTH'
+	| 'RL_OAUTH'
+	| 'RL_MCP'
+	| 'RL_API_WRITE'
+	| 'RL_CONNECT_TOKEN'
+	| 'RL_WEBHOOK'
+	| 'RL_EMAIL_SEND'
 
 export type RateLimitRetryAfterEnvVar =
 	| 'HARE_RL_AUTH_RETRY_AFTER'
@@ -26,6 +33,7 @@ export type RateLimitRetryAfterEnvVar =
 	| 'HARE_RL_API_WRITE_RETRY_AFTER'
 	| 'HARE_RL_CONNECT_TOKEN_RETRY_AFTER'
 	| 'HARE_RL_WEBHOOK_RETRY_AFTER'
+	| 'HARE_RL_EMAIL_SEND_RETRY_AFTER'
 
 /** Minimal shape of Cloudflare's `RateLimit` binding (`env.RL_*`). */
 export interface RateLimitBinding {
@@ -105,6 +113,15 @@ export const RATE_LIMIT_BUCKETS: Readonly<Record<RateLimitBucket, RateLimitBucke
 		defaultLimit: 120,
 		defaultPeriodSeconds: 60,
 		retryAfterEnvVar: 'HARE_RL_WEBHOOK_RETRY_AFTER',
+	},
+	// Keyed on the recipient, not the IP: caps the mail one address can be sent (sign-in links, invites).
+	email_send: {
+		bucket: 'email_send',
+		binding: 'RL_EMAIL_SEND',
+		namespaceId: '2007',
+		defaultLimit: 3,
+		defaultPeriodSeconds: 60,
+		retryAfterEnvVar: 'HARE_RL_EMAIL_SEND_RETRY_AFTER',
 	},
 }
 
@@ -358,4 +375,19 @@ export async function enforceRateLimit(options: {
 	}
 
 	return null
+}
+
+/**
+ * Counts one use of `key` in a bucket that is not keyed on the request, such as mail to one address.
+ * Returns false when the key is over its limit. Fails open like `enforceRateLimit`.
+ */
+export async function takeRateLimitKey(options: {
+	env: RateLimitEnv
+	bucket: RateLimitBucket
+	key: string
+}): Promise<boolean> {
+	if (!isRateLimitActive(options)) return true
+	const binding = options.env[RATE_LIMIT_BUCKETS[options.bucket].binding]
+	if (!binding) return true
+	return (await binding.limit({ key: `${options.bucket}:${options.key}` })).success
 }
