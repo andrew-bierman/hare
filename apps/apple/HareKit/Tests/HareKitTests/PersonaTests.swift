@@ -57,8 +57,9 @@ struct PersonaTests {
 	}
 
 	@Test func userDefaultsStoreKeepsChoicesPerAgent() {
-		let defaults = UserDefaults(suiteName: "PersonaTests.\(UUID().uuidString)")!
-		defer { defaults.removePersistentDomain(forName: defaults.persistentDomainName!) }
+		let suite = "PersonaTests.\(UUID().uuidString)"
+		let defaults = UserDefaults(suiteName: suite)!
+		defer { defaults.removePersistentDomain(forName: suite) }
 		let store = UserDefaultsPersonaChoiceStore(defaults: defaults)
 		#expect(store.choice(for: "agent-1") == nil)
 		store.setChoice(PersonaChoice(shape: .bot, color: .rose), for: "agent-1")

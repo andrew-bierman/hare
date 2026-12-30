@@ -15,7 +15,7 @@ struct TaskResultTests {
 		if let status { metadata["status"] = .string(status) }
 		return UIMessage(
 			id: id, role: .user, metadata: .object(metadata),
-			parts: [["type": "text", "text": text]])
+			parts: [.object(["type": .string("text"), "text": .string(text)])])
 	}
 
 	@Test func parsesEachTaskStatus() throws {

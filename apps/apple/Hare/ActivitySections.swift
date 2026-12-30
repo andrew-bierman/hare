@@ -49,11 +49,9 @@ struct ActivitySections: View {
 									.foregroundStyle(HareColors.secondaryLabel)
 							}
 							Spacer(minLength: HareSpacing.sm)
-							if let date = agent.lastRunDate {
-								Text(date, format: .relative(presentation: .named))
-									.font(HareTypography.caption)
-									.foregroundStyle(HareColors.secondaryLabel)
-							}
+							Text(agent.lastRunDate, format: .relative(presentation: .named))
+								.font(HareTypography.caption)
+								.foregroundStyle(HareColors.secondaryLabel)
 						}
 						.accessibilityElement(children: .combine)
 					}

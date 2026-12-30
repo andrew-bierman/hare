@@ -210,7 +210,7 @@ public final class ChatSession {
 				}
 			guard lastRole == .assistant else { return false }
 		}
-		return messages.contains { $0.countsAsUserMessage }
+		return messages.contains { $0.role == .user }
 	}
 
 	/// The newest message that is not waiting for its turn: the one Retry belongs to.

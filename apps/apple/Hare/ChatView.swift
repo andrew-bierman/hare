@@ -152,6 +152,8 @@ private struct ChatThread: View {
 	@State private var showsContext = false
 	@State private var showsElicitations = false
 	@State private var showsExport = false
+	/// Debug screenshots: `-HareShowAppearance YES` opens the mascot picker.
+	@State private var showsAppearance = UserDefaults.standard.bool(forKey: "HareShowAppearance")
 	@State private var speechReader = SpeechReader()
 	@State private var replyCompletedTrigger = 0
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
@@ -267,8 +269,9 @@ private struct ChatThread: View {
 								.equatable()
 								.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 							}
+							.padding(.horizontal, HareSpacing.lg)
 							.frame(maxWidth: .infinity, maxHeight: .infinity)
-							.accessibilityLabel("Say hi to \(agentName)")
+
 						} else if session.status != .connected, let error = session.connectionError {
 							ContentUnavailableView(
 								"Can't Reach the Agent", systemImage: "wifi.exclamationmark",
@@ -458,6 +461,15 @@ private struct ChatThread: View {
 							}
 						}
 					}
+					// The task tray grows the bottom inset after this change, so scroll once it has laid out.
+					.task(id: session.runningSubAgentRuns.map(\.id)) {
+						guard !session.runningSubAgentRuns.isEmpty, scrollPolicy.following else { return }
+						try? await Task.sleep(for: .milliseconds(300))
+						guard !Task.isCancelled, !scrollPolicy.isUserScrolling else { return }
+						scrollToBottomWithoutAnimation {
+							proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+						}
+					}
 					.overlay(alignment: .bottomTrailing) {
 						Group {
 							if !scrollPolicy.isNearBottom {
@@ -523,6 +535,9 @@ private struct ChatThread: View {
 		.sheet(isPresented: $showsElicitations) {
 			ElicitationSheetView(session: session)
 		}
+		.sheet(isPresented: $showsAppearance) {
+			PersonaCustomiseView(agentID: agent.id, agentName: agentName)
+		}
 		.sheet(isPresented: $showsExport) {
 			HareAIConversationExportSheet(
 				messages: shown,
@@ -558,13 +573,13 @@ private struct ChatThread: View {
 					Button("Settings", systemImage: "gearshape") { onShowSettings() }
 						.keyboardShortcut("i", modifiers: [.command, .option])
 						.help("Agent Settings")
+					Button("Appearance", systemImage: "face.smiling") { showsAppearance = true }
 					Divider()
-					Button("Context", systemImage: "square.stack.3d.up") { showsContext = true }
+					Button(
+						contextUsagePercent.map { "Context \($0)% Full" } ?? "Context",
+						systemImage: "square.stack.3d.up"
+					) { showsContext = true }
 						.help("Context: Memory & Connected Apps")
-					if let percent = contextUsagePercent {
-						Button("Context Usage \(percent)%", systemImage: "chart.bar") { showsContext = true }
-							.help("Estimated context window usage")
-					}
 					Button("Export", systemImage: "square.and.arrow.up") { showsExport = true }
 						.help("Export Conversation")
 						.disabled(shown.isEmpty)

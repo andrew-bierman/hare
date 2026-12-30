@@ -183,7 +183,7 @@ extension PersonaChoice {
 	/// The hash is FNV-1a over UTF-16 code units, exactly as the web picks, so both clients agree.
 	public static func resolve(choice: PersonaChoice?, agentID: String) -> PersonaLook {
 		func pick<T>(_ options: [T], salt: String) -> T {
-			options[hash("\(salt):\(agentID)") % UInt32(options.count)]
+			options[Int(hash("\(salt):\(agentID)") % UInt32(options.count))]
 		}
 		return PersonaLook(
 			shape: choice?.shape ?? pick(PersonaShape.allCases, salt: "shape"),
