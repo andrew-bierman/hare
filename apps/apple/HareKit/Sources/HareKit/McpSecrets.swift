@@ -60,7 +60,7 @@ public enum McpHeaderSecretRules {
 			headerNameProblem = "Enter a header name."
 		} else if trimmed.count > headerNameMaxLength {
 			headerNameProblem = "Header name must be \(headerNameMaxLength) characters or fewer."
-		} else if trimmed.range(of: #"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$"#, options: .regularExpression) == nil {
+		} else if !isValidHeaderName(trimmed) {
 			headerNameProblem =
 				"Use HTTP header name characters only: letters, digits, and ! # $ % & * + - . ^ _ ` | ~."
 		} else {
@@ -70,12 +70,34 @@ public enum McpHeaderSecretRules {
 		let secretProblem: String?
 		if secret.isEmpty {
 			secretProblem = "Enter the secret value."
-		} else if secret.rangeOfCharacter(from: CharacterSet(charactersIn: "\r\n")) != nil {
+		} else if secret.utf8.contains(where: { $0 == 0x0D || $0 == 0x0A }) {
 			secretProblem = "The secret must be a single line."
 		} else {
 			secretProblem = nil
 		}
 		return McpHeaderSecretProblems(headerName: headerNameProblem, secret: secretProblem)
+	}
+
+	private static func isValidHeaderName(_ name: String) -> Bool {
+		let utf8 = name.utf8
+		guard !utf8.isEmpty else { return false }
+		for b in utf8 {
+			guard isHeaderTokenByte(b) else { return false }
+		}
+		return true
+	}
+
+	/// RFC 7230 `tchar`: `!#$%&'*+-.^_`|~0-9A-Za-z`.
+	private static func isHeaderTokenByte(_ b: UInt8) -> Bool {
+		if (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) {
+			return true
+		}
+		switch b {
+		case 0x21, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2A, 0x2B, 0x2D, 0x2E, 0x5E, 0x5F, 0x60, 0x7C, 0x7E:
+			return true
+		default:
+			return false
+		}
 	}
 
 	/// Replaces any occurrence of a submitted secret in an error message before it can be shown.

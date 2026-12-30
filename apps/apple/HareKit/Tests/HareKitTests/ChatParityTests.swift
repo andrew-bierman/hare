@@ -256,4 +256,39 @@ struct ChatParityTests {
 		draft["labels"] = .selected(["a"])
 		#expect(ElicitationDraft.validationError(fields: fields, draft: draft) == nil)
 	}
+
+	@Test func elicitationDirectJSONInitAndIndexedRunStoresPreserveParity() throws {
+		let formJSON: JSONValue = [
+			"id": "e-direct",
+			"server": "linear",
+			"expiresAt": 1_900_000_000_000,
+			"mode": "form",
+			"message": "Confirm settings",
+			"fields": [
+				["key": "title", "label": "Title", "required": true, "type": "text", "format": "uri", "minLength": 1, "maxLength": 20, "default": "https://a.test"],
+				["key": "count", "label": "Count", "required": false, "type": "integer", "minimum": 1, "maximum": 5, "default": 2],
+				["key": "tags", "label": "Tags", "required": false, "type": "multiselect", "options": [["value": "x", "label": "X"]], "minItems": 0, "maxItems": 1, "default": ["x"]],
+			],
+		]
+		let decoded = try ChatSession.decode(ElicitationPrompt.self, from: formJSON)
+		#expect(ElicitationPrompt(json: formJSON) == decoded)
+		#expect(ElicitationPrompt(json: ["id": "bad", "server": "s", "expiresAt": 0, "mode": "unknown", "message": "m"]) == nil)
+		#expect(ElicitationPrompt.parseFrame(["type": "hare_elicitations", "pending": [formJSON, ["id": "bad"]]]) == [decoded])
+
+		var subRuns = SubAgentRuns()
+		subRuns.apply(["parentToolCallId": "tc-1", "event": ["runId": "r1", "kind": "started", "agentType": "Researcher"]])
+		subRuns.apply(["parentToolCallId": "tc-1", "event": ["runId": "r2", "kind": "started", "agentType": "Writer"]])
+		subRuns.apply(["parentToolCallId": "tc-2", "event": ["runId": "r3", "kind": "started", "agentType": "Reviewer"]])
+		#expect(subRuns.runs(forToolCall: "tc-1").map(\.id) == ["r1", "r2"])
+		#expect(subRuns.runs(forToolCall: "tc-2").map(\.id) == ["r3"])
+		#expect(subRuns.runs(forToolCall: "tc-missing").isEmpty)
+
+		var asyncRuns = AsyncToolRuns()
+		asyncRuns.apply(["event": ["handleId": "h1", "threadId": "t1", "toolCallId": "tc-a", "toolName": "scan", "status": "running", "startedAt": 100, "deadlineAt": 200]])
+		asyncRuns.apply(["event": ["handleId": "h2", "threadId": "t1", "toolCallId": "tc-a", "toolName": "scan", "status": "running", "startedAt": 150, "deadlineAt": 250]])
+		asyncRuns.apply(["event": ["handleId": "h1", "threadId": "t1", "toolCallId": "tc-a", "toolName": "scan", "status": "completed", "startedAt": 100, "deadlineAt": 200, "endedAt": 180]])
+		#expect(asyncRuns.runs(forToolCall: "tc-a").map(\.handleId) == ["h2", "h1"])
+		#expect(asyncRuns.runs(forToolCall: "tc-a").last?.status == .completed)
+		#expect(asyncRuns.runs(forToolCall: "tc-none").isEmpty)
+	}
 }

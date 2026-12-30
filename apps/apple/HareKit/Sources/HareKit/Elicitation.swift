@@ -18,6 +18,15 @@ public struct ElicitationOption: Codable, Hashable, Sendable, Identifiable {
 		self.value = value
 		self.label = label
 	}
+
+	public init?(json: JSONValue) {
+		guard let object = json.object,
+			let value = object["value"]?.string,
+			let label = object["label"]?.string
+		else { return nil }
+		self.value = value
+		self.label = label
+	}
 }
 
 /// Supported string formats for `text` elicitation fields.
@@ -53,6 +62,124 @@ public struct ElicitationField: Codable, Hashable, Sendable, Identifiable {
 		self.description = description
 		self.required = required
 		self.kind = kind
+	}
+
+	public init?(json: JSONValue) {
+		guard let object = json.object,
+			let key = object["key"]?.string,
+			let label = object["label"]?.string,
+			let required = object["required"]?.bool,
+			let type = object["type"]?.string,
+			let description = Self.optionalString(object["description"])
+		else { return nil }
+		self.key = key
+		self.label = label
+		self.description = description
+		self.required = required
+		switch type {
+		case "text":
+			guard let rawFormat = Self.optionalString(object["format"]),
+				let minLength = Self.optionalInt(object["minLength"]),
+				let maxLength = Self.optionalInt(object["maxLength"]),
+				let defaultValue = Self.optionalString(object["default"])
+			else { return nil }
+			let format: ElicitationTextFormat?
+			if let rawFormat {
+				guard let parsed = ElicitationTextFormat(rawValue: rawFormat) else { return nil }
+				format = parsed
+			} else {
+				format = nil
+			}
+			kind = .text(format: format, minLength: minLength, maxLength: maxLength, defaultValue: defaultValue)
+		case "number":
+			guard let minimum = Self.optionalDouble(object["minimum"]),
+				let maximum = Self.optionalDouble(object["maximum"]),
+				let defaultValue = Self.optionalDouble(object["default"])
+			else { return nil }
+			kind = .number(minimum: minimum, maximum: maximum, defaultValue: defaultValue)
+		case "integer":
+			guard let minimum = Self.optionalDouble(object["minimum"]),
+				let maximum = Self.optionalDouble(object["maximum"]),
+				let defaultValue = Self.optionalDouble(object["default"])
+			else { return nil }
+			kind = .integer(minimum: minimum, maximum: maximum, defaultValue: defaultValue)
+		case "boolean":
+			guard let defaultValue = Self.optionalBool(object["default"]) else { return nil }
+			kind = .boolean(defaultValue: defaultValue)
+		case "select":
+			guard let options = Self.decodeOptions(object["options"]),
+				let defaultValue = Self.optionalString(object["default"])
+			else { return nil }
+			kind = .select(options: options, defaultValue: defaultValue)
+		case "multiselect":
+			guard let options = Self.decodeOptions(object["options"]),
+				let minItems = Self.optionalInt(object["minItems"]),
+				let maxItems = Self.optionalInt(object["maxItems"]),
+				let defaultValue = Self.optionalStringArray(object["default"])
+			else { return nil }
+			kind = .multiselect(options: options, minItems: minItems, maxItems: maxItems, defaultValue: defaultValue)
+		default:
+			return nil
+		}
+	}
+
+	private static func optionalString(_ raw: JSONValue?) -> String?? {
+		switch raw {
+		case nil, .null: .some(nil)
+		case .string(let value): .some(value)
+		default: nil
+		}
+	}
+
+	private static func optionalDouble(_ raw: JSONValue?) -> Double?? {
+		switch raw {
+		case nil, .null: .some(nil)
+		case .number(let value): .some(value)
+		default: nil
+		}
+	}
+
+	private static func optionalInt(_ raw: JSONValue?) -> Int?? {
+		switch raw {
+		case nil, .null: .some(nil)
+		case .number(let value):
+			Int(exactly: value).map { .some($0) }
+		default: nil
+		}
+	}
+
+	private static func optionalBool(_ raw: JSONValue?) -> Bool?? {
+		switch raw {
+		case nil, .null: .some(nil)
+		case .bool(let value): .some(value)
+		default: nil
+		}
+	}
+
+	private static func optionalStringArray(_ raw: JSONValue?) -> [String]?? {
+		switch raw {
+		case nil, .null: return .some(nil)
+		case .array(let items):
+			var values: [String] = []
+			values.reserveCapacity(items.count)
+			for item in items {
+				guard let string = item.string else { return nil }
+				values.append(string)
+			}
+			return .some(values)
+		default: return nil
+		}
+	}
+
+	private static func decodeOptions(_ raw: JSONValue?) -> [ElicitationOption]? {
+		guard let items = raw?.array else { return nil }
+		var options: [ElicitationOption] = []
+		options.reserveCapacity(items.count)
+		for item in items {
+			guard let option = ElicitationOption(json: item) else { return nil }
+			options.append(option)
+		}
+		return options
 	}
 
 	private enum CodingKeys: String, CodingKey {
@@ -231,10 +358,39 @@ public struct ElicitationPrompt: Codable, Hashable, Sendable, Identifiable {
 		}
 	}
 
+	public init?(json: JSONValue) {
+		guard let object = json.object,
+			let id = object["id"]?.string,
+			let server = object["server"]?.string,
+			let expiresAt = object["expiresAt"]?.number,
+			let modeName = object["mode"]?.string,
+			let message = object["message"]?.string
+		else { return nil }
+		self.id = id
+		self.server = server
+		self.expiresAt = expiresAt
+		switch modeName {
+		case "form":
+			guard let rawFields = object["fields"]?.array else { return nil }
+			var fields: [ElicitationField] = []
+			fields.reserveCapacity(rawFields.count)
+			for rawField in rawFields {
+				guard let field = ElicitationField(json: rawField) else { return nil }
+				fields.append(field)
+			}
+			mode = .form(message: message, fields: fields)
+		case "url":
+			guard let url = object["url"]?.string else { return nil }
+			mode = .url(message: message, url: url)
+		default:
+			return nil
+		}
+	}
+
 	/// Decodes a `hare_elicitations` WebSocket frame into its pending prompt list, or `nil` for other frames.
 	public static func parseFrame(_ frame: JSONValue) -> [ElicitationPrompt]? {
 		guard frame["type"]?.string == frameType, let pending = frame["pending"]?.array else { return nil }
-		return pending.compactMap { try? ChatSession.decode(ElicitationPrompt.self, from: $0) }
+		return pending.compactMap(ElicitationPrompt.init(json:))
 	}
 }
 
@@ -250,6 +406,7 @@ public enum ElicitationDraft {
 	/// Builds the initial draft from field defaults.
 	public static func initial(for fields: [ElicitationField]) -> [String: ElicitationDraftValue] {
 		var draft: [String: ElicitationDraftValue] = [:]
+		draft.reserveCapacity(fields.count)
 		for field in fields {
 			switch field.kind {
 			case .text(_, _, _, let defaultValue):
@@ -339,6 +496,7 @@ public enum ElicitationDraft {
 		fields: [ElicitationField], draft: [String: ElicitationDraftValue]
 	) -> [String: JSONValue] {
 		var result: [String: JSONValue] = [:]
+		result.reserveCapacity(fields.count)
 		for field in fields {
 			let value = draft[field.key]
 			switch field.kind {
