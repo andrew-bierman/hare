@@ -10,8 +10,7 @@ import {
 	UnplugIcon,
 	WebhookIcon,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
-import { formatUtcDateTime, useHydrated } from '@/lib/local-time'
+import { memo, type ReactNode, useMemo, useSyncExternalStore } from 'react'
 import { Badge } from '@/components/ui/badge'
 import {
 	Card,
@@ -23,76 +22,56 @@ import {
 } from '@/components/ui/card'
 import { Spinner } from '@/components/ui/spinner'
 import {
-	DELIVERY_LABELS,
+	type ActivityStatItem,
+	type AgentListItem,
+	areAgentListsEqual,
+	buildActivityStats,
 	formatAgo,
-	formatCount,
 	formatDuration,
+	formatElapsed,
 	formatRate,
+	formatRecentRunDetail,
+	formatTriggerDetail,
 	plural,
-	STATUS_LABELS,
-	successRate,
 	TRIGGER_LABELS,
 } from '@/lib/activity'
 import { toolTitle } from '@/lib/chat-view'
+import { formatUtcDateTime } from '@/lib/local-time'
+import { getSecondTickerSnapshot, subscribeSecondTicker } from '@/lib/tool-call-summary'
 
-interface Ticker {
-	listeners: Set<(now: number) => void>
-	timer: ReturnType<typeof setInterval> | null
-}
-
-const tickers = new Map<number, Ticker>()
-
-function subscribeTicker(everyMs: number, listener: (now: number) => void): () => void {
-	let ticker = tickers.get(everyMs)
-	if (!ticker) {
-		ticker = { listeners: new Set(), timer: null }
-		tickers.set(everyMs, ticker)
-	}
-	ticker.listeners.add(listener)
-	if (ticker.timer === null) {
-		ticker.timer = setInterval(() => {
-			const now = Date.now()
-			for (const cb of ticker.listeners) cb(now)
-		}, everyMs)
-	}
-	return () => {
-		ticker.listeners.delete(listener)
-		if (ticker.listeners.size === 0 && ticker.timer !== null) {
-			clearInterval(ticker.timer)
-			ticker.timer = null
-		}
-	}
-}
+const getElapsedServerSnapshot = (): string | null => null
 
 /**
- * Shared module-level clock so N `Ago`/`Elapsed` rows share one `setInterval` per interval
- * instead of each mounting its own timer. Returns null until hydrated, so server and client agree.
+ * Relative timestamp backed by the shared 1s ticker via `useSyncExternalStore`.
+ * Renders deterministic UTC during SSR/hydration and skips re-renders until the label changes.
  */
-function useNow(everyMs: number): number | null {
-	const hydrated = useHydrated()
-	const [now, setNow] = useState<number | null>(null)
-	useEffect(() => {
-		setNow(Date.now())
-		return subscribeTicker(everyMs, setNow)
-	}, [everyMs])
-	return hydrated ? now : null
-}
-
-function Ago({ at }: { at: number }) {
-	const now = useNow(30_000)
+const Ago = memo(function Ago({ at }: { at: number }) {
+	const utc = formatUtcDateTime(at)
+	const label = useSyncExternalStore(
+		subscribeSecondTicker,
+		() => formatAgo(at, getSecondTickerSnapshot()),
+		() => utc,
+	)
 	return (
-		<time dateTime={new Date(at).toISOString()} title={formatUtcDateTime(at)}>
-			{now === null ? formatUtcDateTime(at) : formatAgo(at, now)}
+		<time dateTime={new Date(at).toISOString()} title={utc}>
+			{label}
 		</time>
 	)
-}
+})
 
-function Elapsed({ since }: { since: number }) {
-	const now = useNow(1_000)
-	if (now === null) return null
-	const seconds = Math.max(0, Math.floor((now - since) / 1_000))
-	return <span>{seconds < 60 ? `${seconds}s` : formatDuration(seconds * 1_000)}</span>
-}
+/**
+ * Live elapsed counter backed by the shared 1s ticker via `useSyncExternalStore`.
+ * Returns null until hydrated so server and client markup match.
+ */
+const Elapsed = memo(function Elapsed({ since }: { since: number }) {
+	const label = useSyncExternalStore(
+		subscribeSecondTicker,
+		() => formatElapsed(since, getSecondTickerSnapshot()),
+		getElapsedServerSnapshot,
+	)
+	if (label === null) return null
+	return <span>{label}</span>
+})
 
 function Section({
 	title,
@@ -135,6 +114,8 @@ function Row({
 	value?: ReactNode
 	note?: ReactNode
 }) {
+	const hasValue = value !== undefined && value !== null
+	const hasNote = note !== undefined && note !== null
 	return (
 		<li className="flex items-center gap-3 py-2.5 text-sm">
 			{icon}
@@ -142,33 +123,55 @@ function Row({
 				<div className="truncate font-medium">{title}</div>
 				<div className="truncate text-muted-foreground">{detail}</div>
 			</div>
-			<div className="shrink-0 text-right tabular-nums">
-				<div>{value}</div>
-				<div className="text-muted-foreground">{note}</div>
-			</div>
+			{hasValue || hasNote ? (
+				<div className="shrink-0 text-right tabular-nums">
+					{hasValue ? <div>{value}</div> : null}
+					{hasNote ? <div className="text-muted-foreground">{note}</div> : null}
+				</div>
+			) : null}
 		</li>
 	)
 }
 
-const AgentLink = ({ agentId, agentName }: { agentId: string; agentName: string }) => (
-	<Link to="/chat/$agentId" params={{ agentId }} className="hover:underline">
-		{agentName}
-	</Link>
-)
+const AgentLink = memo(function AgentLink({
+	agentId,
+	agentName,
+}: {
+	agentId: string
+	agentName: string
+}) {
+	return (
+		<Link to="/chat/$agentId" params={{ agentId }} className="hover:underline">
+			{agentName}
+		</Link>
+	)
+})
 
 const Quiet = ({ children }: { children: ReactNode }) => (
 	<p className="text-sm text-muted-foreground">{children}</p>
 )
 
 /** Failures as text, red only when there are some. */
-const Failures = ({ failed, total }: { failed: number; total: number }) =>
-	failed > 0 ? (
+const Failures = memo(function Failures({ failed, total }: { failed: number; total: number }) {
+	return failed > 0 ? (
 		<span className="text-destructive">{formatRate(failed, total)} failed</span>
 	) : (
 		<>No failures</>
 	)
+})
 
-export function LiveRuns({ runs }: { runs: ActivityRun[] }) {
+const LiveRunRow = memo(function LiveRunRow({ run }: { run: ActivityRun }) {
+	return (
+		<Row
+			title={<AgentLink agentId={run.agentId} agentName={run.agentName} />}
+			detail={`${TRIGGER_LABELS[run.trigger]} · ${run.model}`}
+			value={<Elapsed since={run.startedAt} />}
+			note={plural(run.toolCalls, 'tool call')}
+		/>
+	)
+})
+
+export const LiveRuns = memo(function LiveRuns({ runs }: { runs: ActivityRun[] }) {
 	return (
 		<Section
 			title="Running now"
@@ -186,61 +189,38 @@ export function LiveRuns({ runs }: { runs: ActivityRun[] }) {
 			) : (
 				<Rows>
 					{runs.map((run) => (
-						<Row
-							key={run.id}
-							title={<AgentLink {...run} />}
-							detail={`${TRIGGER_LABELS[run.trigger]} · ${run.model}`}
-							value={<Elapsed since={run.startedAt} />}
-							note={plural(run.toolCalls, 'tool call')}
-						/>
+						<LiveRunRow key={run.id} run={run} />
 					))}
 				</Rows>
 			)}
 		</Section>
 	)
-}
+})
 
-export function ActivityStats({ totals }: { totals: Activity['totals'] }) {
-	const toolFailureRate = formatRate(totals.toolFailures, totals.toolCalls)
-	const stats = [
-		{
-			label: 'Runs',
-			value: formatCount(totals.runs),
-			note: totals.stopped > 0 ? `${formatCount(totals.stopped)} stopped` : 'Finished',
-		},
-		{
-			label: 'Success rate',
-			value: successRate(totals) ?? '—',
-			note: `${formatCount(totals.failed)} failed`,
-		},
-		{
-			label: 'Median duration',
-			value: totals.medianDurationMs === null ? '—' : formatDuration(totals.medianDurationMs),
-			note: 'Completed runs',
-		},
-		{
-			label: 'Tokens',
-			value: formatCount(totals.inputTokens + totals.outputTokens),
-			note: `${formatCount(totals.outputTokens)} output`,
-		},
-		{
-			label: 'Tool failures',
-			value: toolFailureRate ?? '—',
-			note: `of ${plural(totals.toolCalls, 'call')}`,
-		},
-	]
+const StatTile = memo(function StatTile({ label, value, note }: ActivityStatItem) {
+	return (
+		<div className="bg-card p-4 last:col-span-2 @2xl/main:last:col-span-1">
+			<dt className="text-sm text-muted-foreground">{label}</dt>
+			<dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
+			<dd className="text-sm text-muted-foreground">{note}</dd>
+		</div>
+	)
+})
+
+export const ActivityStats = memo(function ActivityStats({
+	totals,
+}: {
+	totals: Activity['totals']
+}) {
+	const stats = useMemo(() => buildActivityStats(totals), [totals])
 	return (
 		<dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border @2xl/main:grid-cols-5">
 			{stats.map((stat) => (
-				<div key={stat.label} className="bg-card p-4 last:col-span-2 @2xl/main:last:col-span-1">
-					<dt className="text-sm text-muted-foreground">{stat.label}</dt>
-					<dd className="mt-1 text-2xl font-semibold tabular-nums">{stat.value}</dd>
-					<dd className="text-sm text-muted-foreground">{stat.note}</dd>
-				</div>
+				<StatTile key={stat.label} label={stat.label} value={stat.value} note={stat.note} />
 			))}
 		</dl>
 	)
-}
+})
 
 const STATUS_ICONS: Record<ActivityRun['status'], { icon: LucideIcon; className: string }> = {
 	running: { icon: CircleSlashIcon, className: 'text-muted-foreground' },
@@ -250,39 +230,51 @@ const STATUS_ICONS: Record<ActivityRun['status'], { icon: LucideIcon; className:
 	interrupted: { icon: UnplugIcon, className: 'text-destructive' },
 }
 
-export function RecentRuns({ runs }: { runs: ActivityRun[] }) {
+const RecentRunRow = memo(function RecentRunRow({ run }: { run: ActivityRun }) {
+	const { icon: Icon, className } = STATUS_ICONS[run.status]
+	return (
+		<Row
+			icon={<Icon aria-hidden="true" className={`size-4 shrink-0 ${className}`} />}
+			title={<AgentLink agentId={run.agentId} agentName={run.agentName} />}
+			detail={formatRecentRunDetail(run)}
+			value={run.durationMs === null ? '—' : formatDuration(run.durationMs)}
+			note={<Ago at={run.startedAt} />}
+		/>
+	)
+})
+
+export const RecentRuns = memo(function RecentRuns({ runs }: { runs: ActivityRun[] }) {
 	return (
 		<Section title="Recent runs" description="How the latest runs ended">
 			{runs.length === 0 ? (
 				<Quiet>No finished runs yet.</Quiet>
 			) : (
 				<Rows>
-					{runs.map((run) => {
-						const { icon: Icon, className } = STATUS_ICONS[run.status]
-						return (
-							<Row
-								key={run.id}
-								icon={<Icon aria-hidden="true" className={`size-4 shrink-0 ${className}`} />}
-								title={<AgentLink {...run} />}
-								detail={[
-									STATUS_LABELS[run.status],
-									TRIGGER_LABELS[run.trigger],
-									run.toolCalls > 0 && plural(run.toolCalls, 'tool call'),
-								]
-									.filter(Boolean)
-									.join(' · ')}
-								value={run.durationMs === null ? '—' : formatDuration(run.durationMs)}
-								note={<Ago at={run.startedAt} />}
-							/>
-						)
-					})}
+					{runs.map((run) => (
+						<RecentRunRow key={run.id} run={run} />
+					))}
 				</Rows>
 			)}
 		</Section>
 	)
-}
+})
 
-export function TopAgents({ agents }: { agents: Activity['topAgents'] }) {
+const TopAgentRow = memo(function TopAgentRow({ agent }: { agent: Activity['topAgents'][number] }) {
+	return (
+		<Row
+			title={<AgentLink agentId={agent.agentId} agentName={agent.agentName} />}
+			detail={
+				<>
+					{plural(agent.tokens, 'token')} · <Ago at={agent.lastRunAt} />
+				</>
+			}
+			value={plural(agent.runs, 'run')}
+			note={<Failures failed={agent.failed} total={agent.runs} />}
+		/>
+	)
+})
+
+export const TopAgents = memo(function TopAgents({ agents }: { agents: Activity['topAgents'] }) {
 	return (
 		<Section title="Top agents" description="By runs started">
 			{agents.length === 0 ? (
@@ -290,25 +282,26 @@ export function TopAgents({ agents }: { agents: Activity['topAgents'] }) {
 			) : (
 				<Rows>
 					{agents.map((agent) => (
-						<Row
-							key={agent.agentId}
-							title={<AgentLink {...agent} />}
-							detail={
-								<>
-									{plural(agent.tokens, 'token')} · <Ago at={agent.lastRunAt} />
-								</>
-							}
-							value={plural(agent.runs, 'run')}
-							note={<Failures failed={agent.failed} total={agent.runs} />}
-						/>
+						<TopAgentRow key={agent.agentId} agent={agent} />
 					))}
 				</Rows>
 			)}
 		</Section>
 	)
-}
+})
 
-export function ToolUse({ tools }: { tools: Activity['tools'] }) {
+const ToolUseRow = memo(function ToolUseRow({ tool }: { tool: Activity['tools'][number] }) {
+	return (
+		<Row
+			title={toolTitle(tool.tool)}
+			detail={tool.server ? `MCP · ${tool.server}` : 'Built in'}
+			value={plural(tool.calls, 'call')}
+			note={<Failures failed={tool.failures} total={tool.calls} />}
+		/>
+	)
+})
+
+export const ToolUse = memo(function ToolUse({ tools }: { tools: Activity['tools'] }) {
 	return (
 		<Section title="Tools and MCP" description="Most used, with failure rates">
 			{tools.length === 0 ? (
@@ -316,77 +309,92 @@ export function ToolUse({ tools }: { tools: Activity['tools'] }) {
 			) : (
 				<Rows>
 					{tools.map((tool) => (
-						<Row
-							key={`${tool.server ?? ''}/${tool.tool}`}
-							title={toolTitle(tool.tool)}
-							detail={tool.server ? `MCP · ${tool.server}` : 'Built in'}
-							value={plural(tool.calls, 'call')}
-							note={<Failures failed={tool.failures} total={tool.calls} />}
-						/>
+						<ToolUseRow key={`${tool.server ?? ''}/${tool.tool}`} tool={tool} />
 					))}
 				</Rows>
 			)}
 		</Section>
 	)
-}
+})
 
-export function Triggers({ triggers }: { triggers: Activity['triggers'] }) {
+const TriggerRow = memo(function TriggerRow({
+	trigger,
+}: {
+	trigger: Activity['triggers'][number]
+}) {
+	const Icon = trigger.kind === 'schedule' ? CalendarClockIcon : WebhookIcon
+	return (
+		<Row
+			icon={<Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
+			title={<AgentLink agentId={trigger.agentId} agentName={trigger.agentName} />}
+			detail={formatTriggerDetail(trigger)}
+			value={plural(trigger.runs, 'run')}
+			note={
+				trigger.failed > 0 ? (
+					<Failures failed={trigger.failed} total={trigger.runs} />
+				) : trigger.lastRunAt === null ? (
+					'No runs'
+				) : (
+					<Ago at={trigger.lastRunAt} />
+				)
+			}
+		/>
+	)
+})
+
+export const Triggers = memo(function Triggers({ triggers }: { triggers: Activity['triggers'] }) {
 	return (
 		<Section title="Schedules and webhooks" description="Runs that started on their own">
 			{triggers.length === 0 ? (
 				<Quiet>No webhooks, and no schedule has run in this period.</Quiet>
 			) : (
 				<Rows>
-					{triggers.map((trigger) => {
-						const Icon = trigger.kind === 'schedule' ? CalendarClockIcon : WebhookIcon
-						const detail = [
-							TRIGGER_LABELS[trigger.kind],
-							trigger.enabled === false && 'Off',
-							trigger.lastDelivery && DELIVERY_LABELS[trigger.lastDelivery],
-						]
-						return (
-							<Row
-								key={`${trigger.agentId}/${trigger.kind}`}
-								icon={<Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
-								title={<AgentLink {...trigger} />}
-								detail={detail.filter(Boolean).join(' · ')}
-								value={plural(trigger.runs, 'run')}
-								note={
-									trigger.failed > 0 ? (
-										<Failures failed={trigger.failed} total={trigger.runs} />
-									) : trigger.lastRunAt === null ? (
-										'No runs'
-									) : (
-										<Ago at={trigger.lastRunAt} />
-									)
-								}
-							/>
-						)
-					})}
+					{triggers.map((trigger) => (
+						<TriggerRow key={`${trigger.agentId}/${trigger.kind}`} trigger={trigger} />
+					))}
 				</Rows>
 			)}
 		</Section>
 	)
+})
+
+const AgentListRow = memo(function AgentListRow({
+	id,
+	name,
+	modelLabel,
+	lastActivityMs,
+}: AgentListItem) {
+	return (
+		<Row
+			title={<AgentLink agentId={id} agentName={name} />}
+			detail={modelLabel}
+			note={lastActivityMs === null ? null : <Ago at={lastActivityMs} />}
+		/>
+	)
+})
+
+function areAgentListPropsEqual(
+	prev: { agents: readonly AgentListItem[] },
+	next: { agents: readonly AgentListItem[] },
+): boolean {
+	return areAgentListsEqual(prev.agents, next.agents)
 }
 
 /** The org's agents, as a list that reads the same on a phone and a desktop. */
-export function AgentList({
-	agents,
-}: {
-	agents: Array<{ id: string; name: string; modelLabel: string; lastActivityMs: number | null }>
-}) {
+export const AgentList = memo(function AgentList({ agents }: { agents: readonly AgentListItem[] }) {
 	return (
 		<Section title="Agents" description="Open an agent to chat">
 			<Rows>
 				{agents.map((agent) => (
-					<Row
+					<AgentListRow
 						key={agent.id}
-						title={<AgentLink agentId={agent.id} agentName={agent.name} />}
-						detail={agent.modelLabel}
-						note={agent.lastActivityMs === null ? null : <Ago at={agent.lastActivityMs} />}
+						id={agent.id}
+						name={agent.name}
+						modelLabel={agent.modelLabel}
+						lastActivityMs={agent.lastActivityMs}
 					/>
 				))}
 			</Rows>
 		</Section>
 	)
-}
+}, areAgentListPropsEqual)

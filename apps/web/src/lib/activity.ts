@@ -96,3 +96,97 @@ export function isBilled(input: {
 	if (input.status === 'suspended' || input.recentSpendMicroUsd > 0) return true
 	return input.mode === 'hosted' && input.balanceMicroUsd !== 0
 }
+
+/** Live elapsed time since `since`: `0s`, `45s`, `2m 5s`, `1h 12m`. */
+export function formatElapsed(since: number, now: number): string {
+	const seconds = Math.max(0, Math.floor((now - since) / 1_000))
+	return seconds < 60 ? `${seconds}s` : formatDuration(seconds * 1_000)
+}
+
+export interface ActivityStatItem {
+	readonly label: string
+	readonly value: string
+	readonly note: string
+}
+
+/** Derives the five summary stat tiles shown in `ActivityStats`. */
+export function buildActivityStats(totals: Activity['totals']): ActivityStatItem[] {
+	const toolFailureRate = formatRate(totals.toolFailures, totals.toolCalls)
+	return [
+		{
+			label: 'Runs',
+			value: formatCount(totals.runs),
+			note: totals.stopped > 0 ? `${formatCount(totals.stopped)} stopped` : 'Finished',
+		},
+		{
+			label: 'Success rate',
+			value: successRate(totals) ?? '—',
+			note: `${formatCount(totals.failed)} failed`,
+		},
+		{
+			label: 'Median duration',
+			value: totals.medianDurationMs === null ? '—' : formatDuration(totals.medianDurationMs),
+			note: 'Completed runs',
+		},
+		{
+			label: 'Tokens',
+			value: formatCount(totals.inputTokens + totals.outputTokens),
+			note: `${formatCount(totals.outputTokens)} output`,
+		},
+		{
+			label: 'Tool failures',
+			value: toolFailureRate ?? '—',
+			note: `of ${plural(totals.toolCalls, 'call')}`,
+		},
+	]
+}
+
+/** Secondary line for a recent run row: status, trigger, and tool-call count when present. */
+export function formatRecentRunDetail(
+	run: Pick<ActivityRun, 'status' | 'trigger' | 'toolCalls'>,
+): string {
+	const parts = [STATUS_LABELS[run.status], TRIGGER_LABELS[run.trigger]]
+	if (run.toolCalls > 0) parts.push(plural(run.toolCalls, 'tool call'))
+	return parts.join(' · ')
+}
+
+/** Secondary line for a trigger row: kind, disabled state, and latest delivery status. */
+export function formatTriggerDetail(
+	trigger: Pick<Activity['triggers'][number], 'kind' | 'enabled' | 'lastDelivery'>,
+): string {
+	const parts = [TRIGGER_LABELS[trigger.kind]]
+	if (trigger.enabled === false) parts.push('Off')
+	if (trigger.lastDelivery) parts.push(DELIVERY_LABELS[trigger.lastDelivery])
+	return parts.join(' · ')
+}
+
+export interface AgentListItem {
+	readonly id: string
+	readonly name: string
+	readonly modelLabel: string
+	readonly lastActivityMs: number | null
+}
+
+/** Shallow equality for `AgentList` items so parent `.map()` calls don't force re-renders. */
+export function areAgentListsEqual(
+	prev: ReadonlyArray<AgentListItem>,
+	next: ReadonlyArray<AgentListItem>,
+): boolean {
+	if (prev === next) return true
+	if (prev.length !== next.length) return false
+	for (let i = 0; i < prev.length; i += 1) {
+		const a = prev[i]
+		const b = next[i]
+		if (
+			!a ||
+			!b ||
+			a.id !== b.id ||
+			a.name !== b.name ||
+			a.modelLabel !== b.modelLabel ||
+			a.lastActivityMs !== b.lastActivityMs
+		) {
+			return false
+		}
+	}
+	return true
+}
