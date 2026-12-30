@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
 	decryptMcpHeaderSecret,
 	encryptMcpHeaderSecret,
@@ -161,5 +161,23 @@ describe('MCP header secret envelope encryption', () => {
 				aad,
 			}),
 		).toBe('ok')
+	})
+
+	it('caches the imported AES-GCM CryptoKey across calls for the same KEK', async () => {
+		const kek = makeTestKek()
+		const importSpy = vi.spyOn(crypto.subtle, 'importKey')
+		try {
+			const enc1 = await encryptMcpHeaderSecret({ kek, plaintext: 's1', aad })
+			const enc2 = await encryptMcpHeaderSecret({ kek, plaintext: 's2', aad })
+			expect(
+				await decryptMcpHeaderSecret({ kek, ciphertext: enc1.ciphertext, iv: enc1.iv, aad }),
+			).toBe('s1')
+			expect(
+				await decryptMcpHeaderSecret({ kek, ciphertext: enc2.ciphertext, iv: enc2.iv, aad }),
+			).toBe('s2')
+			expect(importSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			importSpy.mockRestore()
+		}
 	})
 })

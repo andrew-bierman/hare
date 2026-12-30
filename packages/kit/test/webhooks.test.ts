@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
 	decryptWebhookSecret,
 	encryptWebhookSecret,
@@ -229,6 +229,37 @@ describe('webhook secret envelope encryption', () => {
 				aad,
 			}),
 		).rejects.toThrow()
+	})
+
+	it('caches the imported AES-GCM CryptoKey across encrypt/decrypt calls for the same KEK', async () => {
+		const kek = makeTestKek()
+		const aad = webhookSecretAad({
+			organizationId: 'org_cache',
+			agentId: 'agent_cache',
+			endpointId: 'ep_cache',
+		})
+		const importSpy = vi.spyOn(crypto.subtle, 'importKey')
+		try {
+			const enc1 = await encryptWebhookSecret({ kek, plaintext: 'whsec_1', aad })
+			const enc2 = await encryptWebhookSecret({ kek, plaintext: 'whsec_2', aad })
+			const dec1 = await decryptWebhookSecret({
+				kek,
+				ciphertext: enc1.ciphertext,
+				iv: enc1.iv,
+				aad,
+			})
+			const dec2 = await decryptWebhookSecret({
+				kek,
+				ciphertext: enc2.ciphertext,
+				iv: enc2.iv,
+				aad,
+			})
+			expect(dec1).toBe('whsec_1')
+			expect(dec2).toBe('whsec_2')
+			expect(importSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			importSpy.mockRestore()
+		}
 	})
 })
 
