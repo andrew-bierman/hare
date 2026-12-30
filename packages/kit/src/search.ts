@@ -51,6 +51,7 @@ export async function searchThread(
 		throw new Error(`The limit must be a whole number from 1 to ${MAX_SEARCH_LIMIT}`)
 	}
 	const results = await session.search(text, { limit: count })
+	if (results.length === 0) return []
 	const times = messageTimes(
 		store,
 		results.map((result) => result.id),
@@ -74,10 +75,11 @@ export async function searchThread(
 export function snippet(content: string, query: string) {
 	const flat = content.replace(/\s+/g, ' ').trim()
 	const lower = flat.toLowerCase()
-	let at = lower.indexOf(query.toLowerCase())
+	const lowerQuery = query.toLowerCase()
+	let at = lower.indexOf(lowerQuery)
 	let length = query.length
 	if (at < 0) {
-		for (const word of query.toLowerCase().split(/\s+/)) {
+		for (const word of lowerQuery.split(/\s+/)) {
 			// A stemmed match shares at least the word's first few letters.
 			const stem = word.slice(0, Math.max(3, word.length - 3))
 			at = lower.indexOf(stem)

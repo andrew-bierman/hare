@@ -207,16 +207,17 @@ export function customProviderModels(options: {
 	prices: readonly GatewayCustomProviderPrice[]
 }): CatalogModel[] {
 	const providersById = new Map(options.providers.map((provider) => [provider.id, provider]))
-	const rulesByModel = new Map<string, GatewayCustomProviderPrice[]>()
+	// Store the sole rule per `(providerId, model)`, or `null` once a duplicate makes it ambiguous.
+	const rulesByModel = new Map<string, GatewayCustomProviderPrice | null>()
 	for (const rule of options.prices) {
 		const key = `${rule.providerId}\u0000${rule.model}`
-		rulesByModel.set(key, [...(rulesByModel.get(key) ?? []), rule])
+		rulesByModel.set(key, rulesByModel.has(key) ? null : rule)
 	}
 	const models: CatalogModel[] = []
-	for (const rules of rulesByModel.values()) {
-		const [rule] = rules
-		const provider = rule ? providersById.get(rule.providerId) : undefined
-		if (!rule || !provider || rules.length !== 1) continue
+	for (const rule of rulesByModel.values()) {
+		if (!rule) continue
+		const provider = providersById.get(rule.providerId)
+		if (!provider) continue
 		const id = `${CUSTOM_PROVIDER_PREFIX}${provider.slug}/${rule.model}`
 		const price = customProviderPrice(rule)
 		if (!isCustomProviderModelId(id) || !price) continue
@@ -285,7 +286,12 @@ type RawGatewayModel = {
  * (`prompt` / `completion` / `input_cache_read` in USD per token). Missing or
  * incomplete prices return `null` so unpriced models are never selectable.
  */
-function gatewayPriceOf(entry: RawGatewayModel, props: Map<string, unknown>): ModelPrice | null {
+const EMPTY_GATEWAY_PROPS: ReadonlyMap<string, unknown> = new Map()
+
+function gatewayPriceOf(
+	entry: RawGatewayModel,
+	props: ReadonlyMap<string, unknown>,
+): ModelPrice | null {
 	const fromProps = priceOf(props.get('price') ?? entry.price)
 	if (fromProps) return fromProps
 	const pricing = structured(entry.pricing) as {
@@ -338,9 +344,13 @@ export function parseGatewayCatalog(raw: unknown): CatalogModel[] {
 		const id =
 			typeof entry?.id === 'string' ? entry.id : typeof entry?.name === 'string' ? entry.name : ''
 		if (!isGatewayModelId(id)) continue
-		const props = new Map<string, unknown>()
-		for (const p of (Array.isArray(entry.properties) ? entry.properties : []) as RawProperty[]) {
-			if (typeof p?.property_id === 'string') props.set(p.property_id, p.value)
+		let props = EMPTY_GATEWAY_PROPS
+		if (Array.isArray(entry.properties) && entry.properties.length > 0) {
+			const map = new Map<string, unknown>()
+			for (const p of entry.properties as RawProperty[]) {
+				if (typeof p?.property_id === 'string') map.set(p.property_id, p.value)
+			}
+			props = map
 		}
 		const contextWindow = amount(
 			props.get('context_window') ?? entry.context_window ?? entry.context_length,

@@ -38,21 +38,43 @@ function resolveLocalPointer(root: ResponseJsonSchema, ref: string): boolean {
 	return cur !== undefined
 }
 
-function findUnresolvedRef(root: ResponseJsonSchema, value: unknown): string | null {
+const compiledValidatorCache = new WeakMap<
+	ResponseJsonSchema,
+	{ draft: SchemaDraft; validator: Validator }
+>()
+const compiledArrayElementCache = new WeakMap<
+	ResponseJsonSchema,
+	{ draft: SchemaDraft; elementSchema: ResponseJsonSchema; validator: Validator }
+>()
+
+function getCompiledValidator(schema: ResponseJsonSchema, draft: SchemaDraft): Validator {
+	const cached = compiledValidatorCache.get(schema)
+	if (cached && cached.draft === draft) return cached.validator
+	const validator = new Validator(schema as Schema, draft, false)
+	compiledValidatorCache.set(schema, { draft, validator })
+	return validator
+}
+
+function findUnresolvedRef(
+	root: ResponseJsonSchema,
+	value: unknown,
+	verifiedRefs: Set<string> = new Set(),
+): string | null {
 	if (Array.isArray(value)) {
 		for (const item of value) {
-			const bad = findUnresolvedRef(root, item)
+			const bad = findUnresolvedRef(root, item, verifiedRefs)
 			if (bad) return bad
 		}
 		return null
 	}
 	if (typeof value !== 'object' || value === null) return null
 	const record = value as Record<string, unknown>
-	if (typeof record.$ref === 'string' && !resolveLocalPointer(root, record.$ref)) {
-		return record.$ref
+	if (typeof record.$ref === 'string' && !verifiedRefs.has(record.$ref)) {
+		if (!resolveLocalPointer(root, record.$ref)) return record.$ref
+		verifiedRefs.add(record.$ref)
 	}
 	for (const entry of Object.values(record)) {
-		const bad = findUnresolvedRef(root, entry)
+		const bad = findUnresolvedRef(root, entry, verifiedRefs)
 		if (bad) return bad
 	}
 	return null
@@ -88,6 +110,7 @@ export function validateResponseSchema(
 		const validator = new Validator(schema as Schema, draft, false)
 		// Run a trivial probe so any lazily-compiled keyword/regex errors surface at save time.
 		validator.validate(schema.type === 'array' ? [] : {})
+		compiledValidatorCache.set(schema, { draft, validator })
 	} catch (err) {
 		return {
 			ok: false,
@@ -105,7 +128,7 @@ export function validateStructuredValue(
 	schema: ResponseJsonSchema,
 	value: unknown,
 ): { valid: true } | { valid: false; error: string } {
-	const validator = new Validator(schema as Schema, draftFor(schema), false)
+	const validator = getCompiledValidator(schema, draftFor(schema))
 	const result = validator.validate(value)
 	if (result.valid) return { valid: true }
 	const first = result.errors[0]
@@ -143,13 +166,22 @@ function rebaseItemRefs(value: unknown): unknown {
 export function buildStructuredOutput(schema: ResponseJsonSchema) {
 	const draft = draftFor(schema)
 	if (schema.type === 'array') {
-		const rawItems = (schema.items ?? {}) as Record<string, unknown>
-		const elementSchema = rebaseItemRefs({
-			...rawItems,
-			...(schema.$defs ? { $defs: schema.$defs } : {}),
-			...(schema.definitions ? { definitions: schema.definitions } : {}),
-		}) as ResponseJsonSchema
-		const elementValidator = new Validator(elementSchema as Schema, draft, false)
+		let cached = compiledArrayElementCache.get(schema)
+		if (!cached || cached.draft !== draft) {
+			const rawItems = (schema.items ?? {}) as Record<string, unknown>
+			const elementSchema = rebaseItemRefs({
+				...rawItems,
+				...(schema.$defs ? { $defs: schema.$defs } : {}),
+				...(schema.definitions ? { definitions: schema.definitions } : {}),
+			}) as ResponseJsonSchema
+			cached = {
+				draft,
+				elementSchema,
+				validator: new Validator(elementSchema as Schema, draft, false),
+			}
+			compiledArrayElementCache.set(schema, cached)
+		}
+		const { elementSchema, validator: elementValidator } = cached
 		const minItems = typeof schema.minItems === 'number' ? schema.minItems : undefined
 		const maxItems = typeof schema.maxItems === 'number' ? schema.maxItems : undefined
 		return Output.array({
@@ -172,7 +204,7 @@ export function buildStructuredOutput(schema: ResponseJsonSchema) {
 		})
 	}
 
-	const validator = new Validator(schema as Schema, draft, false)
+	const validator = getCompiledValidator(schema, draft)
 	return Output.object({
 		name: 'agent_response',
 		schema: jsonSchema<unknown>(schema as Parameters<typeof jsonSchema>[0], {

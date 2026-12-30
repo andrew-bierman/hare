@@ -10,6 +10,14 @@ export const MICRO_PER_USD = 1_000_000
 export const MICRO_PER_CENT = 10_000
 const BPS = 10_000n
 const PER_MILLION = 1_000_000n
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER)
+const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER)
+const DECIMAL_RE = /^(-?)(\d+)(?:\.(\d+))?$/
+const NONZERO_DIGIT_RE = /[1-9]/
+const EXPONENT_RE = /e/i
+const TRAILING_DECIMAL_ZEROS_RE = /\.?0+$/
+const TRAILING_FRAC_ZEROS_RE = /0+$/
+const FORMAT_DECIMAL_RE = /^(\d+)(?:\.(\d*))?$/
 
 /** Throws unless `n` is a safe integer; every money value passes through here. */
 export function assertMicro(n: number, what = 'amount'): number {
@@ -18,7 +26,7 @@ export function assertMicro(n: number, what = 'amount'): number {
 }
 
 function toSafe(n: bigint, what: string): number {
-	if (n > BigInt(Number.MAX_SAFE_INTEGER) || n < BigInt(Number.MIN_SAFE_INTEGER))
+	if (n > MAX_SAFE_BIGINT || n < MIN_SAFE_BIGINT)
 		throw new RangeError(`${what} is out of the safe integer range`)
 	return Number(n)
 }
@@ -43,21 +51,45 @@ export function exactCost(
 	lines: ReadonlyArray<{ qty: number; price: number; per: number }>,
 ): ExactCost {
 	let denominator = 1n
+	let uniformPer: number | null = null
 	for (const { per } of lines) {
 		assertMicro(per, 'per')
 		if (per <= 0) throw new RangeError('per must be positive')
+		if (uniformPer === null) {
+			uniformPer = per
+			denominator = BigInt(per)
+			continue
+		}
+		if (per === uniformPer) continue
+		uniformPer = -1
 		// Least common multiple keeps the sum exact.
 		const p = BigInt(per)
-		let [a, b] = [denominator, p]
-		while (b) [a, b] = [b, a % b]
+		let a = denominator
+		let b = p
+		while (b !== 0n) {
+			const t = a % b
+			a = b
+			b = t
+		}
 		denominator = (denominator * p) / a
 	}
 	let numerator = 0n
+	if (uniformPer !== null && uniformPer > 0) {
+		for (const { qty, price } of lines) {
+			assertMicro(qty, 'qty')
+			assertMicro(price, 'price')
+			if (qty < 0 || price < 0) throw new RangeError('qty and price must not be negative')
+			if (qty !== 0 && price !== 0) numerator += BigInt(qty) * BigInt(price)
+		}
+		return { numerator, denominator }
+	}
 	for (const { qty, price, per } of lines) {
 		assertMicro(qty, 'qty')
 		assertMicro(price, 'price')
 		if (qty < 0 || price < 0) throw new RangeError('qty and price must not be negative')
-		numerator += BigInt(qty) * BigInt(price) * (denominator / BigInt(per))
+		if (qty !== 0 && price !== 0) {
+			numerator += BigInt(qty) * BigInt(price) * (denominator / BigInt(per))
+		}
 	}
 	return { numerator, denominator }
 }
@@ -102,11 +134,11 @@ export function tokenCost(
 /** Exact decimal string → integer in units of 10^-scale, without a float multiply. */
 function parseDecimal(value: string | number, scale: number, what: string, round = false): number {
 	const text = typeof value === 'number' ? numberText(value) : value.trim()
-	const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text)
+	const match = DECIMAL_RE.exec(text)
 	if (!match) throw new RangeError(`${what} is not a decimal amount: ${value}`)
 	const [, sign, whole, frac = ''] = match
 	const extra = frac.slice(scale)
-	if (!round && /[1-9]/.test(extra))
+	if (!round && NONZERO_DIGIT_RE.test(extra))
 		throw new RangeError(`${what} has more precision than ${scale} decimal places: ${value}`)
 	// Rounds half away from zero on the first dropped digit.
 	const up = round && extra !== '' && extra[0]! >= '5' ? 1n : 0n
@@ -118,7 +150,7 @@ function parseDecimal(value: string | number, scale: number, what: string, round
 function numberText(n: number) {
 	if (!Number.isFinite(n)) throw new RangeError(`Expected a finite amount, got ${n}`)
 	const text = String(n)
-	return /e/i.test(text) ? n.toFixed(20).replace(/\.?0+$/, '') : text
+	return EXPONENT_RE.test(text) ? n.toFixed(20).replace(TRAILING_DECIMAL_ZEROS_RE, '') : text
 }
 
 /** A USD amount (decimal string, or a float from an API) to micro-USD, parsed exactly. */
@@ -153,7 +185,7 @@ function decimalText(units: number, scale: number) {
 	const sign = units < 0 ? '-' : ''
 	const digits = String(Math.abs(units)).padStart(scale + 1, '0')
 	const whole = digits.slice(0, -scale)
-	const frac = digits.slice(-scale).replace(/0+$/, '')
+	const frac = digits.slice(-scale).replace(TRAILING_FRAC_ZEROS_RE, '')
 	return `${sign}${whole}${frac ? `.${frac}` : ''}`
 }
 
@@ -170,7 +202,7 @@ export function formatMicroUsd(micro: number): string {
 	const r = abs - q * step
 	const rounded = r * 2 > step || (r * 2 === step && q % 2 === 1) ? q + 1 : q
 	return `${micro < 0 ? '-' : ''}$${decimalText(rounded * step, 6).replace(
-		/^(\d+)(?:\.(\d*))?$/,
+		FORMAT_DECIMAL_RE,
 		(_, w: string, f = '') => `${w}.${f.padEnd(digits, '0')}`,
 	)}`
 }
