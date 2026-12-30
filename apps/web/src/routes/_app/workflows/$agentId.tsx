@@ -1,9 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { MessageSquareIcon, SlidersHorizontalIcon } from 'lucide-react'
+import { MessageSquareIcon, MoreHorizontalIcon, SettingsIcon } from 'lucide-react'
 import { LoadError } from '@/components/load-error'
 import { SiteHeader } from '@/components/site-header'
 import { Button } from '@/components/ui/button'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { RunDetail, RunForm, RunList } from '@/components/workflow-runs'
@@ -36,18 +42,27 @@ function WorkflowsPage() {
 	return (
 		<>
 			<SiteHeader title={name ? `${name} workflows` : 'Workflows'}>
-				<Button asChild variant="outline" size="sm" className="max-sm:size-8 max-sm:px-0">
+				<Button asChild variant="outline" size="sm">
 					<Link to="/chat/$agentId" params={{ agentId }}>
 						<MessageSquareIcon />
-						<span className="sr-only sm:not-sr-only">Chat</span>
+						Chat
 					</Link>
 				</Button>
-				<Button asChild variant="outline" size="sm" className="max-sm:size-8 max-sm:px-0">
-					<Link to="/settings/$agentId" params={{ agentId }}>
-						<SlidersHorizontalIcon />
-						<span className="sr-only sm:not-sr-only">Settings</span>
-					</Link>
-				</Button>
+				<DropdownMenu modal={false}>
+					<DropdownMenuTrigger asChild>
+						<Button variant="ghost" size="icon-sm" aria-label="More actions">
+							<MoreHorizontalIcon />
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end">
+						<DropdownMenuItem asChild>
+							<Link to="/settings/$agentId" params={{ agentId }}>
+								<SettingsIcon />
+								Settings
+							</Link>
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
 			</SiteHeader>
 			<div className="mx-auto grid w-full max-w-6xl flex-1 content-start gap-6 p-4 md:p-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
 				<div className="flex min-w-0 flex-col gap-6">

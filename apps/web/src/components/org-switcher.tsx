@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useRouter } from '@tanstack/react-router'
-import { Building2Icon, CheckIcon, ChevronsUpDownIcon, PlusIcon } from 'lucide-react'
+import { Link, useRouter } from '@tanstack/react-router'
+import { CheckIcon, ChevronsUpDownIcon, PlusIcon, ReceiptTextIcon, UsersIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -124,19 +124,13 @@ export function OrgSwitcher() {
 							size="lg"
 							className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
 						>
-							<div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-								<Building2Icon className="size-4" />
-							</div>
-							<div className="grid flex-1 text-left text-sm leading-tight">
-								{isPending ? (
-									<Skeleton className="h-4 w-24" />
-								) : (
-									<span className="truncate font-medium">
-										{active?.name ?? 'Select organization'}
-									</span>
-								)}
-								<span className="truncate text-xs">Organization</span>
-							</div>
+							{isPending ? (
+								<Skeleton className="h-4 w-24" />
+							) : (
+								<span className="truncate font-medium">
+									{active?.name ?? 'Select organization'}
+								</span>
+							)}
 							<ChevronsUpDownIcon className="ml-auto" />
 						</SidebarMenuButton>
 					</DropdownMenuTrigger>
@@ -156,9 +150,6 @@ export function OrgSwitcher() {
 								onSelect={() => switchTo(org.id)}
 								className="gap-2 p-2"
 							>
-								<div className="flex size-6 items-center justify-center rounded-md border">
-									<Building2Icon className="size-3.5" />
-								</div>
 								<span className="truncate">{org.name}</span>
 								{org.hotkey ? <span className="sr-only">Press {org.hotkey}</span> : null}
 								{org.isActive ? <CheckIcon className="ml-auto" /> : null}
@@ -170,11 +161,22 @@ export function OrgSwitcher() {
 							</DropdownMenuItem>
 						))}
 						<DropdownMenuSeparator />
+						<DropdownMenuItem asChild className="gap-2 p-2">
+							<Link to="/members">
+								<UsersIcon />
+								Members
+							</Link>
+						</DropdownMenuItem>
+						<DropdownMenuItem asChild className="gap-2 p-2">
+							<Link to="/usage">
+								<ReceiptTextIcon />
+								Usage
+							</Link>
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
 						<DropdownMenuItem onSelect={() => setCreating(true)} className="gap-2 p-2">
-							<div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
-								<PlusIcon className="size-4" />
-							</div>
-							<div className="font-medium text-muted-foreground">Create organization</div>
+							<PlusIcon />
+							Create organization
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>

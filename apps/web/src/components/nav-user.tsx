@@ -2,10 +2,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
 import {
-	ChevronsUpDownIcon,
 	LogOutIcon,
 	MonitorIcon,
 	MoonIcon,
+	PlugIcon,
+	ShieldIcon,
 	SunIcon,
 	Trash2Icon,
 	UserRoundIcon,
@@ -102,8 +103,10 @@ export const DeleteAccountConfirmation = memo(function DeleteAccountConfirmation
 
 export const NavUser = memo(function NavUser({
 	user,
+	isPlatformAdmin,
 }: {
 	user: { name: string; email: string; image?: string | null }
+	isPlatformAdmin: boolean
 }) {
 	const { isMobile } = useSidebar()
 	const { theme, setTheme } = useTheme()
@@ -183,8 +186,11 @@ export const NavUser = memo(function NavUser({
 							size="lg"
 							className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
 						>
-							{identity}
-							<ChevronsUpDownIcon className="ml-auto size-4" />
+							<Avatar className="h-8 w-8 rounded-lg">
+								<AvatarImage src={user.image ?? undefined} alt="" />
+								<AvatarFallback className="rounded-lg">{userInitials}</AvatarFallback>
+							</Avatar>
+							<span className="truncate font-medium">{user.name}</span>
 						</SidebarMenuButton>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent
@@ -206,6 +212,20 @@ export const NavUser = memo(function NavUser({
 									Account settings
 								</Link>
 							</DropdownMenuItem>
+							<DropdownMenuItem asChild>
+								<Link to="/connected-apps">
+									<PlugIcon />
+									Connected apps
+								</Link>
+							</DropdownMenuItem>
+							{isPlatformAdmin && (
+								<DropdownMenuItem asChild>
+									<Link to="/admin">
+										<ShieldIcon />
+										Admin
+									</Link>
+								</DropdownMenuItem>
+							)}
 							<DropdownMenuSub>
 								<DropdownMenuSubTrigger>
 									<SunIcon />

@@ -1,7 +1,7 @@
 import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import { BotIcon, SearchIcon } from 'lucide-react'
+import { BotIcon, FileUpIcon, MoreHorizontalIcon, SearchIcon } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { ImportAgentDialog } from '@/components/agent-export-import'
 import { LoadError } from '@/components/load-error'
@@ -10,6 +10,12 @@ import { NoAgentsEmpty } from '@/components/no-agents-empty'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
 	Item,
@@ -158,6 +164,29 @@ function AgentsListBody({
 	)
 }
 
+/** The page's less common actions; New agent is the one in view. */
+function AgentsMenu({ orgId }: { orgId: string }) {
+	const [importing, setImporting] = useState(false)
+	return (
+		<>
+			<DropdownMenu modal={false}>
+				<DropdownMenuTrigger asChild>
+					<Button variant="ghost" size="icon-sm" aria-label="More actions">
+						<MoreHorizontalIcon />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end">
+					<DropdownMenuItem onSelect={() => setImporting(true)}>
+						<FileUpIcon />
+						Import agent
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<ImportAgentDialog orgId={orgId} open={importing} onOpenChange={setImporting} hideTrigger />
+		</>
+	)
+}
+
 export function AgentsPage() {
 	const queryClient = useQueryClient()
 	const { session } = useRouteContext({ from: '/_app/agents' })
@@ -198,7 +227,7 @@ export function AgentsPage() {
 			<SiteHeader title="Agents">
 				{canCreate ? (
 					<>
-						<ImportAgentDialog orgId={orgId} />
+						<AgentsMenu orgId={orgId} />
 						<NewAgentDialog orgId={orgId} />
 					</>
 				) : null}
