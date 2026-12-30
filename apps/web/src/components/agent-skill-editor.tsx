@@ -2,18 +2,19 @@
 import type { AgentSkillDto } from '@hare/core'
 import { isValidSkillSlug, normalizeSkillSlug } from '@hare/kit/browser'
 import { useMutation } from '@tanstack/react-query'
-import { useId, useMemo, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { saveAgentSkillRequest } from '@/lib/agent-skills'
 import { skillBodyStats } from '@/lib/skills-webhooks-ux'
 
-export function SkillEditorCard({
+export const SkillEditorCard = memo(function SkillEditorCard({
 	orgId,
 	agentId,
 	existing,
@@ -59,8 +60,21 @@ export function SkillEditorCard({
 		onError: (error) => toast.error(error.message),
 	})
 
+	const handleKeyDown = (event: React.KeyboardEvent) => {
+		if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+			event.preventDefault()
+			event.stopPropagation()
+			if (valid && !save.isPending) save.mutate()
+			return
+		}
+		if (event.key === 'Escape' && !save.isPending) {
+			event.stopPropagation()
+			onCancel()
+		}
+	}
+
 	return (
-		<Card size="sm">
+		<Card size="sm" onKeyDown={handleKeyDown}>
 			<CardHeader>
 				<CardTitle className="text-sm">
 					{isEditing ? `Edit /${existing?.slug}` : 'New skill'}
@@ -124,6 +138,9 @@ export function SkillEditorCard({
 						>
 							{save.isPending && <Spinner />}
 							{isEditing ? 'Save changes' : 'Save skill'}
+							<Kbd aria-hidden="true" className="hidden sm:inline-flex">
+								⌘S
+							</Kbd>
 						</Button>
 						<Button type="button" size="sm" variant="ghost" onClick={onCancel}>
 							Cancel
@@ -133,4 +150,4 @@ export function SkillEditorCard({
 			</CardContent>
 		</Card>
 	)
-}
+})

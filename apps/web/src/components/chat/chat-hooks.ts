@@ -31,6 +31,9 @@ import { callQuery } from '@/lib/hare-chat-helpers'
 
 const PAGE_SIZE = 50
 const noopSubscribe = () => () => {}
+const EMPTY_MESSAGES: readonly UIMessage[] = []
+const EMPTY_MESSAGE_TIMES: Record<string, number> = {}
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
 
 export function useSocketErrorTracker(
 	agent: HareAgent,
@@ -178,7 +181,7 @@ export function useChatThreadHistory({
 	}, [agentId, threadCacheKey, userId])
 
 	const activeMessages = useMemo(
-		() => (messages.length > 0 ? messages : (cachedThread?.messages ?? [])),
+		() => (messages.length > 0 ? messages : (cachedThread?.messages ?? EMPTY_MESSAGES)),
 		[messages, cachedThread],
 	)
 	const recent = useMemo(() => recentWindow(activeMessages), [activeMessages])
@@ -190,8 +193,9 @@ export function useChatThreadHistory({
 		getNextPageParam: (page) => page.nextBefore ?? undefined,
 		enabled: false,
 	})
+	const { fetchNextPage, isFetching: isFetchingHistory } = history
 	const older = useMemo(
-		() => history.data?.pages.flatMap((page) => page.messages).reverse() ?? [],
+		() => history.data?.pages.flatMap((page) => page.messages).reverse() ?? EMPTY_MESSAGES,
 		[history.data],
 	)
 	const atStart = history.data !== undefined && !history.hasNextPage
@@ -207,13 +211,13 @@ export function useChatThreadHistory({
 		keepOffset.current = null
 	}, [history.data, conversation])
 
-	async function loadOlder() {
-		if (!connected || !windowStart || history.isFetching || atStart) return
+	const loadOlder = useCallback(async () => {
+		if (!connected || !windowStart || isFetchingHistory || atStart) return
 		const el = conversation.current?.scrollRef.current
 		if (el) keepOffset.current = el.scrollHeight - el.scrollTop
-		const result = await history.fetchNextPage({ cancelRefetch: false })
+		const result = await fetchNextPage({ cancelRefetch: false })
 		if (result.isError) keepOffset.current = null
-	}
+	}, [atStart, connected, conversation, fetchNextPage, isFetchingHistory, windowStart])
 
 	const onReachTop = useEffectEvent(() => void loadOlder())
 	useEffect(() => {
@@ -227,7 +231,10 @@ export function useChatThreadHistory({
 	}, [conversation])
 
 	const hasLiveMessages = messages.length > 0
-	const shownForTimes = useMemo(() => (hasLiveMessages ? shown : []), [hasLiveMessages, shown])
+	const shownForTimes = useMemo(
+		() => (hasLiveMessages ? shown : EMPTY_MESSAGES),
+		[hasLiveMessages, shown],
+	)
 	const liveTimes = useMessageTimes(shownForTimes, busy)
 	const times = useMemo(
 		() => (cachedThread ? { ...cachedThread.times, ...liveTimes } : liveTimes),
@@ -242,7 +249,7 @@ export function useChatThreadHistory({
 		return () => clearTimeout(timer)
 	}, [agentId, busy, messages, times, userId])
 
-	return { recent, shown, times, isFetchingHistory: history.isFetching, atStart, loadOlder }
+	return { recent, shown, times, isFetchingHistory, atStart, loadOlder }
 }
 
 export function useChatSlashMenu({
@@ -260,7 +267,7 @@ export function useChatSlashMenu({
 }) {
 	const queryClient = useQueryClient()
 	const skillsQuery = useQuery(agentSkillsQuery(orgId, agentId, 'active'))
-	const activeSkills = skillsQuery.data?.skills ?? []
+	const activeSkills = skillsQuery.data?.skills
 	const wasBusy = useRef(busy)
 	useEffect(() => {
 		if (wasBusy.current && !busy && orgId) {
@@ -270,16 +277,20 @@ export function useChatSlashMenu({
 	}, [agentId, busy, orgId, queryClient])
 	const [slashDismissedInput, setSlashDismissedInput] = useState<string | null>(null)
 	const [slashIndex, setSlashIndex] = useState(0)
-	const slashMenu =
-		slashDismissedInput === input ? null : filterSkillsForSlashQuery(activeSkills, input)
-	const slashMatches = slashMenu?.matches ?? []
+	const slashMatches = useMemo(() => {
+		if (slashDismissedInput === input || !activeSkills || activeSkills.length === 0) return []
+		return filterSkillsForSlashQuery(activeSkills, input)?.matches ?? []
+	}, [activeSkills, input, slashDismissedInput])
 	const activeSlashIndex =
 		slashMatches.length > 0 ? Math.min(slashIndex, slashMatches.length - 1) : 0
-	const applySlashSkill = (slug: string) => {
-		setInput(`/${slug} `)
-		setSlashDismissedInput(null)
-		setSlashIndex(0)
-	}
+	const applySlashSkill = useCallback(
+		(slug: string) => {
+			setInput(`/${slug} `)
+			setSlashDismissedInput(null)
+			setSlashIndex(0)
+		},
+		[setInput],
+	)
 	return {
 		slashMatches,
 		activeSlashIndex,
@@ -307,7 +318,12 @@ export function useChatAnnouncements({
 	})
 	const streamingReplyId = isStreaming && last?.role === 'assistant' ? last.id : null
 	const lastAssistantId = last?.role === 'assistant' ? last.id : null
-	const lastAssistantText = last?.role === 'assistant' ? messageText(last) : null
+	// deriveNextChatAnnouncement only consumes the completed reply text once streaming ends, so skip
+	// scanning every text part on each streamed token chunk.
+	const lastAssistantText = useMemo(
+		() => (!isStreaming && last?.role === 'assistant' ? messageText(last) : null),
+		[isStreaming, last],
+	)
 	useEffect(() => {
 		const lastAssistantMessage =
 			lastAssistantId !== null && lastAssistantText !== null
@@ -402,14 +418,14 @@ export function useReadAloud() {
 
 /** Ids of the messages waiting behind the reply in progress, as the agent's message frames name them. */
 export function useQueuedMessageIds(agent: HareAgent) {
-	const [ids, setIds] = useState<ReadonlySet<string>>(new Set())
+	const [ids, setIds] = useState<ReadonlySet<string>>(EMPTY_STRING_SET)
 	useEffect(() => {
 		const onMessage = (event: MessageEvent) => {
 			const queued = queuedIdsFromFrame(event.data)
 			if (!queued) return
 			setIds((prev) => {
 				if (prev.size === queued.length && queued.every((id) => prev.has(id))) return prev
-				return new Set(queued)
+				return queued.length === 0 ? EMPTY_STRING_SET : new Set(queued)
 			})
 		}
 		agent.addEventListener('message', onMessage)
@@ -421,7 +437,7 @@ export function useQueuedMessageIds(agent: HareAgent) {
 /** When the shown messages were written, by id; refreshed whenever no reply is streaming. */
 export function useMessageTimes(shown: readonly UIMessage[], busy: boolean) {
 	const ids = useMemo(() => shown.map((m) => m.id), [shown])
-	const { data = {} } = useQuery({
+	const { data = EMPTY_MESSAGE_TIMES } = useQuery({
 		...callQuery(useHareAgent(), 'getMessageTimes', ids),
 		enabled: !busy && ids.length > 0,
 		staleTime: 0,

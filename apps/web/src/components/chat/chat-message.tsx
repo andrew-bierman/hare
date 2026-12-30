@@ -1,6 +1,6 @@
 import type { AsyncToolRunInfo } from '@hare/definition'
 import { formatMicroUsd, isTimeZone } from '@hare/kit/browser'
-import { isToolUIPart, type UIMessage } from 'ai'
+import type { UIMessage } from 'ai'
 import {
 	CheckIcon,
 	CopyIcon,
@@ -13,14 +13,6 @@ import {
 } from 'lucide-react'
 import { memo, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { useCopyToClipboard } from 'usehooks-ts'
-import {
-	InlineCitation,
-	InlineCitationCard,
-	InlineCitationCardBody,
-	InlineCitationCardTrigger,
-	InlineCitationSource,
-} from '@/components/ai-elements/inline-citation'
 import {
 	Message,
 	MessageAction,
@@ -28,14 +20,17 @@ import {
 	MessageContent,
 	MessageResponse,
 } from '@/components/ai-elements/message'
-import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources'
 import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elements/task'
-import { MessageFileAttachments } from '@/components/chat-attachments'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { apiClient, unwrap } from '@/lib/api-client'
-import { contentReportPayload, groupMessageParts, messageText } from '@/lib/chat-view'
+import {
+	contentReportPayload,
+	groupMessageParts,
+	type MessageDisplayBlock,
+	messageText,
+} from '@/lib/chat-view'
 import { useHareAgent } from '@/lib/hare-chat'
 import {
 	formatLocalDateTime,
@@ -45,121 +40,21 @@ import {
 	useBrowserTimeZone,
 	useHydrated,
 } from '@/lib/local-time'
-import { type AgentToolRun, ChatActivityBlock, ChatToolPartCard } from './chat-activity'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
+import type { AgentToolRun } from './chat-activity'
 import { useCancelQueuedMessage } from './chat-hooks'
+import {
+	areMessageBlockPropsEqual,
+	ChatMessageBlock,
+	type ChatMessageBlockProps,
+	ChatMessageSources,
+	type MessageSourcePart,
+} from './chat-message-blocks'
 
-function ChatMessageSources({
-	messageId,
-	sourceParts,
-}: {
-	messageId: string
-	sourceParts: ReadonlyArray<
-		Extract<UIMessage['parts'][number], { type: 'source-url' | 'source-document' }>
-	>
-}) {
-	if (sourceParts.length === 0) return null
-	return (
-		<div className="mt-2 space-y-2">
-			<div className="flex flex-wrap items-center gap-1">
-				{sourceParts.map((part) => {
-					const url = part.type === 'source-url' ? part.url : undefined
-					const title = part.title ?? url ?? 'Source'
-					if (!url) return null
-					return (
-						<InlineCitation key={`${messageId}-cite-${part.sourceId || url}`}>
-							<InlineCitationCard>
-								<InlineCitationCardTrigger sources={[url]} />
-								<InlineCitationCardBody>
-									<div className="p-3">
-										<InlineCitationSource title={title} url={url} />
-									</div>
-								</InlineCitationCardBody>
-							</InlineCitationCard>
-						</InlineCitation>
-					)
-				})}
-			</div>
-			<Sources className="mb-0">
-				<SourcesTrigger count={sourceParts.length} />
-				<SourcesContent>
-					{sourceParts.map((part) => {
-						const url = part.type === 'source-url' ? part.url : undefined
-						const title = part.title ?? url ?? 'Source'
-						return (
-							<Source
-								key={`${messageId}-source-${part.sourceId || url || title}`}
-								href={url}
-								title={title}
-							/>
-						)
-					})}
-				</SourcesContent>
-			</Sources>
-		</div>
-	)
-}
+export { areMessageBlockPropsEqual, type ChatMessageBlockProps }
 
-function ChatMessageBlock({
-	block,
-	message,
-	streaming,
-	onApprovalResponse,
-	getRunsForToolCall,
-	getAsyncRunsForToolCall,
-	onCancelAsyncTool,
-}: {
-	block: ReturnType<typeof groupMessageParts>[number]
-	message: UIMessage
-	streaming: boolean
-	onApprovalResponse: (response: { id: string; approved: boolean }) => void
-	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
-	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
-	onCancelAsyncTool: (handleId: string) => Promise<unknown>
-}) {
-	if (block.kind === 'activity') {
-		return (
-			<ChatActivityBlock
-				messageId={message.id}
-				totalParts={message.parts.length}
-				entries={block.entries}
-				streaming={streaming}
-				onApprovalResponse={onApprovalResponse}
-				getRunsForToolCall={getRunsForToolCall}
-				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
-				onCancelAsyncTool={onCancelAsyncTool}
-			/>
-		)
-	}
-	if (block.kind === 'files') {
-		return (
-			<MessageFileAttachments
-				messageId={message.id}
-				entries={block.entries}
-				alignEnd={message.role === 'user'}
-			/>
-		)
-	}
-	const { part } = block.entry
-	if (part.type === 'text') {
-		return message.role === 'user' ? (
-			<p className="whitespace-pre-wrap break-words">{part.text}</p>
-		) : (
-			<MessageResponse isAnimating={streaming}>{part.text}</MessageResponse>
-		)
-	}
-	if (isToolUIPart(part)) {
-		return (
-			<ChatToolPartCard
-				part={part}
-				onApprovalResponse={onApprovalResponse}
-				getRunsForToolCall={getRunsForToolCall}
-				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
-				onCancelAsyncTool={onCancelAsyncTool}
-			/>
-		)
-	}
-	return <p className="text-muted-foreground text-xs">Not shown here: {part.type}</p>
-}
+const EMPTY_SOURCE_PARTS: readonly MessageSourcePart[] = []
+const EMPTY_DISPLAY_BLOCKS: readonly MessageDisplayBlock[] = []
 
 /** The background task a message carries the result of, as `onTaskFinished` tags it. */
 function taskResult(message: UIMessage) {
@@ -170,7 +65,7 @@ function taskResult(message: UIMessage) {
 }
 
 /** A finished background task: not something the member typed, so not a bubble of theirs. */
-export function TaskResultCard({
+export const TaskResultCard = memo(function TaskResultCard({
 	id,
 	task,
 	text,
@@ -181,7 +76,8 @@ export function TaskResultCard({
 }) {
 	const failed = task.status === 'error' || task.status === 'interrupted'
 	// The first paragraph is the line the model reads ("Background task ... finished:").
-	const body = text.split('\n\n').slice(1).join('\n\n')
+	const sep = text.indexOf('\n\n')
+	const body = sep >= 0 ? text.slice(sep + 2) : ''
 	const outcome =
 		task.status === 'completed' ? 'finished' : task.status === 'aborted' ? 'stopped' : 'failed'
 	return (
@@ -198,7 +94,7 @@ export function TaskResultCard({
 			</TaskContent>
 		</Task>
 	)
-}
+})
 
 /** A turn: text, the model's reasoning, its tool calls, and a line for any part the chat does not know. */
 export const ChatMessage = memo(function ChatMessage({
@@ -250,19 +146,28 @@ export const ChatMessage = memo(function ChatMessage({
 	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
 	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
-	const text = useMemo(() => messageText(message), [message])
-	const sourceParts = useMemo(
-		() =>
-			message.role === 'assistant'
-				? message.parts.filter(
-						(part): part is Extract<typeof part, { type: 'source-url' | 'source-document' }> =>
-							part.type === 'source-url' || part.type === 'source-document',
-					)
-				: [],
-		[message],
+	const task = useMemo(() => taskResult(message), [message])
+	// MessageActions (Copy / Read aloud) are hidden while streaming or queued, so skip scanning parts
+	// on every streamed token chunk unless this message is a completed background task card.
+	const text = useMemo(
+		() => (task !== undefined || (!streaming && !queued) ? messageText(message) : ''),
+		[message, queued, streaming, task],
 	)
-	const displayBlocks = useMemo(() => groupMessageParts(message), [message])
-	const task = taskResult(message)
+	const sourceParts = useMemo(() => {
+		if (task !== undefined || message.role !== 'assistant') return EMPTY_SOURCE_PARTS
+		let found: MessageSourcePart[] | null = null
+		for (const part of message.parts) {
+			if (part.type === 'source-url' || part.type === 'source-document') {
+				if (found === null) found = []
+				found.push(part)
+			}
+		}
+		return found ?? EMPTY_SOURCE_PARTS
+	}, [message, task])
+	const displayBlocks = useMemo(
+		() => (task !== undefined ? EMPTY_DISPLAY_BLOCKS : groupMessageParts(message)),
+		[message, task],
+	)
 	if (task) return <TaskResultCard task={task} text={text} id={message.id} />
 
 	return (
@@ -272,7 +177,9 @@ export const ChatMessage = memo(function ChatMessage({
 					<ChatMessageBlock
 						key={block.kind === 'part' ? `${message.id}-${block.entry.index}` : block.id}
 						block={block}
-						message={message}
+						messageId={message.id}
+						role={message.role}
+						totalParts={message.parts.length}
 						streaming={streaming}
 						onApprovalResponse={onApprovalResponse}
 						getRunsForToolCall={getRunsForToolCall}
@@ -280,7 +187,9 @@ export const ChatMessage = memo(function ChatMessage({
 						onCancelAsyncTool={onCancelAsyncTool}
 					/>
 				))}
-				<ChatMessageSources messageId={message.id} sourceParts={sourceParts} />
+				{sourceParts.length > 0 && (
+					<ChatMessageSources messageId={message.id} sourceParts={sourceParts} />
+				)}
 			</MessageContent>
 			{queued && <QueuedNote messageId={message.id} />}
 			{!streaming && !queued && (
@@ -327,7 +236,7 @@ export const ChatMessage = memo(function ChatMessage({
  * showed: a call streams in before its approval request does. It never closes by itself.
  */
 
-export function QueuedNote({ messageId }: { messageId: string }) {
+export const QueuedNote = memo(function QueuedNote({ messageId }: { messageId: string }) {
 	const { agent } = useHareAgent()
 	const cancelQueued = useCancelQueuedMessage(agent)
 	return (
@@ -344,7 +253,7 @@ export function QueuedNote({ messageId }: { messageId: string }) {
 			</Button>
 		</div>
 	)
-}
+})
 
 /** The report control's presentation: idle, waiting on the request, and reported. */
 export function ReportMessageActionView({
@@ -377,7 +286,7 @@ export function ReportMessageActionView({
 	)
 }
 
-function ReportMessageAction({
+const ReportMessageAction = memo(function ReportMessageAction({
 	messageId,
 	conversationId,
 }: {
@@ -406,28 +315,34 @@ function ReportMessageAction({
 			onReport={() => void handleReport()}
 		/>
 	)
-}
+})
 
-function CopyAction({ text }: { text: string }) {
-	const [copied, copy] = useCopyToClipboard()
+const CopyAction = memo(function CopyAction({ text }: { text: string }) {
+	const { copied, copy } = useCopyFeedback()
 	return (
 		<MessageAction
-			tooltip="Copy"
+			tooltip={copied ? 'Copied' : 'Copy'}
 			onClick={() =>
-				void copy(text).then((ok) => {
-					if (!ok) toast.error('Could not copy the message')
+				void copy(text, {
+					errorMessage: 'Could not copy the message',
 				})
 			}
 		>
-			{copied === text ? <CheckIcon /> : <CopyIcon />}
+			{copied ? <CheckIcon /> : <CopyIcon />}
 		</MessageAction>
 	)
-}
+})
 
 /** The time a message was written in the viewer's local time; full date (and agent time if different) on hover. */
-function MessageTime({ time, agentTimezone }: { time: number; agentTimezone?: string }) {
+const MessageTime = memo(function MessageTime({
+	time,
+	agentTimezone,
+}: {
+	time: number
+	agentTimezone?: string
+}) {
 	const hydrated = useHydrated()
-	const date = new Date(time)
+	const date = useMemo(() => new Date(time), [time])
 	const viewerTimezone = useBrowserTimeZone()
 	const showAgentTime =
 		agentTimezone &&
@@ -447,4 +362,4 @@ function MessageTime({ time, agentTimezone }: { time: number; agentTimezone?: st
 			</TooltipContent>
 		</Tooltip>
 	)
-}
+})
