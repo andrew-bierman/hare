@@ -205,7 +205,10 @@ struct APIClientTests {
 		await client.setSessionInvalidatedHandler { Task { await invalidated.set() } }
 		await #expect(throws: SignInError.notSignedIn) { try await client.orgs() }
 		#expect(try store.load() == nil)
-		await Task.yield()
+		for _ in 0..<200 {
+			if await invalidated.value { break }
+			try await Task.sleep(for: .milliseconds(5))
+		}
 		#expect(await invalidated.value)
 	}
 

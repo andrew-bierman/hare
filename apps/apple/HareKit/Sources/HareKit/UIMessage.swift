@@ -27,7 +27,7 @@ public struct UIMessage: Identifiable, Hashable, Sendable, Codable {
 			let role = Role(rawValue: roleRaw),
 			let parts = object["parts"]?.array
 		else { return nil }
-		let metadata = object["metadata"].flatMap { $0 == .null ? nil : $0 }
+		let metadata: JSONValue? = if let raw = object["metadata"], raw != .null { raw } else { nil }
 		self.init(id: id, role: role, metadata: metadata, parts: parts)
 	}
 

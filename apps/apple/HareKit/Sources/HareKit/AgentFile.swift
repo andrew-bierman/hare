@@ -451,16 +451,22 @@ struct MultipartFormData: Sendable {
 		guard raw.utf8.contains(where: { $0 == 0x5C || $0 == 0x22 || $0 == 0x0D || $0 == 0x0A }) else {
 			return raw
 		}
-		var out = ""
+		var out: [UInt8] = []
 		out.reserveCapacity(raw.utf8.count + 4)
-		for ch in raw {
-			switch ch {
-			case "\\": out.append("\\\\")
-			case "\"": out.append("\\\"")
-			case "\r", "\n": continue
-			default: out.append(ch)
+		for b in raw.utf8 {
+			switch b {
+			case 0x5C:
+				out.append(0x5C)
+				out.append(0x5C)
+			case 0x22:
+				out.append(0x5C)
+				out.append(0x22)
+			case 0x0D, 0x0A:
+				continue
+			default:
+				out.append(b)
 			}
 		}
-		return out
+		return String(decoding: out, as: UTF8.self)
 	}
 }
