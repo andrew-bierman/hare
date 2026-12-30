@@ -73,6 +73,8 @@ export const ADVANCED_GROUPS = {
 			'session.compaction.enabled',
 			'session.compactAfterTokens',
 			'session.keepRecentTokens',
+			'session.summaryRoundTokens',
+			'session.summaryTimeoutMs',
 			'session.overflowGuardTokens',
 			'session.mediaEviction',
 		],

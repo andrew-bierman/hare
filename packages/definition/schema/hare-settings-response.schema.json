@@ -440,6 +440,12 @@
 										"keepRecentTokens": {
 											"type": ["number", "null"]
 										},
+										"summaryRoundTokens": {
+											"type": ["number", "null"]
+										},
+										"summaryTimeoutMs": {
+											"type": ["number", "null"]
+										},
 										"overflowGuardTokens": {
 											"type": ["number", "null"]
 										}
@@ -448,6 +454,8 @@
 										"enabled",
 										"compactAfterTokens",
 										"keepRecentTokens",
+										"summaryRoundTokens",
+										"summaryTimeoutMs",
 										"overflowGuardTokens"
 									],
 									"additionalProperties": false

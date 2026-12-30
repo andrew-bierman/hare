@@ -281,6 +281,28 @@ export function AdvancedSection({
 													/>
 												)}
 											</form.AppField>
+											<form.AppField name="session.summaryRoundTokens">
+												{(f) => (
+													<f.NumberField
+														label="Summary round (tokens)"
+														min={4000}
+														max={1_000_000}
+														step={1000}
+														hint="Most older history one summary call covers. A long thread compacts in several rounds."
+													/>
+												)}
+											</form.AppField>
+											<form.AppField name="session.summaryTimeoutMs">
+												{(f) => (
+													<f.NumberField
+														label="Summary timeout (ms)"
+														min={10_000}
+														max={600_000}
+														step={1000}
+														hint="A summary still running after this is abandoned and the thread stays as it was."
+													/>
+												)}
+											</form.AppField>
 											<form.AppField name="session.overflowGuardTokens">
 												{(f) => (
 													<f.NumberField

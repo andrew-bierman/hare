@@ -505,6 +505,31 @@ describe('HareChat', () => {
 		}
 	})
 
+	it('compacts a long thread in rounds small enough for each summary to finish', async () => {
+		const agentId = await seedAgent(definition({ session: { compactAfterTokens: 140_000 } }))
+		const stub = await agent(agentId)
+		const { ws } = await connect(agentId)
+		try {
+			// A model that writes 1,000 summary tokens a second.
+			await stub.configureCompactionStubForTest({ msPerTargetToken: 1 })
+			await stub.seedThreadForTest(200)
+			await vi.waitFor(
+				async () => {
+					const targets = await stub.summaryTargetsForTest()
+					expect(targets.length).toBeGreaterThan(1)
+					expect(Math.max(...targets)).toBeLessThanOrEqual(8_000)
+					expect(
+						(await chargesOf(agentId)).filter((c) => c.meter === 'compaction').length,
+					).toBeGreaterThan(1)
+				},
+				{ timeout: 60_000, interval: 500 },
+			)
+		} finally {
+			await stub.configureCompactionStubForTest(null)
+			ws.close()
+		}
+	}, 90_000)
+
 	it('never compacts when the kill switch is off, and Settings says so', async () => {
 		const agentId = await seedAgent(
 			definition({
@@ -512,6 +537,8 @@ describe('HareChat', () => {
 					compaction: { enabled: false },
 					compactAfterTokens: 4_000,
 					keepRecentTokens: 1_000,
+					summaryRoundTokens: 32_000,
+					summaryTimeoutMs: 120_000,
 					overflowGuardTokens: 8_000,
 				},
 			}),
@@ -537,6 +564,8 @@ describe('HareChat', () => {
 			enabled: false,
 			compactAfterTokens: null,
 			keepRecentTokens: null,
+			summaryRoundTokens: null,
+			summaryTimeoutMs: null,
 			overflowGuardTokens: null,
 		})
 		ws.close()
@@ -553,6 +582,8 @@ describe('HareChat', () => {
 				enabled: true,
 				compactAfterTokens: 64_000,
 				keepRecentTokens: 1_000,
+				summaryRoundTokens: 32_000,
+				summaryTimeoutMs: 120_000,
 				overflowGuardTokens: 100_000,
 			}),
 		)

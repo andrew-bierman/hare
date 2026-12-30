@@ -496,6 +496,18 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						step: 1000,
 					},
 					{
+						path: 'session.summaryRoundTokens',
+						label: 'Summary round (tokens)',
+						hint: 'Most older history one summary call covers. A long thread compacts in several rounds.',
+						step: 1000,
+					},
+					{
+						path: 'session.summaryTimeoutMs',
+						label: 'Summary timeout (ms)',
+						hint: 'A summary still running after this is abandoned and the thread stays as it was.',
+						step: 1000,
+					},
+					{
 						path: 'session.overflowGuardTokens',
 						label: 'Overflow guard (tokens)',
 						hint: 'Compact before a step whose reported input would pass this. 0 turns it off.',

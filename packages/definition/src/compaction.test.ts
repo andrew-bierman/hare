@@ -13,6 +13,8 @@ describe('effectiveCompaction', () => {
 			enabled: true,
 			compactAfterTokens: 80_000,
 			keepRecentTokens: 20_000,
+			summaryRoundTokens: 32_000,
+			summaryTimeoutMs: 120_000,
 			overflowGuardTokens: 100_000,
 		})
 	})
@@ -26,6 +28,8 @@ describe('effectiveCompaction', () => {
 			enabled: false,
 			compactAfterTokens: null,
 			keepRecentTokens: null,
+			summaryRoundTokens: null,
+			summaryTimeoutMs: null,
 			overflowGuardTokens: null,
 		})
 	})
@@ -36,6 +40,8 @@ describe('effectiveCompaction', () => {
 			enabled: true,
 			compactAfterTokens: 80_000,
 			keepRecentTokens: 20_000,
+			summaryRoundTokens: 32_000,
+			summaryTimeoutMs: 120_000,
 			overflowGuardTokens: null,
 		})
 	})
@@ -61,6 +67,8 @@ describe('compactionSummary', () => {
 		expect(text).toContain('80,000 tokens')
 		expect(text).toContain('20,000 tokens')
 		expect(text).toContain('100,000 tokens')
+		expect(text).toContain('32,000 tokens')
+		expect(text).toContain('abandoned after 120 s')
 	})
 
 	it('says nothing is trimmed when compaction is off', () => {
