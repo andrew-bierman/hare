@@ -87,6 +87,7 @@ import {
 	buildStructuredOutput,
 	chargeMicroUsd,
 	checkReminderLimit,
+	nextCronOccurrence,
 	createSubrequestBudget,
 	createToolSearchTools,
 	DEFAULT_READ_TOOL_OUTPUT_CHARS,
@@ -193,6 +194,7 @@ import {
 } from './async-tools'
 import { withoutScreenshots } from './browser'
 import { contextBlockKey, contextBlockVersions, seededBlockProvider } from './context-blocks'
+import { mcpUnavailableNote } from './mcp-notice'
 import {
 	buildVendorModel,
 	ByokError,
@@ -345,7 +347,11 @@ const TASK_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 const isApiChannel = (channel: string | undefined) =>
 	channel === API_CHANNEL || channel === API_EVENT_CHANNEL
 
-type ReminderPayload = { description: string }
+/**
+ * `cron` marks a recurring reminder hare arms one occurrence at a time, in the agent timezone: the SDK's own
+ * cron schedules are UTC only. `series` keeps two reminders with the same text apart when one is re-armed.
+ */
+type ReminderPayload = { description: string; cron?: string; timezone?: string; series?: string }
 
 /** What a failed MCP tool call said. */
 function toolErrorText(result: { content?: unknown }) {
@@ -2061,15 +2067,34 @@ export class HareChat extends VoiceThink<Env> {
 				whenChanged: 'remind',
 			},
 		]
+		// An isolated run's thread is new each time, so it reads the member's memory from the main thread. It
+		// cannot write there: the blocks have no `set`.
+		const snapshot = this.parentPath.length === 0 && this.#isIsolatedRun()
 		if (def.memory.enabled) {
 			blocks.push({
 				label: 'memory',
-				description:
-					'Durable facts about the user: people, projects, preferences. Keep it current; it outlasts the conversation history',
+				description: snapshot
+					? 'Durable facts about the user: people, projects, preferences. Read-only in this run: a snapshot from the main conversation, which this run cannot save to'
+					: 'Durable facts about the user: people, projects, preferences. Keep it current; it outlasts the conversation history',
 				maxTokens: def.memory.maxTokens,
+				...(snapshot && {
+					provider: { get: async () => (await this.#mainThreadBlock('memory')) ?? '' },
+				}),
 			})
 		}
 		for (const block of def.blocks) {
+			if (snapshot && block.writable) {
+				blocks.push({
+					label: block.label,
+					description: block.description,
+					maxTokens: block.maxTokens,
+					// `??`: a block the main thread cleared stays cleared.
+					provider: {
+						get: async () => (await this.#mainThreadBlock(block.label)) ?? block.initial,
+					},
+				})
+				continue
+			}
 			blocks.push({
 				label: block.label,
 				description: block.description,
@@ -2088,6 +2113,36 @@ export class HareChat extends VoiceThink<Env> {
 			})
 		}
 		return blocks
+	}
+
+	/**
+	 * What this main thread has stored in its memory block or a writable custom block, or null when nothing was
+	 * written. For Durable Object RPC from the member's isolated runs; it is not `@callable`.
+	 */
+	async readContextBlock(label: string): Promise<string | null> {
+		if (this.parentPath.length > 0 || this.#isIsolatedRun()) return null
+		const def = await this.#peek()
+		if (!def) return null
+		const shared =
+			label === 'memory'
+				? def.memory.enabled
+				: def.blocks.some((block) => block.writable && block.label === label)
+		if (!shared) return null
+		return new AgentContextProvider(
+			this,
+			contextBlockKey({ label, sessionId: this.session.sessionId }),
+		).get()
+	}
+
+	/** A block as the member's main thread holds it. A run does not fail because memory could not be read. */
+	async #mainThreadBlock(label: string): Promise<string | null> {
+		try {
+			const main = await this.#memberInstance(this.#identity())
+			return await main.readContextBlock(label)
+		} catch (error) {
+			console.warn(`Main thread block ${label} could not be read`, error)
+			return null
+		}
 	}
 
 	/**
@@ -3618,7 +3673,13 @@ export class HareChat extends VoiceThink<Env> {
 			description: s.payload.description,
 			type: s.type,
 			nextAt: new Date(s.time * 1000).toISOString(),
-			...(s.type === 'cron' && { cron: s.cron }),
+			...(s.payload.cron && {
+				type: 'cron' as const,
+				cron: s.payload.cron,
+				timezone: s.payload.timezone ?? 'UTC',
+			}),
+			// Set before reminders followed the agent timezone.
+			...(s.type === 'cron' && { cron: s.cron, timezone: 'UTC' }),
 		})
 		const reminders = () =>
 			this.getSchedules<ReminderPayload>().filter((s) => s.callback === REMINDER_CALLBACK)
@@ -3626,21 +3687,29 @@ export class HareChat extends VoiceThink<Env> {
 			schedule_reminder: tool({
 				description:
 					'Set a reminder or a recurring check-in. When it comes due it wakes you as a new turn carrying its description. ' +
-					'Use `delayed` for a relative time (in 20 minutes), `scheduled` for a date and time (ISO 8601 with an offset; list_reminders gives the current time and agent timezone), or `cron` for a recurring one (five fields, always UTC — convert from the agent timezone first).',
+					'Use `delayed` for a relative time (in 20 minutes), `scheduled` for a date and time (ISO 8601 with an offset; list_reminders gives the current time and agent timezone), or `cron` for a recurring one (five fields, read in the agent timezone, so it keeps the same local time across daylight-saving changes; do not convert it to UTC).',
 				inputSchema: scheduleSchema,
 				execute: async ({ description, when }) => {
 					checkReminderLimit({ existingCount: reminders().length, when })
 					let at: Date | string | number
 					if (when.type === 'scheduled') at = new Date(when.date)
 					else if (when.type === 'delayed') at = when.delayInSeconds
-					else if (when.type === 'cron') at = when.cron
-					else throw new Error('Say when the reminder should come due')
+					else if (when.type === 'cron') {
+						const cron = when.cron.trim()
+						return view(
+							await this.schedule<ReminderPayload>(
+								nextCronOccurrence({ cron, timeZone: def.timezone }),
+								REMINDER_CALLBACK,
+								{ description, cron, timezone: def.timezone, series: crypto.randomUUID() },
+							),
+						)
+					} else throw new Error('Say when the reminder should come due')
 					return view(await this.schedule<ReminderPayload>(at, REMINDER_CALLBACK, { description }))
 				},
 			}),
 			list_reminders: tool({
 				description:
-					'List the reminders and recurring check-ins you have set, with the current time and timezone.',
+					'List the reminders and recurring check-ins you have set, with the current time and timezone. A recurring one shows the timezone its cron is read in.',
 				inputSchema: z.object({}),
 				execute: async () => ({
 					now: new Date().toISOString(),
@@ -3649,7 +3718,8 @@ export class HareChat extends VoiceThink<Env> {
 				}),
 			}),
 			cancel_reminder: tool({
-				description: 'Cancel a reminder or recurring check-in by its id, from list_reminders.',
+				description:
+					'Cancel a reminder or recurring check-in by its id, from list_reminders. A recurring one gets a new id after each occurrence, so list first.',
 				inputSchema: z.object({ id: z.string() }),
 				execute: async ({ id }) => {
 					if (!reminders().some((s) => s.id === id)) throw new Error(`No reminder with id ${id}`)
@@ -3661,9 +3731,26 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** A reminder came due: submit it as a new turn, idempotent on the schedule id and fire time. */
 	async runReminder(payload: ReminderPayload, schedule: Schedule<ReminderPayload>) {
+		const def = await this.#peek()
+		// Armed before anything can return or throw, so the series outlives a turn that fails or a setting that
+		// is off. Idempotent: a retried callback arms the same occurrence once.
+		if (payload.cron) {
+			try {
+				const timezone = def?.timezone ?? payload.timezone ?? DEFAULTS.timezone
+				const after = new Date(Math.max(Date.now(), schedule.time * 1000))
+				await this.schedule<ReminderPayload>(
+					nextCronOccurrence({ cron: payload.cron, timeZone: timezone, after }),
+					REMINDER_CALLBACK,
+					{ ...payload, timezone },
+					{ idempotent: true },
+				)
+			} catch (error) {
+				console.error(`Reminder ${schedule.id} could not be armed again`, error)
+			}
+		}
 		// Turned off: nothing runs, and a recurring reminder resumes if the setting is turned back on. An agent
 		// that cannot load is refused, with its reason, in beforeTurn.
-		if ((await this.#peek())?.tools.reminders === false) return
+		if (def?.tools.reminders === false) return
 		// The turn is gated and charged in beforeTurn and onStepEnd like any other.
 		const message = {
 			id: crypto.randomUUID(),
@@ -3673,7 +3760,8 @@ export class HareChat extends VoiceThink<Env> {
 					type: 'text' as const,
 					text: reminderPrompt({
 						description: payload.description,
-						recurring: schedule.type === 'cron' || schedule.type === 'interval',
+						recurring:
+							Boolean(payload.cron) || schedule.type === 'cron' || schedule.type === 'interval',
 					}),
 				},
 			],
@@ -4092,6 +4180,11 @@ export class HareChat extends VoiceThink<Env> {
 		const turnInstructions = skillsPrompt
 			? `${tools.instructions ?? ctx.system}\n\n${skillsPrompt}`
 			: tools.instructions
+		// A facet's servers are its member instance's, and their failures are reported there.
+		const mcpNote = sub ? null : mcpUnavailableNote(this.#mcpStatus(def))
+		const instructions = mcpNote
+			? `${turnInstructions ?? ctx.system}\n\n${mcpNote}`
+			: turnInstructions
 		const nonChat = isNonChatTurn({
 			trigger: ctx.trigger,
 			channel: isApiChannel(this.activeTurn?.channel) ? API_CHANNEL : this.activeTurn?.channel,
@@ -4138,7 +4231,7 @@ export class HareChat extends VoiceThink<Env> {
 		return {
 			...config,
 			...tools,
-			...(turnInstructions !== undefined && { instructions: turnInstructions }),
+			...(instructions !== undefined && { instructions }),
 			...(overrideMessages ? { messages: overrideMessages } : {}),
 			model,
 			...(def.loop.maxSteps !== undefined ? { maxSteps: def.loop.maxSteps } : {}),
