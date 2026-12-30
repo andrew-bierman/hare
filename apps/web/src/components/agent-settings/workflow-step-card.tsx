@@ -3,7 +3,7 @@ import { useStore } from '@tanstack/react-form'
 import { useQuery } from '@tanstack/react-query'
 import { useRouteContext } from '@tanstack/react-router'
 import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from 'lucide-react'
-import { useId, useRef } from 'react'
+import { memo, useId, useMemo, useRef } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -45,7 +45,7 @@ import {
 
 const OWN_AGENT = 'this-agent'
 
-export function StepCard({
+export const StepCard = memo(function StepCard({
 	form,
 	disabled,
 	agentId,
@@ -78,11 +78,14 @@ export function StepCard({
 			(n) => n.startsWith(`${name}.`) && !onScreen.includes(n) && !n.startsWith(`${name}.needs`),
 		),
 	)
-	const before = stepsBefore({ workflow, index })
-	const uses = [
-		'{{input}}',
-		...before.filter((s) => s.type !== 'sleep').map((s) => `{{steps.${s.id}.text}}`),
-	]
+	const before = useMemo(() => stepsBefore({ workflow, index }), [workflow, index])
+	const uses = useMemo(
+		() => [
+			'{{input}}',
+			...before.filter((s) => s.type !== 'sleep').map((s) => `{{steps.${s.id}.text}}`),
+		],
+		[before],
+	)
 	return (
 		<div className="rounded-lg bg-muted/40 p-3" role="group" aria-label={`Step ${title}`}>
 			<div className="mb-3 flex items-center gap-1">
@@ -215,7 +218,7 @@ export function StepCard({
 			</FieldGroup>
 		</div>
 	)
-}
+})
 
 function TemplateHint({ uses }: { uses: string[] }) {
 	return (
@@ -233,7 +236,7 @@ function TemplateHint({ uses }: { uses: string[] }) {
 }
 
 /** Which steps must finish first, as toggles. A need that no longer fits stays listed, with why. */
-function RunsAfter({
+const RunsAfter = memo(function RunsAfter({
 	form,
 	disabled,
 	name,
@@ -250,14 +253,17 @@ function RunsAfter({
 }) {
 	const errorId = useId()
 	const problem = useProblem(form, `${name}.needs`)
-	const choices = [
-		...new Set([
-			...possibleNeeds({ workflow, index })
-				.map((s) => s.id)
-				.filter((id) => id !== ''),
-			...step.needs,
-		]),
-	]
+	const choices = useMemo(
+		() => [
+			...new Set([
+				...possibleNeeds({ workflow, index })
+					.map((s) => s.id)
+					.filter((id) => id !== ''),
+				...step.needs,
+			]),
+		],
+		[workflow, index, step.needs],
+	)
 	if (choices.length === 0) return null
 	const needsSet = new Set(step.needs)
 	const setNeeds = (needs: string[]) =>
@@ -292,9 +298,9 @@ function RunsAfter({
 			{problem && <FieldError id={errorId} errors={[{ message: problem }]} />}
 		</FieldSet>
 	)
-}
+})
 
-function AgentOptions({
+const AgentOptions = memo(function AgentOptions({
 	form,
 	disabled,
 	name,
@@ -307,13 +313,15 @@ function AgentOptions({
 }) {
 	const { session } = useRouteContext({ from: '/_app' })
 	const { data } = useQuery(agentsQuery(session.session.activeOrganizationId ?? ''))
-	const others = (data?.agents ?? []).filter((a) => a.id !== agentId)
-	const known = step.agentId === undefined || others.some((a) => a.id === step.agentId)
-	const options = [
-		{ value: OWN_AGENT, label: 'This agent' },
-		...others.map((a) => ({ value: a.id, label: a.name })),
-		...(known ? [] : [{ value: step.agentId ?? '', label: step.agentId ?? '' }]),
-	]
+	const options = useMemo(() => {
+		const others = (data?.agents ?? []).filter((a) => a.id !== agentId)
+		const known = step.agentId === undefined || others.some((a) => a.id === step.agentId)
+		return [
+			{ value: OWN_AGENT, label: 'This agent' },
+			...others.map((a) => ({ value: a.id, label: a.name })),
+			...(known ? [] : [{ value: step.agentId ?? '', label: step.agentId ?? '' }]),
+		]
+	}, [data?.agents, agentId, step.agentId])
 	const id = useId()
 	const problem = useProblem(form, `${name}.agentId`)
 	return (
@@ -365,4 +373,4 @@ function AgentOptions({
 			</form.AppField>
 		</>
 	)
-}
+})
