@@ -1455,8 +1455,8 @@
 			"subAgents.threadMaxSpawns": {
 				"type": "Stepper",
 				"props": {
-					"label": "Max spawns per thread",
-					"hint": "Maximum total sub-agent spawns allowed per parent thread (0 disables; 1–200).",
+					"label": "Max sub-agent runs per turn",
+					"hint": "How many sub-agent runs one turn may start (0 means no limit; 1–200).",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/subAgents/threadMaxSpawns"
@@ -1466,22 +1466,6 @@
 					"step": 1,
 					"scale": 1,
 					"integer": true
-				}
-			},
-			"subAgents.threadBudgetUsd": {
-				"type": "Stepper",
-				"props": {
-					"label": "Thread sub-agent budget (USD)",
-					"hint": "Optional per-thread USD ceiling for sub-agent fan-out. Leave empty for no separate cap.",
-					"disabled": false,
-					"value": {
-						"$bindState": "/definition/subAgents/threadBudgetUsd"
-					},
-					"min": 0,
-					"max": 1000,
-					"step": 0.5,
-					"scale": 1,
-					"integer": false
 				}
 			},
 			"subAgents.maxBudgetMs": {
@@ -1520,14 +1504,13 @@
 				"type": "Section",
 				"props": {
 					"title": "Sub-agents",
-					"footer": "Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1). Create another agent in this organization to delegate to it. Milestones are configured on the web."
+					"footer": "Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1). Create another agent in this organization to delegate to it."
 				},
 				"children": [
 					"subAgents.agents",
 					"subAgents.workers",
 					"subAgents.maxConcurrent",
 					"subAgents.threadMaxSpawns",
-					"subAgents.threadBudgetUsd",
 					"subAgents.maxBudgetMs",
 					"subAgents.noProgressBudgetMs"
 				]

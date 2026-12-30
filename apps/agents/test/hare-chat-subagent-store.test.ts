@@ -9,17 +9,11 @@ function createFakeSubAgentStore() {
 		orgId: string
 	} | null = null
 	let inlineConfig: string | null = null
-	let spawns = 0
 	let identityReadQueries = 0
 
 	const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
 		const query = strings.join('?')
 		if (query.includes('CREATE TABLE')) return []
-		if (query.includes('SELECT spawns FROM hare_sub_agent_budget')) return [{ spawns }]
-		if (query.includes('INSERT OR REPLACE INTO hare_sub_agent_budget')) {
-			spawns = values[0] as number
-			return []
-		}
 		if (query.includes('INSERT OR REPLACE INTO hare_sub_agent_inline')) {
 			inlineConfig = values[0] as string
 			return []
@@ -40,12 +34,8 @@ function createFakeSubAgentStore() {
 }
 
 describe('HareSubAgentStore', () => {
-	it('enforces spawn budgets and persists sub-agent identity with inline worker config', () => {
+	it('persists sub-agent identity with inline worker config', () => {
 		const { store, sql, identityReadQueries } = createFakeSubAgentStore()
-		expect(store.consumeSpawns(1, 2)).toEqual({ allowed: true, used: 1 })
-		expect(store.consumeSpawns(2, 2)).toEqual({ allowed: false, used: 1 })
-		expect(store.consumeSpawns(1, 2)).toEqual({ allowed: true, used: 2 })
-
 		expect(store.readIdentity(false)).toBeUndefined()
 		expect(store.readIdentity(true)).toBeUndefined()
 
