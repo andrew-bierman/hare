@@ -18,20 +18,14 @@ import {
 	catalogEfforts,
 	catalogFetchedAt,
 	catalogPrices,
-	charge,
 	createDb,
-	evaluateSpendGate,
 	getMcpServerSecrets,
 	type McpServerSecretRecord,
 	listAgentSkills,
 	loadAgentTurn,
 	loadSubAgentSummaries,
-	type Meter,
-	markupBps,
 	memberRoleForOrg,
 	offeredModels,
-	getOrgProviderKeyForRequest,
-	getOrgProviderKeysForRequest,
 	type RunToolCount,
 	type SpendGateDecision,
 	startAgentRun,
@@ -39,8 +33,6 @@ import {
 	updateAgentRun,
 } from '@hare/data'
 import {
-	byokLiveApi,
-	byokSpeechApi,
 	type AgentDefinition,
 	approvalFor,
 	type AsyncToolRunInfo,
@@ -80,22 +72,16 @@ import {
 	DEFAULT_READ_TOOL_OUTPUT_CHARS,
 	decryptMcpHeaderSecret,
 	defaultVapidSubject,
-	type ExactCost,
-	effectiveEventCeilingUsd,
-	estimateToMicroUsd,
 	exactCost,
 	formatEventPrompt,
 	formatSkillsPromptSection,
-	DEFAULT_STT_MODEL_ID,
 	gatewayLogIdOf,
 	type HistoryPageRequest,
 	isNonChatTurn,
 	MAX_READ_TOOL_OUTPUT_CHARS,
 	mcpHeaderSecretAad,
 	messageTimes,
-	NOVA3_STT_MODEL_ID,
 	pageRawHistory,
-	parseHareMode,
 	parseSubrequestBudgetConfig,
 	parseWebSearchMicroUsd,
 	persistAndCapToolResult,
@@ -104,13 +90,10 @@ import {
 	type ReasoningEffort,
 	type RunTrigger,
 	reminderPrompt,
-	baseMicroUsd,
 	SEARCH_TOOL_NAMES,
 	searchThread,
-	speakable,
 	sqlHistoryStore,
 	sqlToolOutputVault,
-	streamTurnText,
 	type SubrequestBudget,
 	type SubrequestBudgetOptions,
 	type SubrequestBudgetSnapshot,
@@ -144,19 +127,10 @@ import { type OTLPSink, type OTLPTracing, otlpTracing } from 'agents/observabili
 import { cloudflareTelemetry } from 'agents/observability/ai'
 import { scheduleSchema } from 'agents/schedule'
 import { HareAttachmentStore, type StoredAttachmentMeta } from './hare-chat-attachments'
-import {
-	type Transcriber,
-	type TTSProvider,
-	type VoiceTurnContext,
-	WorkersAIFluxSTT,
-	WorkersAINova3STT,
-	WorkersAITTS,
-	withVoice,
-} from 'agents/voice'
+import { type Transcriber, type TTSProvider, type VoiceTurnContext, withVoice } from 'agents/voice'
 import { webFetchTool } from 'agents/webfetch/ai-sdk'
 import { webSearchTool } from 'agents/websearch/ai-sdk'
 import {
-	asSchema,
 	defaultSettingsMiddleware,
 	generateText,
 	type LanguageModel,
@@ -173,13 +147,10 @@ import { withoutScreenshots } from './browser'
 import { contextBlockVersions } from './context-blocks'
 import {
 	buildVendorModel,
-	ByokError,
 	type ByokLeg,
 	byokProviderOf,
 	byokReasoningSettings,
 	isDirectByokLeg,
-	resolveByokLeg,
-	vendorModelId,
 } from './byok'
 import {
 	approvalProblem,
@@ -196,21 +167,15 @@ import {
 } from './gateway'
 import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
-import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
+import type { GeminiLiveConnect } from './google-live'
 import { kitesurfTool } from './kitesurf'
 import { HareMcpSecretStateStore, mcpToolRefusalReason, redactMcpSecrets } from './mcp'
-import {
-	DELEGATE_TOOL_NAME,
-	type LiveSocketConnect,
-	type LiveToolDeclaration,
-	LiveVoiceSession,
-} from './live-voice-session'
+import type { LiveSocketConnect } from './live-voice-session'
 import {
 	applyInvokedSkillToTurnMessages,
 	createReadToolOutputTool,
 	createSkillTools,
 } from './native-tools'
-import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { type McpOwner, type McpToolDescriptor, mcpToolKey, proxiedMcpTools } from './subagent-mcp'
 import {
 	type ApprovalNeeded,
@@ -254,11 +219,18 @@ import {
 } from './hare-chat-subagent-helpers'
 
 import { HareAsyncToolController } from './hare-chat-async-tools'
+import {
+	type ByokLegResult,
+	evaluateAgentSpendGate,
+	fetchTurnBilling,
+	type LedgerChargeInput,
+	recordLedgerCharge,
+	resolveByokResultsBatch,
+	resolveSingleByokLeg,
+} from './hare-chat-billing'
 import { applyHareSessionCompaction, buildContextBlocks } from './hare-chat-compaction'
 import {
 	BUDGET_EXHAUSTED_NOTE,
-	type CallMeter,
-	type CallSetup,
 	CANCEL_REMINDER_INPUT_SCHEMA,
 	CATALOG_TOOL_NAMES,
 	type CompactionControl,
@@ -269,7 +241,6 @@ import {
 	LIST_REMINDERS_INPUT_SCHEMA,
 	type Loaded,
 	OAUTH_DONE_PAGE,
-	parseVoiceControl,
 	REMINDER_CALLBACK,
 	type ReminderPayload,
 	RENDERED_BLOCKS_KEY,
@@ -281,11 +252,10 @@ import {
 	toolErrorText,
 	type TurnBilling,
 	VOICE_CHANNEL,
-	VOICE_IDLE_MS,
-	voiceRate,
 	WORKSPACE_CAPABILITY_LINE,
 	WORKSPACE_TOOL_NAMES,
 } from './hare-chat-helpers'
+import { HareVoiceController } from './hare-chat-voice'
 import {
 	buildMcpServerStatus,
 	buildMcpToolDescriptors,
@@ -325,16 +295,7 @@ export class HareChat extends VoiceThink<Env> {
 
 	// Built per spoken reply, so a definition change applies from the next reply.
 	override tts: TTSProvider = {
-		synthesize: async (text, signal) => {
-			const loaded = this.#loaded ?? (await this.#load())
-			const { model, speaker } = loaded.def.voice.tts
-			const leg = await this.#byokLeg(loaded.row.organizationId, model)
-			const tts =
-				leg.kind === 'byok'
-					? new ByokTTS({ modelId: model, speaker, leg, fetch: this.speechFetch() })
-					: new WorkersAITTS(this.getAIBinding(), { model, speaker })
-			return tts.synthesize(text, signal)
-		},
+		synthesize: (text, signal) => this.#voice.synthesize(text, signal),
 	}
 
 	readonly #browser = this.#installBrowser()
@@ -352,19 +313,36 @@ export class HareChat extends VoiceThink<Env> {
 	#loaded: Loaded | undefined
 	/** Coalesces concurrent `#load()` calls onto a single in-flight D1 read sequence. */
 	#inFlightLoad: Promise<Loaded> | null = null
-	/** Active voice calls, keyed by connection id. */
-	#calls = new Map<string, CallMeter>()
-	/** Active full-duplex Live Agent voice sessions, keyed by connection id. */
-	#liveCalls = new Map<string, LiveVoiceSession>()
-	/** In-flight `start_call` setups, keyed by connection id, buffering early audio/controls until ready. */
-	#pendingLiveStarts = new Map<
-		string,
-		{ gen: number; audio: ArrayBuffer[]; pendingText: string[]; interrupted: boolean }
-	>()
-	/** Generation counter per connection id so an `end_call` during async setup cancels `start_call`. */
-	#liveStartGen = new Map<string, number>()
-	/** Calls being set up, keyed by connection id; removed when the call starts, fails to, or its socket closes. */
-	#callSetups = new Map<string, CallSetup>()
+	/** Voice call lifecycle, live session management, idle timeout, and call metering. */
+	readonly #voice = new HareVoiceController({
+		getLoaded: () => this.#loaded,
+		load: () => this.#load(),
+		isSubAgent: () => Boolean(this.#readSubAgentIdentity()),
+		gate: (loaded, origin) => this.#gate(loaded, origin),
+		byokLeg: (orgId, modelId) => this.#byokLeg(orgId, modelId),
+		billingFor: (loaded, models) => this.#billingFor(loaded, models),
+		charge: (loaded, input) => this.#charge(loaded, input),
+		getAIBinding: () => this.getAIBinding(),
+		speechFetch: () => this.speechFetch(),
+		geminiLiveConnect: () => this.geminiLiveConnect(),
+		liveSocketConnect: () => this.liveSocketConnect(),
+		getTools: () => this.getTools(),
+		forceEndCall: (connection) => this.forceEndCall(connection),
+		addMessages: (messages) => this.addMessages(messages),
+		runVoiceTurn: (input, callback, signal) =>
+			this.runTurn({
+				mode: 'stream',
+				input,
+				channel: VOICE_CHANNEL,
+				callback,
+				signal,
+			}),
+		onAllCallsEnded: () => {
+			this.#flushPendingEvents().catch((error: unknown) =>
+				console.error('Delivering held webhook events failed', error),
+			)
+		},
+	})
 	/** Prices and markup of each running turn, by request id. */
 	#billing = new Map<string, TurnBilling>()
 	/** Per-turn outbound subrequest budgets, keyed by request id. */
@@ -401,8 +379,6 @@ export class HareChat extends VoiceThink<Env> {
 	#structuredTurns = new Map<string, { wait: boolean }>()
 	/** DO SQLite + in-memory store for idempotent API run keys (`hare_run_keys`). */
 	readonly #runKeys = new HareRunKeyStore<AgentRunOutcome>(this.sql.bind(this))
-	/** Connections whose call is still being set up. */
-	#startingCalls = new Set<string>()
 	/** DO SQLite store for turn execution ledger & billing metadata (`hare_turns`). */
 	readonly #turns = new HareTurnStore(this.sql.bind(this))
 	/** DO SQLite + workspace store for user-uploaded thread attachments (`hare_files`). */
@@ -466,89 +442,8 @@ export class HareChat extends VoiceThink<Env> {
 	constructor(...args: ConstructorParameters<typeof VoiceThink<Env>>) {
 		super(...args)
 		const voiceOnMessage = this.onMessage.bind(this)
-		this.onMessage = (connection, message) => {
-			const live = this.#liveCalls.get(connection.id)
-			if (live) {
-				if (message instanceof ArrayBuffer) {
-					live.sendAudio(message)
-					return
-				}
-				if (typeof message === 'string') {
-					const parsed = parseVoiceControl(message)
-					if (parsed) {
-						switch (parsed.type) {
-							case 'hello':
-							case 'start_of_speech':
-							case 'end_of_speech':
-								return
-							case 'end_call':
-								this.#liveStartGen.set(
-									connection.id,
-									(this.#liveStartGen.get(connection.id) ?? 0) + 1,
-								)
-								void this.#endLiveCall(connection.id)
-								return
-							case 'interrupt':
-								live.interrupt()
-								return
-							case 'text_message':
-								if (typeof parsed.text === 'string') live.sendText(parsed.text)
-								return
-						}
-					}
-				}
-				return voiceOnMessage(connection, message)
-			}
-			if (typeof message === 'string') {
-				const parsed = parseVoiceControl(message)
-				if (parsed?.type === 'start_call') {
-					if (this.#loaded?.def.voice.mode === 'pipeline') {
-						return voiceOnMessage(connection, message)
-					}
-					const gen = (this.#liveStartGen.get(connection.id) ?? 0) + 1
-					this.#liveStartGen.set(connection.id, gen)
-					this.#pendingLiveStarts.set(connection.id, {
-						gen,
-						audio: [],
-						pendingText: [],
-						interrupted: false,
-					})
-					void this.#handleStartCallMessage(connection, message, gen, voiceOnMessage)
-					return
-				}
-				if (parsed?.type === 'end_call') {
-					this.#liveStartGen.set(connection.id, (this.#liveStartGen.get(connection.id) ?? 0) + 1)
-					if (this.#pendingLiveStarts.delete(connection.id)) return
-				}
-			}
-			const pending = this.#pendingLiveStarts.get(connection.id)
-			if (pending) {
-				if (message instanceof ArrayBuffer) {
-					if (pending.audio.length < 250) pending.audio.push(message.slice(0))
-					return
-				}
-				if (typeof message === 'string') {
-					const parsed = parseVoiceControl(message)
-					if (parsed) {
-						switch (parsed.type) {
-							case 'hello':
-							case 'start_of_speech':
-							case 'end_of_speech':
-								return
-							case 'interrupt':
-								pending.interrupted = true
-								return
-							case 'text_message':
-								if (typeof parsed.text === 'string' && pending.pendingText.length < 20) {
-									pending.pendingText.push(parsed.text)
-								}
-								return
-						}
-					}
-				}
-			}
-			return voiceOnMessage(connection, message)
-		}
+		this.onMessage = (connection, message) =>
+			this.#voice.dispatchMessage(connection, message, voiceOnMessage)
 	}
 
 	#readSubAgentIdentity(): SubAgentIdentity | undefined {
@@ -863,12 +758,11 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** The BYOK leg for `modelId` on the org's stored key; throws a `ByokError` when that key is unusable. */
 	#byokLeg(orgId: string, modelId: string): Promise<ByokLeg> {
-		return resolveByokLeg(modelId, (provider) =>
-			getOrgProviderKeyForRequest(createDb(this.env.DB), {
-				organizationId: orgId,
-				provider,
-				kek: this.env.BYOK_KEK ?? this.env.WEBHOOK_KEK ?? '',
-			}),
+		return resolveSingleByokLeg(
+			createDb(this.env.DB),
+			orgId,
+			modelId,
+			this.env.BYOK_KEK ?? this.env.WEBHOOK_KEK ?? '',
 		)
 	}
 
@@ -876,54 +770,17 @@ export class HareChat extends VoiceThink<Env> {
 	 * Resolves BYOK legs for `modelIds` against the org's stored keys, capturing per-model `ByokError`
 	 * failures without throwing so callers can evaluate the spend gate before failing closed.
 	 */
-	async #resolveByokResults(
+	#resolveByokResults(
 		orgId: string,
 		modelIds: readonly string[],
-	): Promise<Map<string, { ok: true; leg: ByokLeg } | { ok: false; error: ByokError }>> {
-		const resolved = new Map<string, { ok: true; leg: ByokLeg } | { ok: false; error: ByokError }>()
-		const providersByModel = modelIds.map((id) => [id, byokProviderOf(id)] as const)
-		const uniqueProviders = [
-			...new Set(
-				providersByModel
-					.map(([, provider]) => provider)
-					.filter((provider): provider is NonNullable<typeof provider> => provider !== null),
-			),
-		]
-		const keyStates =
-			uniqueProviders.length > 0
-				? await getOrgProviderKeysForRequest(createDb(this.env.DB), {
-						organizationId: orgId,
-						providers: uniqueProviders,
-						kek: this.env.BYOK_KEK ?? this.env.WEBHOOK_KEK ?? '',
-					})
-				: null
-		for (const [id, provider] of providersByModel) {
-			if (!provider) {
-				const leg: ByokLeg = { kind: 'credits' }
-				resolved.set(id, { ok: true, leg })
-				this.#byokCache.set(id, leg)
-				continue
-			}
-			const state = keyStates?.get(provider)
-			if (!state || state.status === 'missing') {
-				const leg: ByokLeg = { kind: 'credits' }
-				resolved.set(id, { ok: true, leg })
-				this.#byokCache.set(id, leg)
-				continue
-			}
-			try {
-				const leg = await resolveByokLeg(id, () => Promise.resolve(state))
-				resolved.set(id, { ok: true, leg })
-				this.#byokCache.set(id, leg)
-			} catch (error) {
-				if (error instanceof ByokError) {
-					resolved.set(id, { ok: false, error })
-				} else {
-					throw error
-				}
-			}
-		}
-		return resolved
+	): Promise<Map<string, ByokLegResult>> {
+		return resolveByokResultsBatch({
+			db: createDb(this.env.DB),
+			orgId,
+			modelIds,
+			kek: this.env.BYOK_KEK ?? this.env.WEBHOOK_KEK ?? '',
+			cache: this.#byokCache,
+		})
 	}
 
 	/**
@@ -1108,41 +965,7 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Speech-to-text for a new call, on the model `beforeCallStart` settled. */
 	override createTranscriber(connection: Connection): Transcriber | null {
-		const def = this.#loaded?.def ?? DEFAULTS
-		const setup = this.#callSetups.get(connection.id)
-		const model = setup?.sttModel ?? def.voice.stt.model
-		const options = { keyterms: [...def.voice.keyterms] }
-		const provider = byokProviderOf(model)
-		if (provider) {
-			const leg = setup?.byok
-			if (leg?.kind !== 'byok') throw new ByokError(provider, 'missing')
-			// Used once: from here only the transcriber holds the plaintext key.
-			delete setup?.byok
-			if (byokSpeechApi({ kind: 'stt', modelId: model, baseUrl: leg.baseUrl }) === 'google-live') {
-				if (!leg.apiKey) throw new ByokError(provider, 'missing')
-				return new GeminiLiveSTT({
-					...options,
-					apiKey: leg.apiKey,
-					model: vendorModelId(model),
-					baseUrl: leg.baseUrl,
-					connect: this.geminiLiveConnect(),
-				})
-			}
-			return new UtteranceSTT({
-				...options,
-				modelId: model,
-				model: byokTranscription({ modelId: model, leg, fetch: this.speechFetch() }),
-			})
-		}
-		const ai = this.getAIBinding()
-		if (model === DEFAULT_STT_MODEL_ID) return new WorkersAIFluxSTT(ai, options)
-		if (model === NOVA3_STT_MODEL_ID) return new WorkersAINova3STT(ai, options)
-		// Whisper and the like transcribe recordings, not streams.
-		return new UtteranceSTT({
-			...options,
-			modelId: model,
-			model: createAI({ binding: ai }).transcription(model as `@cf/${string}`),
-		})
+		return this.#voice.createTranscriber(connection)
 	}
 
 	/** Seam for the HTTP speech APIs so tests can play the provider; undefined uses the global `fetch`. */
@@ -1160,266 +983,6 @@ export class HareChat extends VoiceThink<Env> {
 		return undefined
 	}
 
-	#takePendingLiveStart(connectionId: string, gen: number) {
-		const pending = this.#pendingLiveStarts.get(connectionId)
-		if (!pending || pending.gen !== gen) return undefined
-		this.#pendingLiveStarts.delete(connectionId)
-		return pending
-	}
-
-	async #handleStartCallMessage(
-		connection: Connection,
-		rawMessage: string,
-		gen: number,
-		fallback: (connection: Connection, message: string | ArrayBuffer) => void | Promise<void>,
-	): Promise<void> {
-		let loaded: Loaded
-		try {
-			loaded = await this.#load()
-		} catch {
-			const pending = this.#takePendingLiveStart(connection.id, gen)
-			if (this.#liveStartGen.get(connection.id) !== gen) return
-			await fallback(connection, rawMessage)
-			if (pending && this.#liveStartGen.get(connection.id) === gen) {
-				for (const chunk of pending.audio) await fallback(connection, chunk)
-			}
-			return
-		}
-		if (this.#liveStartGen.get(connection.id) !== gen) {
-			this.#takePendingLiveStart(connection.id, gen)
-			return
-		}
-		if (loaded.def.voice.mode === 'pipeline') {
-			const pending = this.#takePendingLiveStart(connection.id, gen)
-			await fallback(connection, rawMessage)
-			if (pending && this.#liveStartGen.get(connection.id) === gen) {
-				for (const chunk of pending.audio) await fallback(connection, chunk)
-			}
-			return
-		}
-		try {
-			await this.#startLiveCall(connection, loaded, gen)
-		} finally {
-			this.#takePendingLiveStart(connection.id, gen)
-		}
-	}
-
-	async #startLiveCall(connection: Connection, loaded: Loaded, gen: number): Promise<void> {
-		if (this.#readSubAgentIdentity()) {
-			connection.send(
-				JSON.stringify({
-					type: 'error',
-					message: 'Voice is disabled for sub-agents',
-					retryable: false,
-				}),
-			)
-			return
-		}
-		if (!loaded.def.voice.enabled || !loaded.row.voiceEnabled) {
-			connection.send(
-				JSON.stringify({
-					type: 'error',
-					message: !loaded.def.voice.enabled
-						? 'Voice is disabled for this agent'
-						: 'Voice is disabled for this organization',
-					retryable: false,
-				}),
-			)
-			return
-		}
-		if ((await this.#gate(loaded, 'user')).action === 'refuse') {
-			connection.send(
-				JSON.stringify({
-					type: 'error',
-					message: 'Call refused by billing limit',
-					retryable: false,
-				}),
-			)
-			return
-		}
-		const { mode, live, turnInstructions } = loaded.def.voice
-		if (mode === 'pipeline') return
-		let leg: ByokLeg
-		try {
-			leg = await this.#byokLeg(loaded.row.organizationId, live.model)
-		} catch (error) {
-			connection.send(
-				JSON.stringify({
-					type: 'error',
-					message: error instanceof Error ? error.message : 'Live voice key error',
-					retryable: false,
-				}),
-			)
-			return
-		}
-		if (leg.kind !== 'byok') {
-			connection.send(
-				JSON.stringify({
-					type: 'error',
-					message: `Live voice model ${live.model} requires a BYOK provider key.`,
-					retryable: false,
-				}),
-			)
-			return
-		}
-		const api = byokLiveApi({ modelId: live.model, baseUrl: leg.baseUrl })
-		if (!api) {
-			connection.send(
-				JSON.stringify({
-					type: 'error',
-					message: `Live voice model ${live.model} is not supported.`,
-					retryable: false,
-				}),
-			)
-			return
-		}
-		const tools = await this.#buildLiveTools(mode)
-		if (this.#liveStartGen.get(connection.id) !== gen) return
-		const baseInstructions = [loaded.def.instructions, turnInstructions]
-			.filter(Boolean)
-			.join('\n\n')
-		const instructions =
-			mode === 'dual'
-				? [baseInstructions, live.dual.delegationInstructions].filter(Boolean).join('\n\n')
-				: baseInstructions
-		const call: CallMeter = {
-			startedAt: Date.now(),
-			lastActivity: Date.now(),
-			sttModel: live.model,
-			ttsChars: new Map(),
-			connection,
-			idleTimer: undefined,
-		}
-		this.#calls.set(connection.id, call)
-		this.#touchCall(call)
-
-		let transcriptQueue: Promise<void> = Promise.resolve()
-		const session = new LiveVoiceSession({
-			api,
-			model: vendorModelId(live.model),
-			speaker: live.speaker,
-			instructions,
-			leg,
-			connection,
-			tools,
-			vad: live.vad,
-			transcription: live.transcription,
-			connect: this.liveSocketConnect(),
-			onActivity: () => {
-				const active = this.#calls.get(connection.id)
-				if (active) this.#touchCall(active)
-			},
-			onTranscriptCommit: (role, text) => {
-				// Think's session is the only history: persist spoken live turns into the thread in order.
-				transcriptQueue = transcriptQueue
-					.then(() =>
-						this.addMessages([
-							{
-								id: crypto.randomUUID(),
-								role,
-								parts: [{ type: 'text', text }],
-							},
-						]),
-					)
-					.catch((error: unknown) =>
-						console.error('Saving live voice transcript to Think session failed', error),
-					)
-			},
-			onToolCall: async (name, args, signal) => {
-				const active = this.#calls.get(connection.id)
-				if (active) this.#touchCall(active)
-				if (mode === 'dual' && name === DELEGATE_TOOL_NAME) {
-					const task = typeof args.task === 'string' ? args.task : JSON.stringify(args)
-					const thinkSignal = AbortSignal.any([
-						signal,
-						AbortSignal.timeout(live.dual.thinkTimeoutMs),
-					])
-					let text = ''
-					for await (const delta of streamTurnText((callback) =>
-						this.runTurn({
-							mode: 'stream',
-							input: task,
-							channel: VOICE_CHANNEL,
-							callback,
-							signal: thinkSignal,
-						}),
-					)) {
-						text += delta
-					}
-					const spoken = (loaded.def.voice.plainSpeech ? speakable(text) : text) ?? text
-					return { answer: spoken || 'Done.' }
-				}
-				const found = this.getTools()[name]
-				if (!found?.execute) return { error: `Unknown tool: ${name}` }
-				return found.execute(args as never, {
-					toolCallId: `live-${Date.now()}`,
-					messages: [],
-					abortSignal: signal,
-					context: undefined as never,
-				})
-			},
-			onFatalError: () => {
-				void this.#endLiveCall(connection.id)
-			},
-		})
-		// A setup that fails at once (no key, bad base URL) ends the session, and its call, inside the constructor:
-		// registering it now would leave a dead session answering this connection's messages until it closes.
-		if (session.ended) return
-		this.#liveCalls.set(connection.id, session)
-		const pending = this.#takePendingLiveStart(connection.id, gen)
-		if (pending) {
-			for (const chunk of pending.audio) session.sendAudio(chunk)
-			for (const text of pending.pendingText) session.sendText(text)
-			if (pending.interrupted) session.interrupt()
-		}
-	}
-
-	async #buildLiveTools(mode: 'live' | 'dual'): Promise<LiveToolDeclaration[]> {
-		if (mode === 'dual') {
-			return [
-				{
-					name: DELEGATE_TOOL_NAME,
-					description:
-						'Delegate complex reasoning, multi-step tasks, or MCP/tool execution to Think on the voice channel and get back a concise spoken answer.',
-					parameters: {
-						type: 'object',
-						properties: {
-							task: {
-								type: 'string',
-								description: 'The question or task for Think to handle.',
-							},
-						},
-						required: ['task'],
-					},
-				},
-			]
-		}
-		const toolSet = this.getTools()
-		const eligibleTools = Object.entries(toolSet).filter(
-			(entry): entry is [string, NonNullable<(typeof toolSet)[string]>] =>
-				Boolean(entry[1]?.execute && !entry[1].needsApproval),
-		)
-		return Promise.all(
-			eligibleTools.map(async ([name, t]): Promise<LiveToolDeclaration> => {
-				const schema = (await asSchema(t.inputSchema).jsonSchema) as Record<string, unknown>
-				return {
-					name,
-					description: typeof t.description === 'string' ? t.description : name,
-					parameters: schema,
-				}
-			}),
-		)
-	}
-
-	async #endLiveCall(connectionId: string): Promise<void> {
-		const session = this.#liveCalls.get(connectionId)
-		if (session) {
-			this.#liveCalls.delete(connectionId)
-			session.close()
-		}
-		await this.#endCall(connectionId)
-	}
-
 	/**
 	 * Spoken turns run on a voice channel whose instructions ask for a short,
 	 * plain spoken reply. Ordinary chat and reminder turns are not on it.
@@ -1434,249 +997,46 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
-	/**
-	 * Refuses the call before STT starts when the agent/org may not run, is a sub-agent, or voice is disabled.
-	 * An unusable key for a BYOK speech model throws instead: the voice library logs the `ByokError` (which names
-	 * the provider and the reason, never the key) and refuses the call, where `false` would log nothing.
-	 */
-	override async beforeCallStart(connection: Connection): Promise<boolean> {
-		if (this.#readSubAgentIdentity()) return false
-		// Registered before anything is awaited: a hang-up meanwhile removes it, and the key with it.
-		const setup: CallSetup = {}
-		this.#callSetups.set(connection.id, setup)
-		let allowed = false
-		try {
-			let loaded: Loaded
-			try {
-				loaded = await this.#load()
-			} catch {
-				return false
-			}
-			if (!loaded.def.voice.enabled || !loaded.row.voiceEnabled) return false
-			// Speech-to-text is charged from the call's first second, before any turn reaches the turn gate.
-			if ((await this.#gate(loaded, 'user')).action === 'refuse') return false
-			const { stt, tts } = loaded.def.voice
-			const orgId = loaded.row.organizationId
-			// Checked now, though each reply reads the key again: a call that cannot answer should not start.
-			const [, sttLeg] = await Promise.all([
-				this.#byokLeg(orgId, tts.model),
-				this.#byokLeg(orgId, stt.model),
-			])
-			// Connection closed while awaiting setup: do not start a call or re-populate a deleted entry.
-			if (this.#callSetups.get(connection.id) !== setup) return false
-			setup.byok = sttLeg
-			setup.sttModel = stt.model
-			allowed = true
-			return true
-		} finally {
-			if (!allowed && this.#callSetups.get(connection.id) === setup) {
-				this.#callSetups.delete(connection.id)
-			}
-		}
+	override beforeCallStart(connection: Connection): Promise<boolean> {
+		return this.#voice.beforeCallStart(connection)
 	}
 
-	/**
-	 * Guards direct calls and records call start. Refuses when the definition has
-	 * voice disabled, the org has voice disabled, this is a sub-agent, or the agent/org may not run.
-	 */
-	override async onCallStart(connection: Connection) {
-		const sttModel = this.#callSetups.get(connection.id)?.sttModel
-		this.#callSetups.delete(connection.id)
-		if (this.#readSubAgentIdentity()) {
-			this.forceEndCall(connection)
-			throw new AgentUnavailableError('Voice is disabled for sub-agents')
-		}
-		this.#startingCalls.add(connection.id)
-		let ended: boolean
-		let loaded: Loaded
-		try {
-			loaded = await this.#load()
-		} catch (error) {
-			// The voice library keeps the call open when this throws: it would transcribe on, unmetered and with no
-			// idle timer. A call that was hung up meanwhile has nothing to end.
-			if (this.#startingCalls.has(connection.id)) this.forceEndCall(connection)
-			throw error
-		} finally {
-			ended = !this.#startingCalls.delete(connection.id)
-		}
-		// Hung up while the agent loaded: recording the call now would leave one that never ends.
-		if (ended) return
-		if (!loaded.def.voice.enabled) {
-			this.forceEndCall(connection)
-			throw new AgentUnavailableError('Voice is disabled for this agent')
-		}
-		if (!loaded.row.voiceEnabled) {
-			this.forceEndCall(connection)
-			throw new AgentUnavailableError('Voice is disabled for this organization')
-		}
-		const call: CallMeter = {
-			startedAt: Date.now(),
-			lastActivity: Date.now(),
-			sttModel: sttModel ?? loaded.def.voice.stt.model,
-			ttsChars: new Map(),
-			connection,
-			idleTimer: undefined,
-		}
-		this.#calls.set(connection.id, call)
-		this.#touchCall(call)
+	override onCallStart(connection: Connection) {
+		return this.#voice.onCallStart(connection)
 	}
 
-	/** Refreshes a call's idle timer; hangs up via `forceEndCall` after `VOICE_IDLE_MS` of silence. */
-	#touchCall(call: CallMeter) {
-		call.lastActivity = Date.now()
-		if (call.idleTimer !== undefined) clearTimeout(call.idleTimer)
-		call.idleTimer = setTimeout(() => {
-			try {
-				if (!this.#calls.has(call.connection.id)) return
-				if (this.#liveCalls.has(call.connection.id)) {
-					void this.#endLiveCall(call.connection.id)
-				} else {
-					this.forceEndCall(call.connection)
-				}
-			} catch (error) {
-				console.error('Ending an idle voice call failed', error)
-			}
-		}, VOICE_IDLE_MS)
-	}
-
-	override async onCallEnd(connection: Connection) {
-		await this.#endCall(connection.id)
+	override onCallEnd(connection: Connection) {
+		return this.#voice.onCallEnd(connection)
 	}
 
 	// A dropped socket ends its call without onCallEnd.
-	override async onClose(connection: Connection, code: number, reason: string, wasClean: boolean) {
-		this.#liveStartGen.delete(connection.id)
-		this.#pendingLiveStarts.delete(connection.id)
-		await super.onClose(connection, code, reason, wasClean)
-		await this.#endLiveCall(connection.id).catch((error: unknown) =>
-			console.error('Charging a dropped voice call failed', error),
-		)
-	}
-
-	/**
-	 * Charges a finished call once (voice_sec): its seconds at the catalog price of the STT model it ran with, plus
-	 * the characters spoken at the price of the TTS model that spoke them. A model on the org's own provider key is
-	 * recorded but costs no credits: its provider bills the org.
-	 */
-	async #endCall(connectionId: string) {
-		this.#startingCalls.delete(connectionId)
-		const call = this.#calls.get(connectionId)
-		this.#calls.delete(connectionId)
-		this.#callSetups.delete(connectionId)
-		if (call?.idleTimer !== undefined) {
-			clearTimeout(call.idleTimer)
-			call.idleTimer = undefined
-		}
-		if (this.#calls.size === 0) {
-			this.#flushPendingEvents().catch((error: unknown) =>
-				console.error('Delivering held webhook events failed', error),
-			)
-		}
-		const loaded = this.#loaded
-		if (!call || !loaded) return
-		const { sttModel, ttsChars } = call
-		const catalogModels = [sttModel, ...ttsChars.keys()].filter((m) => !byokProviderOf(m))
-		const billing = await this.#billingFor(loaded, catalogModels)
-		const seconds = Math.max(1, Math.ceil((Date.now() - call.startedAt) / 1000))
-		const lines: Array<{ qty: number; price: number; per: number }> = []
-		if (!byokProviderOf(sttModel)) {
-			const rate = voiceRate(billing.prices.get(sttModel), 'stt')
-			if (rate) lines.push({ qty: seconds, ...rate })
-			else console.error(`No catalog price for STT model ${sttModel}; call seconds not charged`)
-		}
-		let spoken = 0
-		for (const [model, qty] of ttsChars) {
-			spoken += qty
-			if (byokProviderOf(model)) continue
-			const rate = voiceRate(billing.prices.get(model), 'tts')
-			if (rate) lines.push({ qty, ...rate })
-			else console.error(`No catalog price for TTS model ${model}; speech not charged`)
-		}
-		await this.#charge(loaded, {
-			meter: 'voice_sec',
-			ref: `call:${connectionId}:${call.startedAt}:voice_sec`,
-			cost: exactCost(lines),
-			billing,
-			model: sttModel,
-			qty: { seconds, ttsChars: spoken },
-		})
+	override onClose(connection: Connection, code: number, reason: string, wasClean: boolean) {
+		return this.#voice.onClose(connection, () => super.onClose(connection, code, reason, wasClean))
 	}
 
 	/** The org's markup and the catalog prices of `models`, read fresh so a changed price applies. */
-	async #billingFor(
+	#billingFor(
 		loaded: Loaded,
 		models: string[],
 	): Promise<{ markupBps: number; prices: Map<string, Record<string, number>> }> {
-		const db = createDb(this.env.DB)
-		const [bps, prices] = await Promise.all([
-			markupBps(db, loaded.row.organizationId),
-			catalogPrices(db, models),
-		])
-		return { markupBps: bps, prices }
+		return fetchTurnBilling(createDb(this.env.DB), loaded.row.organizationId, models)
 	}
 
 	/** The ledger gate for this agent now (plan §6); for sub-agents, checks the parent agent's gate too. */
-	async #gate(
+	#gate(
 		loaded: Loaded,
 		origin: TurnOrigin,
 		options: { pendingMicroUsd?: number; unbilled?: boolean } = {},
 	): Promise<SpendGateDecision> {
-		const { pendingMicroUsd = 0, unbilled = false } = options
-		const db = createDb(this.env.DB)
-		const mode = parseHareMode(this.env.HARE_MODE)
-		const sub = this.#readSubAgentIdentity()
-		const [selfDecision, parent] = await Promise.all([
-			evaluateSpendGate(db, {
-				pendingMicroUsd,
-				unbilled,
-				orgId: loaded.row.organizationId,
-				agentId: loaded.row.agentId,
-				// The definition allows any decimal; round to the nearest micro-USD rather than refuse every turn.
-				agentCapMicroUsd: estimateToMicroUsd(loaded.def.limits.dailyCapUsd),
-				capMode: loaded.def.limits.capMode,
-				eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(loaded.def.limits)),
-				origin,
-				mode,
-			}),
-			sub ? loadAgentTurn(db, sub.parentAgentId) : Promise.resolve(null),
-		])
-		if (selfDecision.action === 'refuse') return selfDecision
-		if (!sub) return selfDecision
-		if (!parent || parent.blocked || !parent.versionId) {
-			return {
-				action: 'refuse',
-				refusal: {
-					code: 'agent_suspended',
-					message: 'The parent agent is paused or unavailable.',
-				},
-			}
-		}
-		if (parent.organizationId !== loaded.row.organizationId) {
-			return {
-				action: 'refuse',
-				refusal: {
-					code: 'agent_suspended',
-					message: 'Sub-agent belongs to a different organization.',
-				},
-			}
-		}
-		const parentDef = parseDefinition(parent.definition)
-		const parentDecision = await evaluateSpendGate(db, {
-			pendingMicroUsd,
-			unbilled,
-			orgId: parent.organizationId,
-			agentId: parent.agentId,
-			agentCapMicroUsd: estimateToMicroUsd(parentDef.limits.dailyCapUsd),
-			capMode: parentDef.limits.capMode,
-			eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(parentDef.limits)),
+		return evaluateAgentSpendGate({
+			db: createDb(this.env.DB),
+			loaded,
 			origin,
-			mode,
+			hareMode: this.env.HARE_MODE,
+			subAgent: this.#readSubAgentIdentity(),
+			pendingMicroUsd: options.pendingMicroUsd,
+			unbilled: options.unbilled,
 		})
-		if (parentDecision.action === 'refuse') return parentDecision
-		return {
-			action: 'allow',
-			downgraded: selfDecision.downgraded || parentDecision.downgraded,
-		}
 	}
 
 	/**
@@ -1684,97 +1044,27 @@ export class HareChat extends VoiceThink<Env> {
 	 * turn's cost shown in chat. Child charges include a `sub:{subAgentId}:` ref prefix and `parentAgentId`.
 	 * Returns the micro-USD charged (0 on a replay).
 	 */
-	async #charge(
-		loaded: Loaded,
-		input: {
-			meter: Meter
-			ref: string
-			cost: ExactCost
-			billing: { markupBps: number }
-			turn?: string
-			step?: number
-			model?: string
-			fallback?: boolean
-			gatewayLogId?: string
-			qty?: Record<string, number>
-			/** `byok` for a BYOK leg (recorded as `byok_fee` at zero, never billed); defaults to `credits`. */
-			credential?: 'credits' | 'byok'
-		},
-	) {
-		const identity = this.#identity()
-		// Stable across eviction, so a replayed child charge keeps its ref; turn and tool-call ids keep refs unique.
-		const childPrefix = identity.parentAgentId ? `sub:${loaded.row.agentId}:` : ''
-		// A BYOK leg is recorded, never billed: no charge, no markup, and no base cost, whatever the catalog
-		// says the model costs. The org's own provider or gateway bills it.
-		const unbilled = input.credential === 'byok'
-		const amount = unbilled ? 0 : chargeMicroUsd(input.cost, input.billing.markupBps)
-		const charged = await charge(createDb(this.env.DB), {
-			orgId: loaded.row.organizationId,
-			agentId: loaded.row.agentId,
-			userId: identity.userId,
-			...(identity.parentAgentId && { parentAgentId: identity.parentAgentId }),
-			ref: `${loaded.row.organizationId}:${childPrefix}${input.ref}`,
-			chargeMicroUsd: amount,
-			baseMicroUsd: unbilled ? 0 : baseMicroUsd(input.cost),
-			meter: input.meter,
-			fallback: input.fallback ?? false,
-			...(input.gatewayLogId && { gatewayLogId: input.gatewayLogId }),
-			...(input.turn && { turnId: input.turn }),
-			...(input.step !== undefined && { step: input.step }),
-			...(input.model && { model: input.model }),
-			...(input.qty && { qty: input.qty }),
-			...(input.credential && { credential: input.credential }),
+	#charge(loaded: Loaded, input: LedgerChargeInput) {
+		return recordLedgerCharge({
+			db: createDb(this.env.DB),
+			loaded,
+			identity: this.#identity(),
+			input,
+			onTurnCost: (turnId, amount) => this.#turns.addCost(turnId, amount),
 		})
-		if (charged && input.turn) {
-			this.#turns.addCost(input.turn, amount)
-		}
-		return charged ? amount : 0
 	}
 
-	/**
-	 * Speaks replies without markdown or emoji when `voice.plainSpeech` is on. Characters are metered here, not in
-	 * `tts.synthesize`, because only the hooks know which call is speaking; the library synthesizes every
-	 * non-empty result, so speech that then fails or is cut off counts too.
-	 */
 	override beforeSynthesize(text: string, connection: Connection) {
-		const voice = (this.#loaded?.def ?? DEFAULTS).voice
-		const spoken = voice.plainSpeech ? speakable(text) : text
-		const call = this.#calls.get(connection.id)
-		if (call && spoken) {
-			const { model } = voice.tts
-			call.ttsChars.set(model, (call.ttsChars.get(model) ?? 0) + spoken.length)
-			this.#touchCall(call)
-		}
-		return spoken
+		return this.#voice.beforeSynthesize(text, connection)
 	}
 
 	/** A spoken turn is a Think turn; its streamed reply text is what gets spoken. */
-	override async onTurn(transcript: string, context: VoiceTurnContext) {
-		const call = this.#calls.get(context.connection.id)
-		if (call) this.#touchCall(call)
-		// The turn gate refuses the reply, but speech-to-text is charged until the call ends.
-		try {
-			await this.#load()
-		} catch (error) {
-			if (error instanceof AgentUnavailableError) this.forceEndCall(context.connection)
-			throw error
-		}
-		return streamTurnText((callback) =>
-			this.runTurn({
-				mode: 'stream',
-				input: transcript,
-				channel: VOICE_CHANNEL,
-				callback,
-				signal: context.signal,
-			}),
-		)
+	override onTurn(transcript: string, context: VoiceTurnContext) {
+		return this.#voice.onTurn(transcript, context)
 	}
 
 	override afterTranscribe(transcript: string, connection: Connection) {
-		const call = this.#calls.get(connection.id)
-		if (call) this.#touchCall(call)
-		const min = this.#loaded?.def.voice.minTranscriptChars ?? DEFAULTS.voice.minTranscriptChars
-		return transcript.trim().length < min ? null : transcript
+		return this.#voice.afterTranscribe(transcript, connection)
 	}
 
 	// Think's session is the only history: voice stores nothing of its own.
@@ -1981,7 +1271,7 @@ export class HareChat extends VoiceThink<Env> {
 							headers: { 'content-type': 'text/plain; charset=utf-8' },
 						}),
 		})
-		if (this.#calls.size === 0) {
+		if (!this.#voice.hasActiveCalls()) {
 			await this.#flushPendingEvents().catch((error: unknown) =>
 				console.error('Delivering held webhook events on start failed', error),
 			)
@@ -3212,7 +2502,7 @@ export class HareChat extends VoiceThink<Env> {
 			webhookId: event.webhookId,
 			receivedAt,
 		}
-		if (this.#calls.size > 0) {
+		if (this.#voice.hasActiveCalls()) {
 			this.#pendingEvents.hold({
 				webhookId: event.webhookId,
 				prompt,
@@ -3250,7 +2540,7 @@ export class HareChat extends VoiceThink<Env> {
 
 	async #flushPendingEvents() {
 		await this.#pendingEvents.flush({
-			hasActiveCall: () => this.#calls.size > 0,
+			hasActiveCall: () => this.#voice.hasActiveCalls(),
 			submit: (event) => this.#submitEventTurn(event),
 			isUnavailable: (error) => error instanceof AgentUnavailableError,
 		})
