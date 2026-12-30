@@ -264,7 +264,7 @@ export function elicitationContent(
 	fields: ElicitationField[],
 	values: unknown,
 ): { ok: true; content: ElicitationContent } | { ok: false; problem: string } {
-	const shape: Record<string, z.ZodTypeAny> = Object.create(null)
+	const shape = Object.create(null) as Record<string, z.ZodTypeAny>
 	for (const item of fields) {
 		const schema = valueSchema(item)
 		shape[item.key] = item.required ? schema : schema.optional()
