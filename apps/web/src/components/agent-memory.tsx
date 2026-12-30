@@ -2,13 +2,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { CheckIcon, CopyIcon, DownloadIcon, EyeIcon, PencilIcon } from 'lucide-react'
-import { Suspense, useId, useMemo, useState } from 'react'
+import {
+	CheckIcon,
+	CopyIcon,
+	DownloadIcon,
+	EyeIcon,
+	MoreHorizontalIcon,
+	PencilIcon,
+} from 'lucide-react'
+import { Suspense, useEffect, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { LoadError } from '@/components/load-error'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { Button } from '@/components/ui/button'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
 	Field,
 	FieldDescription,
@@ -23,7 +36,15 @@ import { Textarea } from '@/components/ui/textarea'
 import { HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
 import { DEFAULT_MEMORY_MAX_TOKENS, memoryBudgetState } from '@/lib/memory-budget'
-import { buildMemoryFilename, countMemoryWords } from '@/lib/memory-webhooks-ux'
+import {
+	buildMemoryFilename,
+	countMemoryWords,
+	draftAfterSave,
+	isMemorySaveShortcut,
+	memoryModeAfterChange,
+	memoryModeAfterRevert,
+	shouldShowMemoryPreview,
+} from '@/lib/memory-webhooks-ux'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 function triggerMarkdownDownload(content: string, filename: string) {
@@ -110,6 +131,29 @@ export function MemoryEditorView({
 	const lineCount = useMemo(() => (value.length === 0 ? 0 : value.split('\n').length), [value])
 	const wordCount = useMemo(() => countMemoryWords(value), [value])
 	const filename = useMemo(() => buildMemoryFilename(agentId), [agentId])
+	const handleChange = (next: string) => {
+		setMode(memoryModeAfterChange())
+		onChange(next)
+	}
+	const handleRevert = () => {
+		setMode(memoryModeAfterRevert())
+		onRevert()
+	}
+	const handleClear = () => {
+		setMode(memoryModeAfterRevert())
+		onClear()
+	}
+	// Cmd/Ctrl+S saves from anywhere, including Preview (where there is no textarea).
+	useEffect(() => {
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (isMemorySaveShortcut(e)) {
+				e.preventDefault()
+				if (dirty && !saving) onSave()
+			}
+		}
+		window.addEventListener('keydown', onKeyDown)
+		return () => window.removeEventListener('keydown', onKeyDown)
+	}, [dirty, saving, onSave])
 
 	const barWidth = `${Math.min(100, budget.percent)}%`
 	const statusTone =
@@ -168,7 +212,7 @@ export function MemoryEditorView({
 						</button>
 					</div>
 				</div>
-				{mode === 'preview' && value.length > 0 ? (
+				{shouldShowMemoryPreview(mode, value) ? (
 					<div
 						className="min-h-40 rounded-md border bg-muted/20 p-3 text-sm"
 						data-agent-memory-preview
@@ -181,13 +225,7 @@ export function MemoryEditorView({
 						rows={10}
 						value={value}
 						placeholder="Nothing yet."
-						onChange={(e) => onChange(e.target.value)}
-						onKeyDown={(e) => {
-							if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-								e.preventDefault()
-								if (dirty && !saving) onSave()
-							}
-						}}
+						onChange={(e) => handleChange(e.target.value)}
 					/>
 				)}
 				<div className="mt-2 flex flex-col gap-1.5">
@@ -232,38 +270,45 @@ export function MemoryEditorView({
 					{saving && <Spinner />}
 					Save memory
 				</Button>
-				<Button
-					type="button"
-					variant="ghost"
-					disabled={value.length === 0}
-					onClick={() => void copy(value, { errorMessage: 'Could not copy memory to clipboard.' })}
-				>
-					{copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
-					{copied ? 'Copied' : 'Copy'}
-				</Button>
-				<Button
-					type="button"
-					variant="ghost"
-					disabled={value.length === 0}
-					onClick={() => triggerMarkdownDownload(value, filename)}
-				>
-					<DownloadIcon aria-hidden="true" />
-					Download
-				</Button>
-				<Button type="button" variant="ghost" disabled={!dirty || saving} onClick={onRevert}>
+				<Button type="button" variant="ghost" disabled={!dirty || saving} onClick={handleRevert}>
 					Revert
 				</Button>
-				<Button
-					type="button"
-					variant="ghost"
-					disabled={value.length === 0 || saving}
-					onClick={() => {
-						setMode('edit')
-						onClear()
-					}}
-				>
-					Clear
-				</Button>
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-sm"
+							aria-label="More memory actions"
+							disabled={value.length === 0 && !dirty}
+						>
+							<MoreHorizontalIcon />
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end">
+						<DropdownMenuItem
+							disabled={value.length === 0}
+							onSelect={() => {
+								void copy(value, {
+									errorMessage: 'Could not copy memory to clipboard.',
+								})
+							}}
+						>
+							{copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+							{copied ? 'Copied' : 'Copy'}
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							disabled={value.length === 0}
+							onSelect={() => triggerMarkdownDownload(value, filename)}
+						>
+							<DownloadIcon aria-hidden="true" />
+							Download
+						</DropdownMenuItem>
+						<DropdownMenuItem disabled={value.length === 0 || saving} onSelect={handleClear}>
+							Clear
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
 			</Field>
 		</FieldGroup>
 	)
@@ -278,7 +323,8 @@ function MemoryEditor({ agentId, maxTokens }: { agentId: string; maxTokens: numb
 		mutationFn: (text: string) => hare.agent.stub.setMemory(text),
 		onSuccess: (text) => {
 			queryClient.setQueryData(callQuery(hare, 'getMemory').queryKey, text)
-			setDraft(null)
+			// Keep any text typed while this save was in flight.
+			setDraft((prev) => draftAfterSave(prev, text))
 			toast.success('Memory saved')
 		},
 		onError: (error) => toast.error(error.message),
