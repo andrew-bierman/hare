@@ -2,7 +2,7 @@
 import type { AgentSettings as Settings } from '@hare/core'
 import type { AgentDefinition } from '@hare/definition'
 import { PlusIcon, Trash2Icon } from 'lucide-react'
-import { useId } from 'react'
+import { memo, useCallback, useId, useMemo } from 'react'
 import { SettingsSection } from '@/components/settings-groups'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
@@ -21,7 +21,13 @@ import { LiveVoiceAdvancedFields, LiveVoiceFields } from './live-voice-fields'
 import { VoiceModelField } from './model-pickers'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
 
-export function VoiceSection({
+const VOICE_MODE_OPTIONS = [
+	{ value: 'pipeline', label: 'Turn-based (STT → Think → TTS)' },
+	{ value: 'live', label: 'Live (Native Audio)' },
+	{ value: 'dual', label: 'Dual-Model (Live + Think)' },
+] as const
+
+export const VoiceSection = memo(function VoiceSection({
 	form,
 	disabled,
 	compact,
@@ -38,10 +44,18 @@ export function VoiceSection({
 }) {
 	const keytermsId = useId()
 	const keytermKeys = useListKeys(form.state.values.voice.keyterms.length)
+	const speakersByModel = useMemo(() => {
+		const map = new Map<string, readonly string[] | undefined>()
+		for (const m of options.tts) if (!map.has(m.id)) map.set(m.id, m.speakers)
+		for (const m of options.byok.tts) if (!map.has(m.id)) map.set(m.id, m.speakers)
+		for (const m of options.byok.live) if (!map.has(m.id)) map.set(m.id, m.speakers)
+		return map
+	}, [options.tts, options.byok.tts, options.byok.live])
 	/** The voices a listed text-to-speech or live model takes; undefined for a custom model, whose provider alone knows. */
-	const speakersOf = (modelId: string) =>
-		[...options.tts, ...options.byok.tts, ...options.byok.live].find((m) => m.id === modelId)
-			?.speakers
+	const speakersOf = useCallback(
+		(modelId: string) => speakersByModel.get(modelId),
+		[speakersByModel],
+	)
 
 	return (
 		<SettingsSection
@@ -87,16 +101,7 @@ export function VoiceSection({
 				{(f) => <f.SwitchField label="Voice calls" />}
 			</form.AppField>
 			<form.AppField name="voice.mode">
-				{(f) => (
-					<f.SelectField
-						label="Voice mode"
-						options={[
-							{ value: 'pipeline', label: 'Turn-based (STT → Think → TTS)' },
-							{ value: 'live', label: 'Live (Native Audio)' },
-							{ value: 'dual', label: 'Dual-Model (Live + Think)' },
-						]}
-					/>
-				)}
+				{(f) => <f.SelectField label="Voice mode" options={VOICE_MODE_OPTIONS} />}
 			</form.AppField>
 			<form.Subscribe selector={(s) => s.values.voice.mode}>
 				{(voiceMode) =>
@@ -282,4 +287,4 @@ export function VoiceSection({
 			)}
 		</SettingsSection>
 	)
-}
+})

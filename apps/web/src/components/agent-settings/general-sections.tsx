@@ -10,6 +10,7 @@ import {
 	recommendModelSettings,
 } from '@hare/definition'
 import { effectiveEventCeilingUsd } from '@hare/kit/browser'
+import { memo, useMemo } from 'react'
 import { SettingsSection } from '@/components/settings-groups'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -17,7 +18,38 @@ import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '@/lib/agent-loop-settings'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
 import { ResponseSchemaField } from './response-schema-field'
 
-export function AgentSection({
+const CAP_MODE_OPTIONS = [
+	{ value: 'hard', label: 'Hard: stop every turn at the daily cap' },
+	{
+		value: 'soft_events',
+		label: 'Soft events: spare user turns; downgrade events until ceiling',
+	},
+] as const
+
+const CONCURRENCY_OPTIONS = [
+	{ value: 'queue', label: 'Queue: answer each in turn' },
+	{ value: 'latest', label: 'Latest: answer only the newest' },
+	{ value: 'merge', label: 'Merge: answer them together' },
+	{ value: 'debounce', label: 'Debounce: wait for a pause, then answer' },
+] as const
+
+const EMPTY_CHAT_MODELS: Settings['options']['chat'] = []
+
+function InstructionsStats({ form }: { form: SettingsForm }) {
+	return (
+		<form.Subscribe selector={(s) => s.values.instructions.length}>
+			{(chars) =>
+				chars > 0 ? (
+					<FieldDescription className="-mt-3 text-xs tabular-nums">
+						{chars.toLocaleString()} characters (~{Math.ceil(chars / 4).toLocaleString()} tokens)
+					</FieldDescription>
+				) : null
+			}
+		</form.Subscribe>
+	)
+}
+
+export const AgentSection = memo(function AgentSection({
 	form,
 	disabled,
 	compact,
@@ -50,11 +82,12 @@ export function AgentSection({
 					/>
 				)}
 			</form.AppField>
+			{!compact && <InstructionsStats form={form} />}
 		</SettingsSection>
 	)
-}
+})
 
-export function SpendingSection({
+export const SpendingSection = memo(function SpendingSection({
 	form,
 	disabled,
 	advancedGroup,
@@ -79,13 +112,7 @@ export function SpendingSection({
 								<f.SelectField
 									label="Cap mode"
 									hint="Hard stops every turn at the daily cap. Soft events never blocks user turns and downgrades event/schedule turns to the fallback model until the event hard ceiling."
-									options={[
-										{ value: 'hard', label: 'Hard: stop every turn at the daily cap' },
-										{
-											value: 'soft_events',
-											label: 'Soft events: spare user turns; downgrade events until ceiling',
-										},
-									]}
+									options={CAP_MODE_OPTIONS}
 								/>
 							)}
 						</form.AppField>
@@ -167,14 +194,14 @@ export function SpendingSection({
 			</form.AppField>
 		</SettingsSection>
 	)
-}
+})
 
-export function AdvancedSection({
+export const AdvancedSection = memo(function AdvancedSection({
 	form,
 	disabled,
 	advancedGroup,
 	discards,
-	chatModels = [],
+	chatModels = EMPTY_CHAT_MODELS,
 }: {
 	form: SettingsForm
 	disabled: boolean
@@ -182,6 +209,7 @@ export function AdvancedSection({
 	discards: number
 	chatModels?: Settings['options']['chat']
 }) {
+	const chatModelsById = useMemo(() => new Map(chatModels.map((m) => [m.id, m])), [chatModels])
 	return (
 		<SettingsSection
 			title="Advanced"
@@ -196,12 +224,7 @@ export function AdvancedSection({
 									{(f) => (
 										<f.SelectField
 											label="Messages sent during a reply"
-											options={[
-												{ value: 'queue', label: 'Queue: answer each in turn' },
-												{ value: 'latest', label: 'Latest: answer only the newest' },
-												{ value: 'merge', label: 'Merge: answer them together' },
-												{ value: 'debounce', label: 'Debounce: wait for a pause, then answer' },
-											]}
+											options={CONCURRENCY_OPTIONS}
 										/>
 									)}
 								</form.AppField>
@@ -232,7 +255,7 @@ export function AdvancedSection({
 								})}
 							>
 								{({ modelId, session }) => {
-									const chatModel = chatModels.find((m) => m.id === modelId)
+									const chatModel = chatModelsById.get(modelId)
 									const rec = recommendModelSettings(chatModel)
 									const compactRec = rec.session.compactAfterTokens
 									const keepRec = rec.session.keepRecentTokens
@@ -456,4 +479,4 @@ export function AdvancedSection({
 			}
 		/>
 	)
-}
+})

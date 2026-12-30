@@ -11,7 +11,7 @@ import {
 	PROVIDER_DEFAULT_TEXT,
 	recommendModelSettings,
 } from '@hare/definition'
-import { useId } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { ModelCombobox } from '@/components/model-combobox'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import {
@@ -51,7 +51,7 @@ function voicePrice(m: VoiceModel) {
  * The reasoning effort the chat model is sent. A model whose catalog row lists efforts gets a picker showing
  * the level actually sent; one that lists none says the provider's default applies (L1).
  */
-export function EffortField({
+export const EffortField = memo(function EffortField({
 	model,
 	models,
 	onChange,
@@ -61,8 +61,9 @@ export function EffortField({
 	onChange: (effort: AgentDefinition['model']['reasoningEffort']) => void
 }) {
 	const id = useId()
-	const selected = models.find((m) => m.id === model.id)
-	const rec = recommendModelSettings(selected).model.reasoningEffort
+	const selected = useMemo(() => models.find((m) => m.id === model.id), [models, model.id])
+	const rec = useMemo(() => recommendModelSettings(selected).model.reasoningEffort, [selected])
+	const effective = useMemo(() => effectiveEffort({ model }, models), [model, models])
 	const takes = rec.efforts
 	if (rec.disabled || takes.length === 0)
 		return (
@@ -79,7 +80,7 @@ export function EffortField({
 		<Field>
 			<FieldLabel htmlFor={id}>Reasoning effort</FieldLabel>
 			<Select
-				value={effectiveEffort({ model }, models)}
+				value={effective}
 				onValueChange={(e) => onChange(e as AgentDefinition['model']['reasoningEffort'])}
 			>
 				<SelectTrigger id={id} className="w-full">
@@ -100,7 +101,7 @@ export function EffortField({
 			</FieldDescription>
 		</Field>
 	)
-}
+})
 
 /** Why a picker's model cannot be saved, with the way out; the reason is the one the server would give. */
 function modelProblemText(options: {
@@ -119,7 +120,7 @@ function modelProblemText(options: {
 }
 
 /** A chat model picker with the chosen model's price and context window, or whose key it runs on. */
-export function ModelPicker({
+export const ModelPicker = memo(function ModelPicker({
 	label,
 	hint,
 	value,
@@ -137,7 +138,12 @@ export function ModelPicker({
 	onChange: (id: string) => void
 }) {
 	const id = useId()
-	const selected = models.find((m) => m.id === value)
+	const selected = useMemo(() => models.find((m) => m.id === value), [models, value])
+	const comboboxModels = useMemo(
+		() => models.map((m) => ({ id: m.id, label: m.label, detail: chatDetails(m) })),
+		[models],
+	)
+	const selectedDetails = useMemo(() => (selected ? chatDetails(selected) : null), [selected])
 	const provider = isModelId(value) ? byokProviderOf(value) : null
 	const problem = selected ? null : modelProblemText({ kind: 'chat', modelId: value, byok })
 	return (
@@ -147,7 +153,7 @@ export function ModelPicker({
 				id={id}
 				kind="chat"
 				value={value}
-				models={models.map((m) => ({ id: m.id, label: m.label, detail: chatDetails(m) }))}
+				models={comboboxModels}
 				byokModels={byokModels}
 				byok={byok}
 				onChange={onChange}
@@ -156,7 +162,7 @@ export function ModelPicker({
 				<FieldError className="break-words">{problem}</FieldError>
 			) : selected ? (
 				<FieldDescription>
-					{chatDetails(selected)}
+					{selectedDetails}
 					{provider &&
 						byok.activeProviders.has(provider) &&
 						` Runs on your ${provider} key: your provider bills it, Hare does not.`}
@@ -174,10 +180,10 @@ export function ModelPicker({
 			{hint && <FieldDescription>{hint}</FieldDescription>}
 		</Field>
 	)
-}
+})
 
 /** A speech model picker with the chosen model's price, or whose key it runs on. */
-export function VoiceModelField({
+export const VoiceModelField = memo(function VoiceModelField({
 	label,
 	kind,
 	value,
@@ -195,8 +201,13 @@ export function VoiceModelField({
 	onChange: (id: string) => void
 }) {
 	const id = useId()
-	const selected = models.find((m) => m.id === value)
-	const byokSelected = byokModels.find((m) => m.id === value)
+	const selected = useMemo(() => models.find((m) => m.id === value), [models, value])
+	const byokSelected = useMemo(() => byokModels.find((m) => m.id === value), [byokModels, value])
+	const comboboxModels = useMemo(
+		() => models.map((m) => ({ id: m.id, label: m.label, detail: voicePrice(m) })),
+		[models],
+	)
+	const selectedPrice = useMemo(() => (selected ? voicePrice(selected) : null), [selected])
 	const isCustom = !selected && !byokSelected && Boolean(value)
 	const problem = selected ? null : modelProblemText({ kind, modelId: value, byok })
 	const provider = byokProviderOf(value)
@@ -207,7 +218,7 @@ export function VoiceModelField({
 				id={id}
 				kind={kind}
 				value={value}
-				models={models.map((m) => ({ id: m.id, label: m.label, detail: voicePrice(m) }))}
+				models={comboboxModels}
 				byokModels={byokModels}
 				byok={byok}
 				onChange={onChange}
@@ -222,7 +233,7 @@ export function VoiceModelField({
 			) : (
 				<FieldDescription className="break-words">
 					{selected
-						? voicePrice(selected)
+						? selectedPrice
 						: isCustom
 							? `Custom model (${value}) · ${byokBillingText(provider ?? '')}`
 							: byokBillingText(provider ?? '')}
@@ -230,4 +241,4 @@ export function VoiceModelField({
 			)}
 		</Field>
 	)
-}
+})

@@ -14,7 +14,7 @@ import {
 	recommendationHint,
 	recommendModelSettings,
 } from '@hare/definition'
-import { useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { SettingsSection } from '@/components/settings-groups'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -32,7 +32,80 @@ import { EffortField, ModelPicker } from './model-pickers'
 import { ProviderOptionsFieldView, StopSequencesFieldView } from './sampling-fields'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
 
-export function ModelSection({
+const SAMPLING_FIELDS = [
+	{ key: 'temperature', label: 'Temperature', min: 0, max: 2, step: 0.1 },
+	{ key: 'topP', label: 'Top P', min: 0, max: 1, step: 0.05 },
+	{ key: 'maxOutputTokens', label: 'Max output tokens', min: 64, max: 131_072, step: 64 },
+	{ key: 'presencePenalty', label: 'Presence penalty', min: -2, max: 2, step: 0.1 },
+	{ key: 'frequencyPenalty', label: 'Frequency penalty', min: -2, max: 2, step: 0.1 },
+	{ key: 'seed', label: 'Seed', min: 0, max: 2_147_483_647, step: 1 },
+] as const
+
+type ChatModel = Settings['options']['chat'][number]
+
+function ModelRecommendationOffer({
+	form,
+	selectedModel,
+	onDismiss,
+}: {
+	form: SettingsForm
+	selectedModel: ChatModel
+	onDismiss: () => void
+}) {
+	return (
+		<form.Subscribe selector={(s) => s.values}>
+			{(values) => {
+				if (!hasRecommendationDiff(values, selectedModel)) return null
+				return (
+					<Alert>
+						<AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+							<span>
+								Apply recommended memory, compaction, and sampling settings for{' '}
+								{selectedModel.label}?
+							</span>
+							<div className="flex items-center gap-2">
+								<Button
+									type="button"
+									size="sm"
+									onClick={() => {
+										const next = applyModelRecommendations(form.state.values, selectedModel)
+										form.setFieldValue('memory.maxTokens', next.memory.maxTokens)
+										form.setFieldValue(
+											'session.compactAfterTokens',
+											next.session.compactAfterTokens,
+										)
+										form.setFieldValue('session.keepRecentTokens', next.session.keepRecentTokens)
+										form.setFieldValue(
+											'session.overflowGuardTokens',
+											next.session.overflowGuardTokens,
+										)
+										form.setFieldValue(
+											'model.sampling.maxOutputTokens',
+											next.model.sampling.maxOutputTokens,
+										)
+										form.setFieldValue(
+											'model.sampling.temperature',
+											next.model.sampling.temperature,
+										)
+										form.setFieldValue('model.reasoningEffort', next.model.reasoningEffort)
+										onDismiss()
+									}}
+								>
+									Apply recommendations
+								</Button>
+								<Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
+									Dismiss
+								</Button>
+							</div>
+						</AlertDescription>
+					</Alert>
+				)
+			}}
+		</form.Subscribe>
+	)
+}
+
+export const ModelSection = memo(function ModelSection({
 	form,
 	disabled,
 	compact,
@@ -48,6 +121,26 @@ export function ModelSection({
 	advancedGroup: RenderAdvancedGroup
 }) {
 	const [offeredForModel, setOfferedForModel] = useState<string | null>(null)
+	const chatModelsById = useMemo(() => new Map(options.chat.map((m) => [m.id, m])), [options.chat])
+	const dismissOffer = useCallback(() => setOfferedForModel(null), [])
+	const handleProviderOptionsChange = useCallback(
+		(next: AgentDefinition['model']['providerOptions']) =>
+			form.setFieldValue('model.providerOptions', next),
+		[form],
+	)
+	const handleEffortChange = useCallback(
+		(effort: AgentDefinition['model']['reasoningEffort']) =>
+			form.setFieldValue('model.reasoningEffort', effort),
+		[form],
+	)
+	const resetSampling = useCallback(() => {
+		form.setFieldValue('model.sampling.temperature', null)
+		form.setFieldValue('model.sampling.topP', null)
+		form.setFieldValue('model.sampling.maxOutputTokens', null)
+		form.setFieldValue('model.sampling.presencePenalty', null)
+		form.setFieldValue('model.sampling.frequencyPenalty', null)
+		form.setFieldValue('model.sampling.seed', null)
+	}, [form])
 	return (
 		<SettingsSection
 			title="Model"
@@ -123,78 +216,43 @@ export function ModelSection({
 								})}
 							>
 								{({ modelId, fallbackId, sampling, providerOptions }) => {
-									const chatModel = options.chat.find((m) => m.id === modelId)
+									const chatModel = chatModelsById.get(modelId)
+									const modelRec = recommendModelSettings(chatModel)
 									const chatEff = effectiveSampling({
 										modelId,
 										contextWindow: chatModel?.contextWindow ?? null,
 										sampling,
 									}).effective
-									const fallbackModel = options.chat.find((m) => m.id === fallbackId)
+									const fallbackModel = chatModelsById.get(fallbackId)
 									const fallbackEff = effectiveSampling({
 										modelId: fallbackId,
 										contextWindow: fallbackModel?.contextWindow ?? null,
 										sampling,
 									}).effective
+									const hasCustomSampling = SAMPLING_FIELDS.some(
+										(item) => sampling[item.key] !== null,
+									)
 									return (
 										<>
 											<FieldSeparator />
 											<div className="flex flex-col gap-3">
-												<div>
-													<FieldTitle>Sampling</FieldTitle>
-													<FieldDescription>
-														Leave blank for the provider's default. Applies to the chat and fallback
-														models.
-													</FieldDescription>
+												<div className="flex flex-wrap items-start justify-between gap-2">
+													<div>
+														<FieldTitle>Sampling</FieldTitle>
+														<FieldDescription>
+															Leave blank for the provider's default. Applies to the chat and
+															fallback models.
+														</FieldDescription>
+													</div>
+													{!disabled && hasCustomSampling && (
+														<Button type="button" variant="ghost" size="sm" onClick={resetSampling}>
+															Reset defaults
+														</Button>
+													)}
 												</div>
 												<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-													{(
-														[
-															{
-																key: 'temperature',
-																label: 'Temperature',
-																min: 0,
-																max: 2,
-																step: 0.1,
-															},
-															{
-																key: 'topP',
-																label: 'Top P',
-																min: 0,
-																max: 1,
-																step: 0.05,
-															},
-															{
-																key: 'maxOutputTokens',
-																label: 'Max output tokens',
-																min: 64,
-																max: 131_072,
-																step: 64,
-															},
-															{
-																key: 'presencePenalty',
-																label: 'Presence penalty',
-																min: -2,
-																max: 2,
-																step: 0.1,
-															},
-															{
-																key: 'frequencyPenalty',
-																label: 'Frequency penalty',
-																min: -2,
-																max: 2,
-																step: 0.1,
-															},
-															{
-																key: 'seed',
-																label: 'Seed',
-																min: 0,
-																max: 2_147_483_647,
-																step: 1,
-															},
-														] as const
-													).map((item) => {
+													{SAMPLING_FIELDS.map((item) => {
 														const fieldPath = `model.sampling.${item.key}` as const
-														const modelRec = recommendModelSettings(chatModel)
 														const fieldRec = recommendationForField(modelRec, fieldPath)
 														const effectiveMin = fieldRec
 															? Math.max(item.min, fieldRec.min)
@@ -308,7 +366,7 @@ export function ModelSection({
 												modelId={modelId}
 												value={providerOptions}
 												disabled={disabled}
-												onChange={(next) => form.setFieldValue('model.providerOptions', next)}
+												onChange={handleProviderOptionsChange}
 											/>
 										</>
 									)
@@ -320,108 +378,46 @@ export function ModelSection({
 			}
 		>
 			<form.Field name="model.id">
-				{(field) => (
-					<form.Subscribe selector={(s) => s.values}>
-						{(values) => {
-							const chosen = values.model.reasoningEffort
-							const selectedModel = options.chat.find((m) => m.id === values.model.id)
-							const showOffer =
-								!disabled &&
-								offeredForModel === values.model.id &&
-								selectedModel !== undefined &&
-								hasRecommendationDiff(values, selectedModel)
-							return (
-								<>
-									<ModelPicker
-										label="Chat model"
-										value={field.state.value}
-										models={options.chat}
-										byokModels={options.byok.chat}
-										byok={byok}
-										onChange={(id) => {
-											field.handleChange(id as AgentDefinition['model']['id'])
-											const nextModel = options.chat.find((m) => m.id === id)
-											// An effort the new model doesn't take can't be saved; fall back to its own default.
-											const takes = nextModel?.efforts ?? []
-											if (chosen !== 'provider-default' && !takes.includes(chosen)) {
-												form.setFieldValue('model.reasoningEffort', 'provider-default')
-											}
-											setOfferedForModel(nextModel ? id : null)
-										}}
+				{(field) => {
+					const selectedModel = chatModelsById.get(field.state.value)
+					return (
+						<>
+							<ModelPicker
+								label="Chat model"
+								value={field.state.value}
+								models={options.chat}
+								byokModels={options.byok.chat}
+								byok={byok}
+								onChange={(id) => {
+									field.handleChange(id as AgentDefinition['model']['id'])
+									const nextModel = chatModelsById.get(id)
+									const chosen = form.getFieldValue('model.reasoningEffort')
+									// An effort the new model doesn't take can't be saved; fall back to its own default.
+									const takes = nextModel?.efforts ?? []
+									if (chosen !== 'provider-default' && !takes.includes(chosen)) {
+										form.setFieldValue('model.reasoningEffort', 'provider-default')
+									}
+									setOfferedForModel(nextModel ? id : null)
+								}}
+							/>
+							{!disabled &&
+								offeredForModel === field.state.value &&
+								selectedModel !== undefined && (
+									<ModelRecommendationOffer
+										form={form}
+										selectedModel={selectedModel}
+										onDismiss={dismissOffer}
 									/>
-									{showOffer && (
-										<Alert>
-											<AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-												<span>
-													Apply recommended memory, compaction, and sampling settings for{' '}
-													{selectedModel.label}?
-												</span>
-												<div className="flex items-center gap-2">
-													<Button
-														type="button"
-														size="sm"
-														onClick={() => {
-															const next = applyModelRecommendations(
-																form.state.values,
-																selectedModel,
-															)
-															form.setFieldValue('memory.maxTokens', next.memory.maxTokens)
-															form.setFieldValue(
-																'session.compactAfterTokens',
-																next.session.compactAfterTokens,
-															)
-															form.setFieldValue(
-																'session.keepRecentTokens',
-																next.session.keepRecentTokens,
-															)
-															form.setFieldValue(
-																'session.overflowGuardTokens',
-																next.session.overflowGuardTokens,
-															)
-															form.setFieldValue(
-																'model.sampling.maxOutputTokens',
-																next.model.sampling.maxOutputTokens,
-															)
-															form.setFieldValue(
-																'model.sampling.temperature',
-																next.model.sampling.temperature,
-															)
-															form.setFieldValue(
-																'model.reasoningEffort',
-																next.model.reasoningEffort,
-															)
-															setOfferedForModel(null)
-														}}
-													>
-														Apply recommendations
-													</Button>
-													<Button
-														type="button"
-														size="sm"
-														variant="ghost"
-														onClick={() => setOfferedForModel(null)}
-													>
-														Dismiss
-													</Button>
-												</div>
-											</AlertDescription>
-										</Alert>
-									)}
-								</>
-							)
-						}}
-					</form.Subscribe>
-				)}
+								)}
+						</>
+					)
+				}}
 			</form.Field>
 			<form.Subscribe selector={(s) => s.values.model}>
 				{(model) => (
-					<EffortField
-						model={model}
-						models={options.chat}
-						onChange={(e) => form.setFieldValue('model.reasoningEffort', e)}
-					/>
+					<EffortField model={model} models={options.chat} onChange={handleEffortChange} />
 				)}
 			</form.Subscribe>
 		</SettingsSection>
 	)
-}
+})
