@@ -36,7 +36,11 @@ export function PausedCodeRunView({
 }) {
 	return (
 		// Codemode has no AI SDK approval part; the run id stands in so the stock Confirmation can draw it.
-		<Confirmation approval={{ id: 'paused-code' }} state="approval-requested" className="m-3 w-auto">
+		<Confirmation
+			approval={{ id: 'paused-code' }}
+			state="approval-requested"
+			className="m-3 w-auto"
+		>
 			<ConfirmationTitle>
 				{action
 					? `Allow this code to run ${toolTitle(action.method)}?`
