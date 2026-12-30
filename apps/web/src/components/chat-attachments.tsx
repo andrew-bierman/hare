@@ -247,7 +247,11 @@ export function MessageFileAttachments({
 								size: 0,
 							}).mode === 'text'
 						return (
-							<Attachment key={key} data={data} className="h-auto min-w-0 max-w-[min(20rem,100%)] py-1.5 pr-1.5 pl-2.5">
+							<Attachment
+								key={key}
+								data={data}
+								className="h-auto min-w-0 max-w-[min(20rem,100%)] py-1.5 pr-1.5 pl-2.5"
+							>
 								<AttachmentPreview fallbackIcon={fileIconFor(part.mediaType, part.filename)} />
 								<AttachmentInfo showMediaType />
 								<div className="flex shrink-0 items-center gap-0.5">
