@@ -44,8 +44,8 @@ function stateText(status: McpServerStatus) {
 	}
 }
 
-const EMPTY_MCP_STATUSES: readonly McpServerStatus[] = []
-const EMPTY_SUB_AGENT_MCP: readonly SubAgentMcpStatus[] = []
+const EMPTY_MCP_STATUSES: McpServerStatus[] = []
+const EMPTY_SUB_AGENT_MCP: SubAgentMcpStatus[] = []
 
 /**
  * A saved server's state for this member, with Connect while it waits for sign-in and a clickable
