@@ -2,32 +2,30 @@
 // Stored per agent instance (Durable Object) via the Agents SDK Scheduler; the owner edits them here.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
-import { SearchIcon } from 'lucide-react'
-import { memo, Suspense, useCallback, useMemo, useState } from 'react'
+import { CopyPlusIcon, SearchIcon, XIcon } from 'lucide-react'
+import { memo, Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ConfirmButton } from '@/components/confirm-button'
+import { LoadError } from '@/components/load-error'
 import { NextRunTime } from '@/components/local-time'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
-import { LoadError } from '@/components/load-error'
+import { ScheduleForm } from '@/components/schedule-form'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { FieldDescription } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
-import { Textarea } from '@/components/ui/textarea'
 import { HareAgentProvider, type ScheduledTaskRow, useHareAgent } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
-import { workflowChange } from '@/lib/schedules-ui'
+import {
+	duplicatedScheduleName,
+	filterSchedules,
+	type ScheduleStatusFilter,
+	summarizeSchedules,
+	workflowChange,
+} from '@/lib/schedules-ui'
 
-/** The picker's value for no workflow; workflow names cannot contain underscores. */
-const CHAT_REPLY = '__chat__'
+export { ScheduleRunFields } from '@/components/schedule-form'
 
 export function SchedulesSection({
 	agentId,
@@ -82,80 +80,24 @@ export function SchedulesSection({
 	)
 }
 
-export function ScheduleRunFields({
-	workflows,
-	workflow,
-	onWorkflowChange,
-	prompt,
-	onPromptChange,
-}: {
-	workflows: string[]
-	workflow: string | null
-	onWorkflowChange: (workflow: string | null) => void
-	prompt: string
-	onPromptChange: (prompt: string) => void
-}) {
-	// A task can outlive its workflow; its name stays listed so editing the task shows what is saved.
-	const choices =
-		workflow !== null && !workflows.includes(workflow) ? [...workflows, workflow] : workflows
-	return (
-		<>
-			{choices.length > 0 && (
-				<Field>
-					<FieldLabel htmlFor="schedule-workflow">Runs</FieldLabel>
-					<Select
-						value={workflow ?? CHAT_REPLY}
-						onValueChange={(value) => onWorkflowChange(value === CHAT_REPLY ? null : value)}
-					>
-						<SelectTrigger id="schedule-workflow" className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={CHAT_REPLY}>Chat reply</SelectItem>
-							{choices.map((name) => (
-								<SelectItem key={name} value={name}>
-									{name}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</Field>
-			)}
-			<Field>
-				<FieldLabel htmlFor="schedule-prompt">
-					{workflow === null ? 'Prompt' : 'Workflow input'}
-				</FieldLabel>
-				<Textarea
-					id="schedule-prompt"
-					value={prompt}
-					onChange={(e) => onPromptChange(e.target.value)}
-					placeholder={
-						workflow === null
-							? 'What should the agent do when this fires?'
-							: 'What should the workflow start with?'
-					}
-				/>
-			</Field>
-		</>
-	)
-}
-
-type ScheduleStatusFilter = 'all' | 'active' | 'paused'
-
 const ScheduleRow = memo(function ScheduleRow({
 	schedule,
 	canEdit,
+	canDuplicate,
 	updating,
 	removing,
 	onEdit,
+	onDuplicate,
 	onToggleEnabled,
 	onDelete,
 }: {
 	schedule: ScheduledTaskRow
 	canEdit: boolean
+	canDuplicate: boolean
 	updating: boolean
 	removing: boolean
 	onEdit: (item: ScheduledTaskRow) => void
+	onDuplicate: (item: ScheduledTaskRow) => void
 	onToggleEnabled: (id: string, enabled: boolean) => void
 	onDelete: (id: string) => void
 }) {
@@ -172,6 +114,11 @@ const ScheduleRow = memo(function ScheduleRow({
 				{schedule.timezone ? ` · ${schedule.timezone}` : ''}
 				{schedule.workflow ? ` · workflow: ${schedule.workflow}` : ''}
 			</p>
+			{schedule.prompt.trim() && (
+				<p className="mt-1 line-clamp-2 break-words text-muted-foreground/90 text-xs">
+					{schedule.prompt}
+				</p>
+			)}
 			{schedule.lastError && (
 				<p role="alert" className="mt-1 break-words text-sm text-destructive">
 					Last run failed: {schedule.lastError}
@@ -182,6 +129,18 @@ const ScheduleRow = memo(function ScheduleRow({
 					<Button type="button" size="sm" variant="outline" onClick={() => onEdit(schedule)}>
 						Edit
 					</Button>
+					{canDuplicate && (
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							aria-label={`Duplicate ${schedule.name}`}
+							onClick={() => onDuplicate(schedule)}
+						>
+							<CopyPlusIcon className="mr-1 size-3.5" />
+							Duplicate
+						</Button>
+					)}
 					<Button
 						type="button"
 						size="sm"
@@ -220,6 +179,7 @@ export function SchedulesEditor({
 }) {
 	const hare = useHareAgent()
 	const queryClient = useQueryClient()
+	const nameInputRef = useRef<HTMLInputElement>(null)
 	const query = useQuery(callQuery(hare, 'listScheduledTasks'))
 	const schedules: ScheduledTaskRow[] = useMemo(() => query.data ?? [], [query.data])
 	const [search, setSearch] = useState('')
@@ -231,30 +191,22 @@ export function SchedulesEditor({
 	const [timezone, setTimezone] = useState(defaultTimezone)
 	const [editingId, setEditingId] = useState<string | null>(null)
 
-	const filteredSchedules = useMemo(() => {
-		const q = search.trim().toLowerCase()
-		return schedules.filter((item) => {
-			if (statusFilter === 'active' && !item.enabled) return false
-			if (statusFilter === 'paused' && item.enabled) return false
-			if (!q) return true
-			return (
-				item.name.toLowerCase().includes(q) ||
-				item.prompt.toLowerCase().includes(q) ||
-				item.schedule.toLowerCase().includes(q) ||
-				(item.timezone?.toLowerCase().includes(q) ?? false) ||
-				(item.workflow?.toLowerCase().includes(q) ?? false)
-			)
-		})
-	}, [schedules, search, statusFilter])
+	const summary = useMemo(() => summarizeSchedules(schedules), [schedules])
+	const filteredSchedules = useMemo(
+		() => filterSchedules(schedules, { search, status: statusFilter }),
+		[schedules, search, statusFilter],
+	)
+	const atCapacity = schedules.length >= maxPerAgent
+	const hasActiveFilters = search.trim() !== '' || statusFilter !== 'all'
 
-	const resetForm = () => {
+	const resetForm = useCallback(() => {
 		setEditingId(null)
 		setName('')
 		setPrompt('')
 		setWorkflow(null)
 		setScheduleExpr('')
 		setTimezone(defaultTimezone)
-	}
+	}, [defaultTimezone])
 
 	const startEdit = useCallback(
 		(item: ScheduledTaskRow) => {
@@ -264,6 +216,20 @@ export function SchedulesEditor({
 			setWorkflow(item.workflow ?? null)
 			setScheduleExpr(item.schedule)
 			setTimezone(item.timezone ?? defaultTimezone)
+			nameInputRef.current?.focus()
+		},
+		[defaultTimezone],
+	)
+
+	const startDuplicate = useCallback(
+		(item: ScheduledTaskRow) => {
+			setEditingId(null)
+			setName(duplicatedScheduleName(item.name))
+			setPrompt(item.prompt)
+			setWorkflow(item.workflow ?? null)
+			setScheduleExpr(item.schedule)
+			setTimezone(item.timezone ?? defaultTimezone)
+			nameInputRef.current?.focus()
 		},
 		[defaultTimezone],
 	)
@@ -327,7 +293,6 @@ export function SchedulesEditor({
 	const handleDelete = useCallback((id: string) => remove.mutate(id), [remove])
 
 	const saving = create.isPending || update.isPending
-	const canSubmit = Boolean(!saving && name.trim() && prompt.trim() && scheduleExpr.trim())
 	const submitForm = () => {
 		if (editingId) {
 			update.mutate({
@@ -356,6 +321,29 @@ export function SchedulesEditor({
 				<FieldDescription>No scheduled tasks yet.</FieldDescription>
 			) : (
 				<div className="space-y-3">
+					<div className="flex flex-wrap items-center gap-1.5 text-xs">
+						<Badge variant="secondary" className="tabular-nums">
+							{summary.total} / {maxPerAgent} schedules
+						</Badge>
+						{summary.active > 0 && (
+							<Badge variant="outline" className="tabular-nums">
+								{summary.active} active
+							</Badge>
+						)}
+						{summary.paused > 0 && (
+							<Badge variant="outline" className="text-muted-foreground tabular-nums">
+								{summary.paused} paused
+							</Badge>
+						)}
+						{summary.failing > 0 && (
+							<Badge
+								variant="outline"
+								className="border-rose-500/40 text-rose-700 tabular-nums dark:text-rose-300"
+							>
+								{summary.failing} {summary.failing === 1 ? 'error' : 'errors'}
+							</Badge>
+						)}
+					</div>
 					{schedules.length > 1 && (
 						<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 							<div className="relative max-w-xs flex-1">
@@ -372,7 +360,7 @@ export function SchedulesEditor({
 								/>
 							</div>
 							<div
-								className="flex items-center gap-1.5"
+								className="flex flex-wrap items-center gap-1.5"
 								role="group"
 								aria-label="Filter schedules by status"
 							>
@@ -388,6 +376,31 @@ export function SchedulesEditor({
 										{status === 'all' ? 'All' : status === 'active' ? 'Active' : 'Paused'}
 									</Button>
 								))}
+								{summary.failing > 0 && (
+									<Button
+										type="button"
+										size="xs"
+										variant={statusFilter === 'error' ? 'default' : 'outline'}
+										aria-pressed={statusFilter === 'error'}
+										onClick={() => setStatusFilter('error')}
+									>
+										Errors ({summary.failing})
+									</Button>
+								)}
+								{hasActiveFilters && (
+									<Button
+										type="button"
+										size="xs"
+										variant="ghost"
+										onClick={() => {
+											setSearch('')
+											setStatusFilter('all')
+										}}
+									>
+										<XIcon className="mr-0.5 size-3" />
+										Clear
+									</Button>
+								)}
 							</div>
 						</div>
 					)}
@@ -400,9 +413,11 @@ export function SchedulesEditor({
 									key={schedule.id}
 									schedule={schedule}
 									canEdit={canEdit}
+									canDuplicate={!atCapacity}
 									updating={update.isPending}
 									removing={remove.isPending}
 									onEdit={startEdit}
+									onDuplicate={startDuplicate}
 									onToggleEnabled={handleToggleEnabled}
 									onDelete={handleDelete}
 								/>
@@ -412,72 +427,28 @@ export function SchedulesEditor({
 				</div>
 			)}
 			{canEdit && (
-				<FieldGroup
-					onKeyDown={(e) => {
-						// Inside the agent settings form, Enter in an input would save the agent instead.
-						if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return
-						e.preventDefault()
-						if (canSubmit) submitForm()
-					}}
-				>
-					<Field>
-						<FieldLabel htmlFor="schedule-name">Name</FieldLabel>
-						<Input
-							id="schedule-name"
-							value={name}
-							onChange={(e) => setName(e.target.value)}
-							placeholder="Morning brief"
-						/>
-					</Field>
-					<ScheduleRunFields
-						workflows={workflows}
-						workflow={workflow}
-						onWorkflowChange={setWorkflow}
-						prompt={prompt}
-						onPromptChange={setPrompt}
-					/>
-					<Field>
-						<FieldLabel htmlFor="schedule-expression">Schedule</FieldLabel>
-						<Input
-							id="schedule-expression"
-							value={scheduleExpr}
-							onChange={(e) => setScheduleExpr(e.target.value)}
-							placeholder="every day at 09:00"
-							autoCapitalize="none"
-							autoCorrect="off"
-							spellCheck={false}
-						/>
-						<FieldDescription>
-							Supports &quot;every 15 minutes&quot;, &quot;every 2 hours&quot;, &quot;every day at
-							09:00&quot;, &quot;every weekday at 09:00&quot;, or &quot;every week on mon,thu at
-							18:30&quot;. Minimum interval: {minIntervalMinutes} minutes. At most {maxPerAgent}{' '}
-							schedules per agent.
-						</FieldDescription>
-					</Field>
-					<Field>
-						<FieldLabel htmlFor="schedule-timezone">Timezone</FieldLabel>
-						<Input
-							id="schedule-timezone"
-							value={timezone}
-							onChange={(e) => setTimezone(e.target.value)}
-							placeholder={defaultTimezone}
-							autoCapitalize="none"
-							autoCorrect="off"
-							spellCheck={false}
-						/>
-					</Field>
-					<div className="flex flex-wrap gap-2">
-						<Button type="button" disabled={!canSubmit} onClick={submitForm}>
-							{saving && <Spinner />}
-							{editingId ? 'Save schedule' : 'Add schedule'}
-						</Button>
-						{editingId && (
-							<Button type="button" variant="outline" disabled={saving} onClick={resetForm}>
-								Cancel
-							</Button>
-						)}
-					</div>
-				</FieldGroup>
+				<ScheduleForm
+					nameInputRef={nameInputRef}
+					name={name}
+					onNameChange={setName}
+					workflows={workflows}
+					workflow={workflow}
+					onWorkflowChange={setWorkflow}
+					prompt={prompt}
+					onPromptChange={setPrompt}
+					scheduleExpr={scheduleExpr}
+					onScheduleExprChange={setScheduleExpr}
+					timezone={timezone}
+					onTimezoneChange={setTimezone}
+					defaultTimezone={defaultTimezone}
+					minIntervalMinutes={minIntervalMinutes}
+					maxPerAgent={maxPerAgent}
+					atCapacity={atCapacity}
+					editingId={editingId}
+					saving={saving}
+					onSubmit={submitForm}
+					onCancelEdit={resetForm}
+				/>
 			)}
 		</div>
 	)
