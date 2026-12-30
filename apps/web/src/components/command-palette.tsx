@@ -20,6 +20,7 @@ import {
 	recordRecentAgentId,
 	resolveNavigationChord,
 } from '@/lib/command-palette'
+import { OPEN_ORG_SWITCHER_EVENT } from '@/lib/org-switcher'
 
 const loadCommandPaletteDialog = () =>
 	import('@/components/command-palette-dialog').then((m) => ({ default: m.CommandPaletteDialog }))
@@ -140,6 +141,12 @@ export function CommandPaletteProvider({
 
 			if (chordArmed.current) {
 				clearChord()
+				if (event.key.toLowerCase() === 'o') {
+					event.preventDefault()
+					if (isMobile) setOpenMobile(true)
+					window.dispatchEvent(new Event(OPEN_ORG_SWITCHER_EVENT))
+					return
+				}
 				const destination = resolveNavigationChord(event.key, isPlatformAdmin)
 				if (destination) {
 					event.preventDefault()
@@ -162,7 +169,7 @@ export function CommandPaletteProvider({
 			window.removeEventListener('keydown', onKeyDown)
 			clearChord()
 		}
-	}, [clearChord, isPlatformAdmin, navigate, paletteOpen, shortcutsOpen])
+	}, [clearChord, isMobile, isPlatformAdmin, navigate, paletteOpen, setOpenMobile, shortcutsOpen])
 
 	const contextValue = useMemo<CommandPaletteContextValue>(
 		() => ({ openCommandPalette, openShortcutsDialog, preloadCommandPalette }),
