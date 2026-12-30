@@ -88,7 +88,7 @@ export const LiveVoiceFields = memo(function LiveVoiceFields({
 					<form.AppField name="voice.live.dual.thinkTimeoutMs">
 						{(f) => (
 							<f.NumberField
-								label="Think timeout (ms)"
+								label="Wait for the answer (ms)"
 								hint="Maximum time to wait for a delegated Think turn (5,000–120,000 ms)."
 							/>
 						)}

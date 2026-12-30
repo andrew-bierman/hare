@@ -438,6 +438,16 @@ const VoiceThink = withVoice(Think)
 /** Storage key of the context block versions the thread's prompt was last rendered from. */
 const RENDERED_BLOCKS_KEY = 'hare:rendered-context-blocks'
 
+const SPOKEN_LIMIT = 600
+
+/** The start of a long reply, up to a sentence end, with where to find the rest. */
+function briefly(text: string) {
+	if (text.length <= SPOKEN_LIMIT) return text
+	const cut = text.slice(0, SPOKEN_LIMIT)
+	const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '))
+	return `${cut.slice(0, end > 0 ? end + 1 : SPOKEN_LIMIT)} The rest is in the chat.`
+}
+
 /** The sub-agent or worker a run was started for. */
 function taskName(run: AgentToolRunInfo) {
 	const name = (run.display as { name?: unknown } | undefined)?.name
@@ -481,6 +491,8 @@ export class HareChat extends VoiceThink<Env> {
 	#inFlightLoad: Promise<Loaded> | null = null
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
+	/** Counts what each caller has said or cut off, so a reply that was talked over knows if it is stale. */
+	#spokenTurns = new Map<string, number>()
 	/** Active full-duplex Live Agent voice sessions, keyed by connection id. */
 	#liveCalls = new Map<string, LiveVoiceSession>()
 	/** In-flight `start_call` setups, keyed by connection id, buffering early audio/controls until ready. */
@@ -616,6 +628,7 @@ export class HareChat extends VoiceThink<Env> {
 			}
 			if (typeof message === 'string') {
 				const parsed = parseVoiceControl(message)
+				if (parsed?.type === 'interrupt') this.#nextSpokenTurn(connection.id)
 				if (parsed?.type === 'start_call') {
 					if (this.#loaded?.def.voice.mode === 'pipeline') {
 						return voiceOnMessage(connection, message)
@@ -1445,24 +1458,29 @@ export class HareChat extends VoiceThink<Env> {
 				if (active) this.#touchCall(active)
 				if (mode === 'dual' && name === DELEGATE_TOOL_NAME) {
 					const task = typeof args.task === 'string' ? args.task : JSON.stringify(args)
-					const thinkSignal = AbortSignal.any([
-						signal,
-						AbortSignal.timeout(live.dual.thinkTimeoutMs),
-					])
-					let text = ''
-					for await (const delta of streamTurnText((callback) =>
-						this.runTurn({
-							mode: 'stream',
-							input: task,
-							channel: VOICE_CHANNEL,
-							callback,
-							signal: thinkSignal,
-						}),
-					)) {
-						text += delta
-					}
-					const spoken = (loaded.def.voice.plainSpeech ? speakable(text) : text) ?? text
-					return { answer: spoken || 'Done.' }
+					// Neither the wait running out, the caller talking, nor hanging up cancels the task.
+					const answer = (async () => {
+						let text = ''
+						for await (const delta of streamTurnText((callback) =>
+							this.runTurn({ mode: 'stream', input: task, channel: VOICE_CHANNEL, callback }),
+						)) {
+							text += delta
+						}
+						return (loaded.def.voice.plainSpeech ? speakable(text) : text) ?? text
+					})()
+					this.ctx.waitUntil(answer.catch(() => {}))
+					let timer: ReturnType<typeof setTimeout> | undefined
+					const waited = new Promise<null>((resolve) => {
+						timer = setTimeout(() => resolve(null), live.dual.thinkTimeoutMs)
+					})
+					const spoken = await Promise.race([answer, waited]).finally(() => clearTimeout(timer))
+					// The session drops a response to a call it cancelled, so say that answer separately.
+					if (spoken !== null && !signal.aborted) return { answer: spoken || 'Done.' }
+					void answer.then(
+						(late) => this.#announce(connection.id, late),
+						(error: unknown) => console.error('A delegated voice task failed', error),
+					)
+					return { status: 'still running', note: 'You will be given the result when it is ready.' }
 				}
 				const found = this.getTools()[name]
 				if (!found?.execute) return { error: `Unknown tool: ${name}` }
@@ -1863,7 +1881,37 @@ export class HareChat extends VoiceThink<Env> {
 		return spoken
 	}
 
-	/** A spoken turn is a Think turn; its streamed reply text is what gets spoken. */
+	#nextSpokenTurn(connectionId: string): number {
+		const next = (this.#spokenTurns.get(connectionId) ?? 0) + 1
+		this.#spokenTurns.set(connectionId, next)
+		return next
+	}
+
+	/**
+	 * Says a reply the voice pipeline is not streaming, or gives it to a live call to say. Long ones stop at
+	 * a sentence: the whole text is in the thread.
+	 */
+	#announce(connectionId: string, text: string) {
+		const call = this.#calls.get(connectionId)
+		const spoken = speakable(text)
+		if (!call?.connection || !spoken) return
+		const live = this.#liveCalls.get(connectionId)
+		if (live) {
+			live.sendText(
+				`A task you were working on has finished. Tell the caller the result: ${spoken}`,
+			)
+			return
+		}
+		void this.speak(call.connection, briefly(spoken)).catch((error: unknown) =>
+			console.error('Speaking a finished task failed', error),
+		)
+	}
+
+	/**
+	 * A spoken turn is a Think turn; its streamed reply text is what gets spoken. Talking over it stops the
+	 * speech, and cancels the turn only when it is nothing but talk: one still thinking or using tools carries
+	 * on, and its answer is said when it lands.
+	 */
 	override async onTurn(transcript: string, context: VoiceTurnContext) {
 		const call = this.#calls.get(context.connection.id)
 		if (call) this.#touchCall(call)
@@ -1874,15 +1922,38 @@ export class HareChat extends VoiceThink<Env> {
 			if (error instanceof AgentUnavailableError) this.forceEndCall(context.connection)
 			throw error
 		}
-		return streamTurnText((callback) =>
-			this.runTurn({
+		const { connection, signal } = context
+		const heard = this.#nextSpokenTurn(connection.id)
+		const turn = new AbortController()
+		let reply = ''
+		let usedTool = false
+		signal.addEventListener(
+			'abort',
+			() => {
+				if (reply && !usedTool) turn.abort()
+			},
+			{ once: true },
+		)
+		return streamTurnText(async (callback) => {
+			await this.runTurn({
 				mode: 'stream',
 				input: transcript,
 				channel: VOICE_CHANNEL,
-				callback,
-				signal: context.signal,
-			}),
-		)
+				signal: turn.signal,
+				callback: {
+					...callback,
+					onEvent: (json) => {
+						const chunk = JSON.parse(json) as { type?: string; delta?: unknown }
+						if (chunk.type === 'text-delta' && typeof chunk.delta === 'string') reply += chunk.delta
+						else if (chunk.type?.startsWith('tool-')) usedTool = true
+						return callback.onEvent(json)
+					},
+				},
+			})
+			// Its speech was cut off but it ran to the end. Small talk the caller has moved past stays unsaid.
+			const stale = !usedTool && this.#spokenTurns.get(connection.id) !== heard
+			if (signal.aborted && !turn.signal.aborted && !stale) this.#announce(connection.id, reply)
+		})
 	}
 
 	override afterTranscribe(transcript: string, connection: Connection) {
@@ -3231,13 +3302,12 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Whether the turn can end before its sub-agents do: a member is in the chat to read the result when it
-	 * arrives. A voice call, the API, a schedule and a webhook need the answer inside the turn.
+	 * Whether the turn can end before its sub-agents do: a member is in the chat, or on a call, to get the
+	 * result when it arrives. The API, a schedule and a webhook need the answer inside the turn.
 	 */
 	#canRunInBackground() {
 		const channel = this.activeTurn?.channel
-		if (channel === VOICE_CHANNEL || channel === API_CHANNEL || channel === API_EVENT_CHANNEL)
-			return false
+		if (channel === API_CHANNEL || channel === API_EVENT_CHANNEL) return false
 		const metadata = this.messages.filter((m) => m.role === 'user').at(-1)?.metadata as
 			{ source?: unknown; webhookId?: unknown } | undefined
 		return metadata?.source !== 'schedule' && !metadata?.webhookId
@@ -4123,6 +4193,13 @@ export class HareChat extends VoiceThink<Env> {
 			})
 		} catch (error) {
 			this.#reportPostTurnFailure('hook', error)
+		}
+		// A background task's reply is not the answer to anything said, so a call hears it only from here.
+		const asked = this.messages.filter((m) => m.role === 'user').at(-1)?.metadata as
+			{ source?: unknown } | undefined
+		if (result.status === 'completed' && asked?.source === TASK_MESSAGE_SOURCE) {
+			const text = result.message.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ')
+			for (const connectionId of this.#calls.keys()) this.#announce(connectionId, text)
 		}
 		// Single push trigger point: only when a top-level turn completes with no connected client
 		// (a connected client already sees the reply; sub-agent child facets never push directly). An isolated

@@ -1954,7 +1954,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "disabled": false,
         "hint": null,
         "integer": true,
-        "label": "Think timeout (ms)",
+        "label": "Wait for the answer (ms)",
         "max": 120000,
         "min": 5000,
         "scale": 1,
