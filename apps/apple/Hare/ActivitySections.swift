@@ -57,6 +57,20 @@ struct ActivitySections: View {
 		if activity.hasDailyTokens {
 			Section("Tokens per Day") { TokensChart(days: activity.daily).equatable() }
 		}
+		if activity.totals.tokens > 0 {
+			Section {
+				HareAITokenUsageCard(
+					title: "Token Breakdown",
+					subtitle: "Last \(activity.days) days · \(ActivityFormat.count(activity.totals.runs, "run"))",
+					totals: activity.totals,
+					topAgents: activity.topAgents
+				)
+				.equatable()
+				.listRowInsets(EdgeInsets())
+				.listRowBackground(Color.clear)
+				.accessibilityIdentifier("homeTokenUsageCard")
+			}
+		}
 	}
 }
 
