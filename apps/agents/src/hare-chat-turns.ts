@@ -31,7 +31,9 @@ export interface HareTurnOutcomeRow {
  */
 export class HareTurnStore {
 	readonly #sql: SqlExec
+	readonly #activeRequests = new Set<string>()
 	#ready = false
+	#coldSwept = false
 
 	constructor(sql: SqlExec) {
 		this.#sql = sql
@@ -71,6 +73,7 @@ export class HareTurnStore {
 		startedAt?: number
 	}) {
 		this.ensureTable()
+		this.#activeRequests.add(input.requestId)
 		this.#sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, origin, started_at)
 			VALUES (${input.requestId}, ${input.versionId}, ${input.model}, ${input.origin}, ${input.startedAt ?? Date.now()})`
 	}
@@ -98,6 +101,7 @@ export class HareTurnStore {
 			this.#sql`UPDATE hare_turns SET status = ${input.status}, ended_at = ${endedAt}
 				WHERE request_id = ${input.requestId}`
 		}
+		this.#activeRequests.delete(input.requestId)
 	}
 
 	addCost(requestId: string, amountMicroUsd: number) {
@@ -114,9 +118,13 @@ export class HareTurnStore {
 
 	sweepIncomplete(endedAt = Date.now()): string[] {
 		this.ensureTable()
-		return this.#sql<{ requestId: string }>`UPDATE hare_turns
+		if (this.#coldSwept && this.#activeRequests.size === 0) return []
+		const swept = this.#sql<{ requestId: string }>`UPDATE hare_turns
 			SET status = 'interrupted', ended_at = ${endedAt} WHERE ended_at IS NULL
 			RETURNING request_id AS requestId`.map((r) => r.requestId)
+		this.#activeRequests.clear()
+		this.#coldSwept = true
+		return swept
 	}
 
 	setStructuredOutput(requestId: string, outputJson: string) {

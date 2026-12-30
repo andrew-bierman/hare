@@ -319,4 +319,60 @@ describe('Web offline cache (IndexedDB / TanStack DB persistence)', () => {
 				?.id,
 		).toBe('m3')
 	})
+
+	it('batches multi-key chat saves/evictions and stale query prunes via writeBatch', async () => {
+		const backing = createMemoryOfflineStore()
+		let batchCalls = 0
+		let setCalls = 0
+		let deleteCalls = 0
+		const store: OfflineKeyValueStore = {
+			get: (k) => backing.get(k),
+			set: (k, v) => {
+				setCalls += 1
+				return backing.set(k, v)
+			},
+			delete: (k) => {
+				deleteCalls += 1
+				return backing.delete(k)
+			},
+			writeBatch: (batch) => {
+				batchCalls += 1
+				return backing.writeBatch!(batch)
+			},
+			clear: () => backing.clear(),
+			entries: (p) => backing.entries(p),
+		}
+
+		let clock = 1_700_000_000_000
+		await saveCachedChatThread(
+			'user-1',
+			'agent-1',
+			{ messages: [makeMessage('m1', 'one')], times: { m1: 1 } },
+			{ store, now: () => clock, maxThreads: 1 },
+		)
+		clock += 1_000
+		await saveCachedChatThread(
+			'user-1',
+			'agent-2',
+			{ messages: [makeMessage('m2', 'two')], times: { m2: 2 } },
+			{ store, now: () => clock, maxThreads: 1 },
+		)
+		// Only meta:owner used store.set; thread + index + evicted thread used 2 writeBatch commits.
+		expect(setCalls).toBe(1)
+		expect(deleteCalls).toBe(0)
+		expect(batchCalls).toBe(2)
+		expect(await loadCachedChatThread('user-1', 'agent-1', { store, now: () => clock })).toBeNull()
+		expect(
+			(await loadCachedChatThread('user-1', 'agent-2', { store, now: () => clock }))?.messages[0]
+				?.id,
+		).toBe('m2')
+
+		// Corrupt entries prune in a single writeBatch call during hydrateOfflineQueries.
+		await backing.set('query:user-1:["orgs"]', 'corrupt-1')
+		await backing.set('query:user-1:["members","org-1"]', 'corrupt-2')
+		const qc = makeQueryClient()
+		await hydrateOfflineQueries(qc, { userId: 'user-1', store, now: () => clock })
+		expect(batchCalls).toBe(3)
+		expect(deleteCalls).toBe(0)
+	})
 })

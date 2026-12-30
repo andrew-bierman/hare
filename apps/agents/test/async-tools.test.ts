@@ -215,6 +215,7 @@ describe('async tool calls (#706)', () => {
 		>()
 
 		const createdIndexes: string[] = []
+		let pendingDeliverySelects = 0
 		const sql: SqlExec = ((strings: TemplateStringsArray, ...values: SqlValue[]) => {
 			const q = strings.join('?').replace(/\s+/g, ' ').trim()
 			if (q.startsWith('CREATE TABLE')) return []
@@ -299,6 +300,7 @@ describe('async tool calls (#706)', () => {
 				return []
 			}
 			if (q.includes('WHERE thread_id = ? AND delivery_pending = 1')) {
+				pendingDeliverySelects += 1
 				const threadId = values[0] as string
 				return [...rows.values()]
 					.filter((r) => r.threadId === threadId && r.deliveryPending === 1 && r.deliveryText)
@@ -351,6 +353,10 @@ describe('async tool calls (#706)', () => {
 		])
 		store.clearPendingDelivery('tool_a')
 		expect(store.listPendingDeliveries('t1')).toEqual([])
+		const selectsAfterDrain = pendingDeliverySelects
+		// Repeated idle checks on the drained thread skip SQLite SELECTs until queueDelivery invalidates.
+		expect(store.listPendingDeliveries('t1')).toEqual([])
+		expect(pendingDeliverySelects).toBe(selectsAfterDrain)
 		expect(createdIndexes).toEqual([
 			expect.stringContaining('hare_async_tools_thread_idx'),
 			expect.stringContaining('hare_async_tools_server_running_idx'),
