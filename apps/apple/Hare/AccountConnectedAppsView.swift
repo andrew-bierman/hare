@@ -11,6 +11,7 @@ struct AccountConnectedAppsView: View {
 	@State private var revokingConsentID: String?
 	@State private var pendingRevoke: ConnectedOAuthApp?
 	@State private var actionError: String?
+	@State private var revokeSuccessCount = 0
 
 	private var filteredApps: [ConnectedOAuthApp] {
 		let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -84,8 +85,32 @@ struct AccountConnectedAppsView: View {
 				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 				.frame(maxWidth: .infinity, maxHeight: .infinity)
 			} else {
-				ProgressView("Loading connected apps…")
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
+				HareSkeletonPlaceholder(isLoading: true) {
+					VStack(alignment: .leading, spacing: HareSpacing.md) {
+						HareCard {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								Text("Connected Application")
+									.font(HareTypography.headline)
+								Text("Authorized scopes and last updated")
+									.font(HareTypography.caption)
+							}
+							.frame(maxWidth: .infinity, alignment: .leading)
+						}
+						HareCard {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								Text("External MCP Client")
+									.font(HareTypography.headline)
+								Text("Organization access and token status")
+									.font(HareTypography.caption)
+							}
+							.frame(maxWidth: .infinity, alignment: .leading)
+						}
+					}
+					.padding(HareSpacing.lg)
+					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+				}
+				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+				.accessibilityLabel("Loading connected apps")
 			}
 		}
 		.navigationTitle("Connected Apps")
@@ -138,6 +163,7 @@ struct AccountConnectedAppsView: View {
 		} message: {
 			Text(actionError ?? "")
 		}
+		.hareSensoryFeedback(.success, trigger: revokeSuccessCount)
 		.sensoryFeedback(.error, trigger: actionError) { _, error in
 			error != nil
 		}
@@ -158,6 +184,7 @@ struct AccountConnectedAppsView: View {
 		defer { revokingConsentID = nil }
 		do {
 			try await model.revokeConnectedApp(consentId: app.consentId)
+			revokeSuccessCount += 1
 		} catch {
 			actionError = error.localizedDescription
 		}
@@ -215,6 +242,7 @@ struct JoinInviteSheet: View {
 	@State private var inviteInput: String
 	@State private var isAccepting = false
 	@State private var acceptError: String?
+	@State private var pasteFeedbackCount = 0
 	let isDeepLink: Bool
 	let onDismiss: () -> Void
 
@@ -246,6 +274,22 @@ struct JoinInviteSheet: View {
 						}
 						.disabled(isAccepting)
 						.accessibilityIdentifier("inviteLinkField")
+					HStack(spacing: HareSpacing.sm) {
+						PasteButton(payloadType: String.self) { items in
+							if let first = items.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+								!first.isEmpty
+							{
+								inviteInput = first
+								pasteFeedbackCount += 1
+							}
+						}
+						.buttonBorderShape(.capsule)
+						.disabled(isAccepting)
+						Spacer(minLength: HareSpacing.xs)
+						if resolvedInvitationID != nil {
+							HareBadge("Invite ready", systemImage: "checkmark.circle.fill", tone: .success)
+						}
+					}
 				} header: {
 					Text("Organization Invite")
 				} footer: {
@@ -263,6 +307,8 @@ struct JoinInviteSheet: View {
 				}
 			}
 			.formStyle(.grouped)
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
 			.navigationTitle("Join Organization")
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
@@ -286,6 +332,7 @@ struct JoinInviteSheet: View {
 							Task { await accept() }
 						}
 						.disabled(resolvedInvitationID == nil)
+						.keyboardShortcut(.return, modifiers: .command)
 						.accessibilityHint("Accepts the organization invite")
 						.accessibilityIdentifier("joinInviteConfirmButton")
 					}
@@ -293,6 +340,7 @@ struct JoinInviteSheet: View {
 			}
 			.interactiveDismissDisabled(isAccepting)
 			.duoDisablesVerticalToolbar()
+			.hareSensoryFeedback(.selection, trigger: pasteFeedbackCount)
 			.sensoryFeedback(.error, trigger: acceptError) { _, error in
 				error != nil
 			}

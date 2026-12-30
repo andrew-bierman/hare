@@ -24,6 +24,11 @@ struct SkillsSheet: View {
 	@State private var actionError: String?
 	@State private var editorTarget: SkillEditorTarget?
 	@State private var copyFeedbackCount = 0
+	@State private var deleteFeedbackCount = 0
+
+	private var summary: SkillsSummary {
+		SkillsSummary(skills: skills)
+	}
 
 	private var filteredSkills: [AgentSkill] {
 		let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -47,6 +52,14 @@ struct SkillsSheet: View {
 	var body: some View {
 		NavigationStack {
 			List {
+				if !skills.isEmpty {
+					Section {
+						SkillsSummaryCard(summary: summary)
+							.equatable()
+							.listRowInsets(EdgeInsets(top: HareSpacing.xs, leading: 0, bottom: HareSpacing.xs, trailing: 0))
+							.listRowBackground(Color.clear)
+					}
+				}
 				Section {
 					if skills.count > 1 {
 						Picker("Author", selection: $authorFilter) {
@@ -57,7 +70,19 @@ struct SkillsSheet: View {
 						.pickerStyle(.segmented)
 						.accessibilityLabel("Filter skills by author")
 					}
-					if !skills.isEmpty && filteredSkills.isEmpty {
+					if skills.isEmpty && isLoading {
+						ForEach(0..<3, id: \.self) { _ in
+							HareSkeletonPlaceholder {
+								VStack(alignment: .leading, spacing: HareSpacing.xs) {
+									Text("/skill-name")
+										.font(HareTypography.headline.monospaced())
+									Text("Reusable agent skill description")
+										.font(HareTypography.caption)
+								}
+								.padding(.vertical, HareSpacing.xs)
+							}
+						}
+					} else if !skills.isEmpty && filteredSkills.isEmpty {
 						VStack(alignment: .leading, spacing: HareSpacing.sm) {
 							Text("No skills match the current filter.")
 								.font(HareTypography.callout)
@@ -118,20 +143,19 @@ struct SkillsSheet: View {
 				}
 			}
 			.searchable(text: $searchQuery, prompt: "Search skills")
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
+			.refreshable { await load() }
 			.overlay {
-				if skills.isEmpty {
-					if isLoading {
-						ProgressView("Loading Skills…")
-					} else if loadError == nil {
-						ContentUnavailableView {
-							Label("No Skills Yet", systemImage: "sparkles")
-						} description: {
-							Text("Ask this agent to save a reusable workflow, or create one here.")
-						} actions: {
-							if canEdit {
-								Button("Add Skill", systemImage: "plus") {
-									editorTarget = SkillEditorTarget(id: "new", skill: nil)
-								}
+				if skills.isEmpty && !isLoading && loadError == nil {
+					ContentUnavailableView {
+						Label("No Skills Yet", systemImage: "sparkles")
+					} description: {
+						Text("Ask this agent to save a reusable workflow, or create one here.")
+					} actions: {
+						if canEdit {
+							Button("Add Skill", systemImage: "plus") {
+								editorTarget = SkillEditorTarget(id: "new", skill: nil)
 							}
 						}
 					}
@@ -175,6 +199,7 @@ struct SkillsSheet: View {
 			}
 			.hareSensoryFeedback(.selection, trigger: authorFilter)
 			.hareSensoryFeedback(.selection, trigger: copyFeedbackCount)
+			.hareSensoryFeedback(.success, trigger: deleteFeedbackCount)
 			.sensoryFeedback(.error, trigger: actionError) { _, error in
 				error != nil
 			}
@@ -203,10 +228,61 @@ struct SkillsSheet: View {
 	private func delete(_ skill: AgentSkill) async {
 		do {
 			_ = try await app.client.deleteAgentSkill(orgId: orgID, agentId: agent.id, slug: skill.slug)
+			deleteFeedbackCount += 1
 			await load()
 		} catch {
 			actionError = error.localizedDescription
 		}
+	}
+}
+
+private struct SkillsSummary: Equatable {
+	let total: Int
+	let agentAuthored: Int
+	let adminAuthored: Int
+
+	init(skills: [AgentSkill]) {
+		self.total = skills.count
+		var agentCount = 0
+		for skill in skills where skill.authoredBy == .agent {
+			agentCount += 1
+		}
+		self.agentAuthored = agentCount
+		self.adminAuthored = skills.count - agentCount
+	}
+}
+
+private struct SkillsSummaryCard: View, Equatable {
+	let summary: SkillsSummary
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.summary == rhs.summary
+	}
+
+	var body: some View {
+		HStack(spacing: HareSpacing.sm) {
+			Image(systemName: "sparkles")
+				.foregroundStyle(HareColors.accent)
+				.accessibilityHidden(true)
+			Text("\(summary.total) \(summary.total == 1 ? "skill" : "skills")")
+				.font(HareTypography.subheadline.weight(.medium))
+				.monospacedDigit()
+			Spacer(minLength: HareSpacing.xs)
+			if summary.agentAuthored > 0 {
+				HareBadge("\(summary.agentAuthored) agent", tone: .info)
+			}
+			if summary.adminAuthored > 0 {
+				HareBadge("\(summary.adminAuthored) admin", tone: .neutral)
+			}
+		}
+		.padding(.horizontal, HareSpacing.md)
+		.padding(.vertical, HareSpacing.sm)
+		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.md)
+		.overlay(
+			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+				.strokeBorder(HareColors.separator.opacity(0.3))
+		)
+		.accessibilityElement(children: .combine)
 	}
 }
 
