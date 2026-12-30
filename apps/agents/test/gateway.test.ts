@@ -3,6 +3,7 @@ import {
 	answeredAsMiddleware,
 	buildAIOptions,
 	compactGatewayMetadata,
+	customProviderFetch,
 	DEFAULT_GATEWAY_HEADERS,
 	resolveGatewayId,
 } from '../src/gateway'
@@ -114,5 +115,129 @@ describe('gateway helpers', () => {
 		expect((parts[1] as { providerMetadata: unknown }).providerMetadata).toEqual({
 			cloudflare: { cached: true, model: 'anthropic/claude-sonnet-4-5' },
 		})
+	})
+})
+
+describe('customProviderFetch', () => {
+	const URL_IN = 'https://api.minimax.io/v1/chat/completions'
+	const init = { method: 'POST', headers: { authorization: 'Bearer org-key' }, body: '{}' }
+	const setup = (answer: () => Promise<Response>) => {
+		const bindingFetch = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(answer)
+		const binding = { fetch: bindingFetch } as unknown as Ai
+		const gateway = buildAIOptions({
+			binding,
+			env: { AI_GATEWAY_ID: 'hare-test' },
+			requestTimeoutMs: 30_000,
+			metadata: { orgId: 'org_1', credential: 'byok' },
+			eventId: 'turn_1',
+			maxAttempts: 1,
+		}).gateway!
+		const direct = vi.fn(async () => new Response('direct'))
+		const onLogId = vi.fn()
+		const send = customProviderFetch({
+			binding,
+			gateway,
+			provider: 'custom-minimax',
+			onLogId,
+			direct: direct as unknown as typeof fetch,
+		})
+		return { bindingFetch, direct, onLogId, send }
+	}
+	const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => {})
+
+	it('sends the vendor request to the gateway custom provider, with the org key and the gateway options', async () => {
+		const { bindingFetch, direct, onLogId, send } = setup(
+			async () => new Response('{}', { headers: { 'cf-aig-log-id': 'log_1' } }),
+		)
+		const response = await send(URL_IN, init)
+		expect(response.status).toBe(200)
+		const [url, sent] = bindingFetch.mock.calls[0]!
+		expect(url).toBe(
+			'https://workers-binding.ai/ai-gateway/gateways/hare-test/custom-minimax/v1/chat/completions',
+		)
+		const headers = new Headers(sent?.headers)
+		expect(headers.get('authorization')).toBe('Bearer org-key')
+		expect(headers.get('cf-aig-collect-log-payload')).toBe('false')
+		expect(JSON.parse(headers.get('cf-aig-metadata')!)).toEqual({
+			orgId: 'org_1',
+			credential: 'byok',
+		})
+		expect(headers.get('cf-aig-event-id')).toBe('turn_1')
+		expect(headers.get('cf-aig-request-timeout')).toBe('30000')
+		expect(headers.get('cf-aig-max-attempts')).toBe('1')
+		expect(sent?.body).toBe('{}')
+		expect(onLogId).toHaveBeenCalledWith('log_1')
+		expect(direct).not.toHaveBeenCalled()
+	})
+
+	it('calls the provider directly when the binding cannot be reached', async () => {
+		const error = quiet()
+		const { direct, onLogId, send } = setup(async () => {
+			throw new Error('binding down')
+		})
+		expect(await (await send(URL_IN, init)).text()).toBe('direct')
+		expect(direct).toHaveBeenCalledWith(URL_IN, init)
+		expect(onLogId).toHaveBeenCalledWith(undefined)
+		error.mockRestore()
+	})
+
+	it('calls the provider directly when the gateway itself refuses the request', async () => {
+		const error = quiet()
+		const { direct, onLogId, send } = setup(async () =>
+			Response.json(
+				{ success: false, error: [{ code: 2001, message: 'no such provider' }] },
+				{ status: 400 },
+			),
+		)
+		expect(await (await send(URL_IN, init)).text()).toBe('direct')
+		expect(direct).toHaveBeenCalledWith(URL_IN, init)
+		expect(onLogId).toHaveBeenCalledWith(undefined)
+		error.mockRestore()
+	})
+
+	it("returns the provider's own error as it is", async () => {
+		const { direct, send } = setup(async () =>
+			Response.json({ error: { message: 'insufficient balance' } }, { status: 402 }),
+		)
+		const response = await send(URL_IN, init)
+		expect(response.status).toBe(402)
+		expect(await response.json()).toEqual({ error: { message: 'insufficient balance' } })
+		expect(direct).not.toHaveBeenCalled()
+	})
+
+	it('does not retry a call that was cancelled', async () => {
+		const { direct, send } = setup(async () => {
+			throw new Error('aborted')
+		})
+		const controller = new AbortController()
+		controller.abort()
+		await expect(send(URL_IN, { ...init, signal: controller.signal })).rejects.toThrow('aborted')
+		expect(direct).not.toHaveBeenCalled()
+	})
+})
+
+describe('answeredAsMiddleware log id', () => {
+	const generate = (mw: ReturnType<typeof answeredAsMiddleware>, cloudflare: object) =>
+		mw.wrapGenerate!({
+			doGenerate: vi.fn().mockResolvedValue({ text: 'ok', providerMetadata: { cloudflare } }),
+			doStream: vi.fn(),
+			params: {} as never,
+			model: {} as never,
+		})
+
+	it('reports the gateway log id of a leg whose client never sees the gateway', async () => {
+		const gen = await generate(
+			answeredAsMiddleware('minimax/M', () => 'log_9'),
+			{},
+		)
+		expect(gen.providerMetadata).toEqual({ cloudflare: { model: 'minimax/M', logId: 'log_9' } })
+	})
+
+	it('keeps a log id the provider reported itself', async () => {
+		const gen = await generate(
+			answeredAsMiddleware('minimax/M', () => 'log_9'),
+			{ logId: 'log_own' },
+		)
+		expect(gen.providerMetadata).toEqual({ cloudflare: { model: 'minimax/M', logId: 'log_own' } })
 	})
 })

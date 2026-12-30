@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { LanguageModel } from 'ai'
 import {
+	byokFallbackApplies,
 	byokProviderOf,
 	buildVendorModel,
 	ByokError,
 	DEFAULT_MINIMAX_BASE_URL,
 	byokReasoningSettings,
+	gatewayCustomProviderOf,
 	resolveByokLeg,
 	type ByokKeyState,
 	vendorModelId,
@@ -339,5 +341,38 @@ describe('resolveGatewayId and buildAIOptions', () => {
 			metadata: {},
 		})
 		expect(opts.gateway?.id).toBe('tern')
+	})
+})
+
+describe('gatewayCustomProviderOf', () => {
+	const env = { AI_GATEWAY_MINIMAX_PROVIDER: 'minimax' }
+	const leg = { provider: 'minimax', apiKey: 'k' }
+
+	it('names the gateway custom provider for MiniMax on the org key', () => {
+		expect(gatewayCustomProviderOf(leg, env)).toBe('custom-minimax')
+		expect(gatewayCustomProviderOf(leg, { AI_GATEWAY_MINIMAX_PROVIDER: 'custom-minimax' })).toBe(
+			'custom-minimax',
+		)
+	})
+
+	it('has none when the deployment names no provider, or the leg is not MiniMax at its own endpoint', () => {
+		expect(gatewayCustomProviderOf(leg, {})).toBeUndefined()
+		expect(gatewayCustomProviderOf(leg, { AI_GATEWAY_MINIMAX_PROVIDER: ' ' })).toBeUndefined()
+		expect(
+			gatewayCustomProviderOf({ ...leg, baseUrl: 'https://api-us.minimax.io/v1' }, env),
+		).toBeUndefined()
+		expect(gatewayCustomProviderOf({ ...leg, apiKey: null }, env)).toBeUndefined()
+		expect(gatewayCustomProviderOf({ provider: 'openai', apiKey: 'k' }, env)).toBeUndefined()
+	})
+})
+
+describe('byokFallbackApplies', () => {
+	const own = { provider: 'minimax', apiKey: 'k' }
+
+	it('lets a credits chat model fall back, and an own-key one only to another own-key model', () => {
+		expect(byokFallbackApplies({})).toBe(true)
+		expect(byokFallbackApplies({ fallback: own })).toBe(true)
+		expect(byokFallbackApplies({ primary: own, fallback: own })).toBe(true)
+		expect(byokFallbackApplies({ primary: own })).toBe(false)
 	})
 })
