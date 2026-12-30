@@ -61,6 +61,8 @@ async function resolveJwksVerifier(
 const CLASS_TO_SEGMENT = new Map<string, string>(
 	Object.entries(CONNECT_CLASSES).map(([segment, className]) => [className, segment]),
 )
+const VERIFY_ALGORITHMS = ['EdDSA']
+const REQUIRED_CLAIMS = ['exp', 'sub', 'oid', 'aid', 'cls', 'do']
 
 const forbidden = () => new Response('Forbidden', { status: 403 })
 
@@ -103,12 +105,15 @@ export async function authorize(
 ): Promise<Request | Response> {
 	const issuer = env.HARE_WEB_ORIGIN
 	if (!issuer) return forbidden()
+	const mayBeOAuthCallback = request.method === 'GET' && !request.headers.get('upgrade')
+	const origin = request.headers.get('origin')
+	// Reject mismatched Origin before parsing the URL when the request cannot be an OAuth callback.
+	if (!mayBeOAuthCallback && origin && origin !== issuer) return forbidden()
 	const url = new URL(request.url)
 	// No identity headers: the callback acts for whoever started the sign-in, which `state` already names.
-	if (isOAuthCallback(request, url, route))
+	if (mayBeOAuthCallback && isOAuthCallback(request, url, route))
 		return new Request(request, { headers: withoutHareHeaders(request) })
 	// Browsers always send Origin on a WebSocket upgrade; native clients and same-origin GETs may not.
-	const origin = request.headers.get('origin')
 	if (origin && origin !== issuer) return forbidden()
 
 	const token = url.searchParams.get(CONNECT_TOKEN_PARAM)
@@ -116,8 +121,8 @@ export async function authorize(
 	const verifyOptions = {
 		issuer,
 		audience: CONNECT_AUDIENCE,
-		algorithms: ['EdDSA'],
-		requiredClaims: ['exp', 'sub', 'oid', 'aid', 'cls', 'do'],
+		algorithms: VERIFY_ALGORITHMS,
+		requiredClaims: REQUIRED_CLAIMS,
 	}
 	let claims: ConnectClaims
 	try {

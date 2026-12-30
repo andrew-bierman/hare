@@ -7,6 +7,8 @@ const LIVE_PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.Bid
 const AUDIO_FRAME_PREFIX = '{"realtimeInput":{"audio":{"data":"'
 const AUDIO_FRAME_SUFFIX = '","mimeType":"audio/pcm;rate=16000"}}}'
 const AUDIO_STREAM_END_FRAME = '{"realtimeInput":{"audioStreamEnd":true}}'
+const TRAILING_SLASH_RE = /\/+$/
+const API_VERSION_SUFFIX_RE = /\/v1(?:alpha|beta)$/
 const textDecoder = new TextDecoder()
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -43,9 +45,9 @@ export function geminiLiveUrl(options: {
 	const base = parseBaseUrl(options.baseUrl?.trim() || DEFAULT_BASE_URL)
 	// Base URLs are stored in the AI SDK's form, which ends in the REST API version; the socket path has its own.
 	const prefix = base.pathname
-		.replace(/\/+$/, '')
-		.replace(/\/v1(?:alpha|beta)$/, '')
-		.replace(/\/+$/, '')
+		.replace(TRAILING_SLASH_RE, '')
+		.replace(API_VERSION_SUFFIX_RE, '')
+		.replace(TRAILING_SLASH_RE, '')
 	const query = options.apiKey ? `?key=${encodeURIComponent(options.apiKey)}` : ''
 	// Workers open outbound sockets with `fetch`, which takes https: and not wss:.
 	return `https://${base.host}${prefix}${LIVE_PATH}${query}`
@@ -136,6 +138,14 @@ export interface GeminiLiveVadConfig {
 }
 
 const GEMINI_SCHEMA_FORMATS = new Set(['enum', 'date-time', 'int32', 'int64', 'float', 'double'])
+const NUMERIC_SCHEMA_KEYS = [
+	'minItems',
+	'maxItems',
+	'minLength',
+	'maxLength',
+	'minimum',
+	'maximum',
+] as const
 
 /**
  * Converts a JSON Schema object (e.g. from Zod v4 `asSchema(...).jsonSchema`) into the strict OpenAPI 3.0
@@ -148,11 +158,20 @@ export function sanitizeGeminiSchema(schema: unknown): Record<string, unknown> {
 
 	// Collapse Zod `.nullable()` union `{ anyOf: [T, { type: 'null' }] }` into `{ ...T, nullable: true }`.
 	if (Array.isArray(schema.anyOf)) {
-		const branches = schema.anyOf.filter(isRecord)
-		const nonNull = branches.filter((b) => b.type !== 'null')
-		const hasNull = nonNull.length < branches.length
-		if (hasNull && nonNull.length === 1) {
-			const collapsed = sanitizeGeminiSchema(nonNull[0])
+		let hasNull = false
+		let singleNonNull: Record<string, unknown> | undefined
+		let nonNullCount = 0
+		for (const item of schema.anyOf) {
+			if (!isRecord(item)) continue
+			if (item.type === 'null') {
+				hasNull = true
+			} else {
+				nonNullCount += 1
+				if (nonNullCount === 1) singleNonNull = item
+			}
+		}
+		if (hasNull && nonNullCount === 1 && singleNonNull) {
+			const collapsed = sanitizeGeminiSchema(singleNonNull)
 			if (typeof schema.description === 'string' && !collapsed.description) {
 				collapsed.description = schema.description
 			}
@@ -166,10 +185,15 @@ export function sanitizeGeminiSchema(schema: unknown): Record<string, unknown> {
 	if (typeof schema.type === 'string') {
 		out.type = schema.type
 	} else if (Array.isArray(schema.type)) {
-		const types = schema.type.filter((t): t is string => typeof t === 'string')
-		const nonNull = types.filter((t) => t !== 'null')
-		if (nonNull[0]) out.type = nonNull[0]
-		if (nonNull.length < types.length) out.nullable = true
+		let firstNonNull: string | undefined
+		let hasNull = false
+		for (const t of schema.type) {
+			if (typeof t !== 'string') continue
+			if (t === 'null') hasNull = true
+			else if (firstNonNull === undefined) firstNonNull = t
+		}
+		if (firstNonNull) out.type = firstNonNull
+		if (hasNull) out.nullable = true
 	}
 
 	if (typeof schema.description === 'string') out.description = schema.description
@@ -187,8 +211,9 @@ export function sanitizeGeminiSchema(schema: unknown): Record<string, unknown> {
 
 	if (isRecord(schema.properties)) {
 		const props: Record<string, unknown> = {}
-		for (const [key, value] of Object.entries(schema.properties)) {
-			props[key] = sanitizeGeminiSchema(value)
+		for (const key in schema.properties) {
+			if (!Object.hasOwn(schema.properties, key)) continue
+			props[key] = sanitizeGeminiSchema(schema.properties[key])
 		}
 		out.properties = props
 		if (Array.isArray(schema.required)) {
@@ -207,18 +232,14 @@ export function sanitizeGeminiSchema(schema: unknown): Record<string, unknown> {
 	}
 
 	if (Array.isArray(schema.anyOf)) {
-		const branches = schema.anyOf.filter(isRecord).map((b) => sanitizeGeminiSchema(b))
+		const branches: Record<string, unknown>[] = []
+		for (const b of schema.anyOf) {
+			if (isRecord(b)) branches.push(sanitizeGeminiSchema(b))
+		}
 		if (branches.length > 0) out.anyOf = branches
 	}
 
-	for (const key of [
-		'minItems',
-		'maxItems',
-		'minLength',
-		'maxLength',
-		'minimum',
-		'maximum',
-	] as const) {
+	for (const key of NUMERIC_SCHEMA_KEYS) {
 		if (typeof schema[key] === 'number' && Number.isFinite(schema[key])) {
 			out[key] = schema[key]
 		}
@@ -350,14 +371,15 @@ export function parseLiveServerFrame(data: string | ArrayBuffer): GeminiLiveAgen
 		}
 	}
 	if (isRecord(frame.toolCall) && Array.isArray(frame.toolCall.functionCalls)) {
-		const calls = frame.toolCall.functionCalls
-			.filter(isRecord)
-			.filter((c) => typeof c.name === 'string')
-			.map((c) => ({
+		const calls: Array<{ id: string; name: string; args: Record<string, unknown> }> = []
+		for (const c of frame.toolCall.functionCalls) {
+			if (!isRecord(c) || typeof c.name !== 'string') continue
+			calls.push({
 				id: typeof c.id === 'string' ? c.id : '',
-				name: c.name as string,
+				name: c.name,
 				args: isRecord(c.args) ? c.args : {},
-			}))
+			})
+		}
 		if (calls.length > 0) events.push({ type: 'tool-call', calls })
 	}
 	if (isRecord(frame.toolCallCancellation) && Array.isArray(frame.toolCallCancellation.ids)) {

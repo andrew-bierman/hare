@@ -220,9 +220,13 @@ class GeminiLiveSession implements TranscriberSession {
 	}
 
 	#sendBacklog(connection: Connection): void {
+		let sentAny = false
 		for (let chunk = this.#backlog.peekUnsent(); chunk; chunk = this.#backlog.peekUnsent()) {
 			if (!this.#send({ connection, frame: audioFrame(chunk) })) return
 			this.#backlog.sent++
+			sentAny = true
+		}
+		if (sentAny) {
 			clearTimeout(this.#idleTimer)
 			this.#idleTimer = setTimeout(() => {
 				this.#send({ connection, frame: audioStreamEndFrame() })
@@ -309,7 +313,9 @@ class GeminiLiveSession implements TranscriberSession {
 	}
 
 	#text(): string {
-		return [...this.#finals, this.#interim].join(' ').trim()
+		if (this.#finals.length === 0) return this.#interim
+		if (!this.#interim) return this.#finals.join(' ')
+		return `${this.#finals.join(' ')} ${this.#interim}`
 	}
 
 	#resetUtterance(): void {

@@ -57,6 +57,8 @@ interface MiniMaxT2AResponse {
 	base_resp?: { status_code?: unknown } | null
 }
 
+const TRAILING_SLASH_RE = /\/+$/
+
 /** Synthesizes speech via MiniMax's native `POST /v1/t2a_v2` endpoint. */
 async function synthesizeMiniMax(options: {
 	modelId: string
@@ -66,8 +68,10 @@ async function synthesizeMiniMax(options: {
 	fetch?: typeof fetch
 	signal?: AbortSignal
 }): Promise<Uint8Array> {
-	const base = (options.leg.baseUrl?.trim() || DEFAULT_MINIMAX_BASE_URL).replace(/\/+$/, '')
-	const send = options.fetch ?? ((input, init) => fetch(input, init))
+	const base = (options.leg.baseUrl?.trim() || DEFAULT_MINIMAX_BASE_URL).replace(
+		TRAILING_SLASH_RE,
+		'',
+	)
 	const headers: Record<string, string> = {
 		'content-type': 'application/json',
 		...(options.leg.apiKey && { authorization: `Bearer ${options.leg.apiKey}` }),
@@ -76,7 +80,8 @@ async function synthesizeMiniMax(options: {
 			gatewayToken: options.leg.gatewayToken,
 		}),
 	}
-	const response = await send(`${base}/t2a_v2`, {
+	const url = `${base}/t2a_v2`
+	const init: RequestInit = {
 		method: 'POST',
 		headers,
 		signal: options.signal,
@@ -98,7 +103,8 @@ async function synthesizeMiniMax(options: {
 			},
 			output_format: 'hex',
 		}),
-	})
+	}
+	const response = options.fetch ? await options.fetch(url, init) : await fetch(url, init)
 	if (!response.ok) {
 		await response.body?.cancel().catch(() => {})
 		throw Object.assign(new Error('MiniMax TTS HTTP error'), { statusCode: response.status })
@@ -226,6 +232,10 @@ export class UtteranceSTT implements Transcriber {
 
 	createSession(callbacks: TranscriberSessionOptions = {}): TranscriberSession {
 		const { modelId, model, keyterms = [] } = this.#options
+		const providerOptions =
+			model.provider.startsWith('openai') && keyterms.length > 0
+				? { openai: { prompt: keyterms.join(', ') } }
+				: undefined
 		return new UtteranceSession({
 			callbacks,
 			label: `Speech-to-text with ${modelId}`,
@@ -234,10 +244,7 @@ export class UtteranceSTT implements Transcriber {
 					audio,
 					mediaType: 'audio/wav',
 					abortSignal,
-					...(model.provider.startsWith('openai') &&
-						keyterms.length > 0 && {
-							providerOptions: { openai: { prompt: keyterms.join(', ') } },
-						}),
+					...(providerOptions ? { providerOptions } : {}),
 				})
 				return text
 			},
@@ -245,13 +252,16 @@ export class UtteranceSTT implements Transcriber {
 	}
 }
 
+const CHUNK_COMPACT_THRESHOLD = 64
+
 class UtteranceSession implements TranscriberSession {
 	readonly #label: string
 	readonly #transcribe: (audio: Uint8Array, signal: AbortSignal) => Promise<string>
 	readonly #abort = new AbortController()
 	/** Emptied when the session ends, which silences transcriptions still running. */
 	#callbacks: TranscriberSessionOptions
-	#chunks: Uint8Array[] = []
+	#chunks: Array<Uint8Array | undefined> = []
+	#head = 0
 	#bytes = 0
 	#speaking = false
 	/** Speech heard before the utterance starts, then silence heard since it was last spoken. */
@@ -314,14 +324,23 @@ class UtteranceSession implements TranscriberSession {
 			return
 		}
 		const keep = (PRE_ROLL_MS + START_MS) * BYTES_PER_MS
-		while (this.#chunks.length > 1 && this.#bytes - this.#chunks[0]!.byteLength >= keep)
-			this.#bytes -= this.#chunks.shift()!.byteLength
+		while (this.#chunks.length - this.#head > 1) {
+			const first = this.#chunks[this.#head]
+			if (!first || this.#bytes - first.byteLength < keep) break
+			this.#bytes -= first.byteLength
+			this.#chunks[this.#head] = undefined
+			this.#head += 1
+		}
+		if (this.#head >= CHUNK_COMPACT_THRESHOLD && this.#head * 2 >= this.#chunks.length) {
+			this.#chunks = this.#chunks.slice(this.#head)
+			this.#head = 0
+		}
 	}
 
 	/** Ends the utterance and queues it for transcription. */
 	#finish(): void {
 		if (!this.#speaking) return
-		const audio = wavFile(this.#chunks)
+		const audio = wavFile(this.#chunks, this.#head, this.#bytes)
 		this.#reset()
 		// A handler that throws must not leave the queue rejected, which would skip every later utterance.
 		this.#queue = this.#queue
@@ -355,6 +374,7 @@ class UtteranceSession implements TranscriberSession {
 	#reset(): void {
 		clearTimeout(this.#idleTimer)
 		this.#chunks = []
+		this.#head = 0
 		this.#bytes = 0
 		this.#speaking = false
 		this.#voicedMs = 0
@@ -375,22 +395,25 @@ function loudness(pcm: Uint8Array): number {
 	if (IS_LITTLE_ENDIAN && (pcm.byteOffset & 1) === 0) {
 		const samples = new Int16Array(pcm.buffer, pcm.byteOffset, sampleCount)
 		for (let i = 0; i < sampleCount; i++) {
-			const normalized = samples[i] * INV_INT16_MAX
-			sum += normalized * normalized
+			const s = samples[i]
+			sum += s * s
 		}
 	} else {
 		const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength)
 		for (let i = 0; i < pcm.byteLength; i += 2) {
-			const normalized = view.getInt16(i, true) * INV_INT16_MAX
-			sum += normalized * normalized
+			const s = view.getInt16(i, true)
+			sum += s * s
 		}
 	}
-	return Math.sqrt(sum / sampleCount)
+	return Math.sqrt(sum / sampleCount) * INV_INT16_MAX
 }
 
 /** 16 kHz mono 16-bit PCM as a WAV file. */
-function wavFile(chunks: readonly Uint8Array[]): Uint8Array {
-	const size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0)
+function wavFile(
+	chunks: readonly (Uint8Array | undefined)[],
+	head: number,
+	size: number,
+): Uint8Array {
 	const file = new Uint8Array(44 + size)
 	const view = new DataView(file.buffer)
 	file.set(WAV_TAG_RIFF, 0)
@@ -406,7 +429,9 @@ function wavFile(chunks: readonly Uint8Array[]): Uint8Array {
 	file.set(WAV_TAG_DATA, 36)
 	view.setUint32(40, size, true)
 	let offset = 44
-	for (const chunk of chunks) {
+	for (let i = head; i < chunks.length; i++) {
+		const chunk = chunks[i]
+		if (!chunk) continue
 		file.set(chunk, offset)
 		offset += chunk.byteLength
 	}
