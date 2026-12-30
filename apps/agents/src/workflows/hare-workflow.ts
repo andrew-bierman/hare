@@ -18,6 +18,7 @@ import { truncateText } from './template'
 
 /** Larger structured output fails the step: cut JSON would mislead the steps that read it. */
 const MAX_OUTPUT_BYTES = 128 * 1024
+const textEncoder = new TextEncoder()
 
 /** Reports outlast a deploy, during which the agent may still run the old code for five minutes. */
 const REPORT = {
@@ -143,14 +144,20 @@ export class HareWorkflow extends AgentWorkflow<
 		const { params, node, prompt } = options
 		const { runId, owner } = params
 		const stepId = node.id
-		const begun = await this.#begin({ runId, stepId, status: 'running' })
+		// Overlap the DO step-begin RPC with the D1 membership lookup; preserve `ended` short-circuit precedence.
+		const [begun, roleResult] = await Promise.all([
+			this.#begin({ runId, stepId, status: 'running' }),
+			memberRoleForOrg(createDb(this.env.DB), {
+				organizationId: owner.orgId,
+				userId: owner.userId,
+			}).then(
+				(role) => ({ ok: true as const, role }),
+				(error: unknown) => ({ ok: false as const, error }),
+			),
+		])
 		if (begun.state === 'ended') return begun.value
-
-		const role = await memberRoleForOrg(createDb(this.env.DB), {
-			organizationId: owner.orgId,
-			userId: owner.userId,
-		})
-		if (role === null)
+		if (!roleResult.ok) throw roleResult.error
+		if (roleResult.role === null)
 			return { ok: false, error: 'The member who started this run has left the organization.' }
 
 		const run = await executeAgentRun(
@@ -166,7 +173,7 @@ export class HareWorkflow extends AgentWorkflow<
 		if (!run.ok) return { ok: false, error: safeError(run.message, this.env) }
 		const { status, outputJson, costMicroUsd } = run.result
 		if (status !== 'completed') throw new Error('The agent turn was stopped before it finished.')
-		if (outputJson !== null && new TextEncoder().encode(outputJson).length > MAX_OUTPUT_BYTES)
+		if (outputJson !== null && textEncoder.encode(outputJson).length > MAX_OUTPUT_BYTES)
 			return {
 				ok: false,
 				error: `The structured output is larger than ${MAX_OUTPUT_BYTES / 1024} KiB.`,
