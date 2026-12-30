@@ -256,7 +256,8 @@ export function UsageSummarySection({
 							<TableBody>
 								{rankedAgents.map((row) => (
 									<TableRow key={row.agentId}>
-										<TableCell>
+										{/* Wraps, so a long name never pushes the spend column out of view. */}
+										<TableCell className="whitespace-normal break-words">
 											<Link
 												to="/chat/$agentId"
 												params={{ agentId: row.agentId }}

@@ -37,6 +37,7 @@ import { useMembersLive } from '@/lib/db'
 import { prefetchOnClient } from '@/lib/route-prefetch'
 
 export const Route = createFileRoute('/_app/members')({
+	head: () => ({ meta: [{ title: 'Members · Hare' }] }),
 	loader: ({ context }) => {
 		const orgId = context.session.session.activeOrganizationId
 		if (!orgId) return null

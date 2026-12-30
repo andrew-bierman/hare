@@ -3,6 +3,7 @@ import { AgentsPage } from '@/components/agents-page'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 
 export const Route = createFileRoute('/_app/agents')({
+	head: () => ({ meta: [{ title: 'Agents · Hare' }] }),
 	loader: ({ context }) => {
 		const orgId = context.session.session.activeOrganizationId
 		if (!orgId) return null
