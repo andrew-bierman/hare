@@ -28,7 +28,18 @@ struct ChatContextSheet: View {
 			Group {
 				switch selectedTab {
 				case .memory:
-					AgentMemoryEditorForm(session: session, enabled: true, maxTokens: nil)
+					VStack(spacing: 0) {
+						if let capacity = session.contextWindow, capacity > 0 {
+							ChatContextWindowBar(
+								breakdown: ContextUsageEstimator.estimateBreakdown(
+									inTranscript: session.shown,
+									capacity: capacity
+								)
+							)
+							.equatable()
+						}
+						AgentMemoryEditorForm(session: session, enabled: true, maxTokens: nil)
+					}
 				case .apps:
 					ConnectedAppsListContent(session: session)
 				}
@@ -83,5 +94,39 @@ struct ChatContextSheet: View {
 		#if os(macOS)
 			.frame(minWidth: 460, minHeight: 380)
 		#endif
+	}
+}
+
+private struct ChatContextWindowBar: View, Equatable {
+	let breakdown: ContextUsageBreakdown
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.breakdown == rhs.breakdown
+	}
+
+	var body: some View {
+		HStack(spacing: HareSpacing.sm) {
+			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+				Text("Context Window")
+					.font(HareTypography.caption.weight(.semibold))
+				Text("Tap meter for category breakdown")
+					.font(HareTypography.caption2)
+					.foregroundStyle(.secondary)
+			}
+			Spacer(minLength: HareSpacing.sm)
+			HareAIContextMeter(
+				system: breakdown.system,
+				history: breakdown.history,
+				tools: breakdown.tools,
+				output: breakdown.output,
+				capacity: breakdown.capacity
+			)
+			.equatable()
+		}
+		.padding(.horizontal, HareSpacing.lg)
+		.padding(.vertical, HareSpacing.sm)
+		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.md)
+		.padding(.horizontal, HareSpacing.lg)
+		.padding(.top, HareSpacing.sm)
 	}
 }
