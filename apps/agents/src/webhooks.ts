@@ -67,6 +67,7 @@ async function readBoundedBody(request: Request, maxBytes: number): Promise<stri
 	} finally {
 		reader.releaseLock()
 	}
+	if (chunks.length === 1 && chunks[0]) return decoder.decode(chunks[0])
 	const combined = new Uint8Array(total)
 	let offset = 0
 	for (const chunk of chunks) {
@@ -134,8 +135,24 @@ export async function handleWebhookRequest(
 	})
 	if (endpointLimited) return endpointLimited
 
-	// Defense in depth: verify the agent still exists, is active, and belongs to the endpoint's org.
-	const agent = await loadAgentTurn(db, endpoint.agentId)
+	// Defense in depth: verify the agent still exists, is active, and belongs to the endpoint's org,
+	// overlapping D1 lookup with local AES-GCM secret decryption while keeping agent check precedence.
+	const [agent, decrypted] = await Promise.all([
+		loadAgentTurn(db, endpoint.agentId),
+		decryptWebhookSecret({
+			kek,
+			ciphertext: endpoint.secretCiphertext,
+			iv: endpoint.secretIv,
+			aad: webhookSecretAad({
+				organizationId: endpoint.organizationId,
+				agentId: endpoint.agentId,
+				endpointId: endpoint.id,
+			}),
+		}).then(
+			(value) => ({ ok: true as const, value }),
+			() => ({ ok: false as const }),
+		),
+	])
 	if (!agent) {
 		return json(404, { error: 'NOT_FOUND', message: 'Webhook endpoint not found.' })
 	}
@@ -145,22 +162,10 @@ export async function handleWebhookRequest(
 	if (agent.blocked) {
 		return json(403, { error: 'FORBIDDEN', message: agent.blocked.message })
 	}
-
-	let secret: string
-	try {
-		secret = await decryptWebhookSecret({
-			kek,
-			ciphertext: endpoint.secretCiphertext,
-			iv: endpoint.secretIv,
-			aad: webhookSecretAad({
-				organizationId: endpoint.organizationId,
-				agentId: endpoint.agentId,
-				endpointId: endpoint.id,
-			}),
-		})
-	} catch {
+	if (!decrypted.ok) {
 		return json(500, { error: 'INTERNAL_SERVER_ERROR', message: 'Could not verify webhook.' })
 	}
+	const secret = decrypted.value
 
 	const nowMs = options?.nowMs ?? Date.now()
 	const nowDate = new Date(nowMs)
@@ -180,10 +185,17 @@ export async function handleWebhookRequest(
 	}
 
 	// Events run as this member, so their thread refuses them for good once they leave: no retry helps.
-	const role = await memberRoleForOrg(db, {
-		organizationId: endpoint.organizationId,
-		userId: endpoint.targetUserId,
-	})
+	// Overlap membership check with replay check (two independent D1 reads), keeping 403 precedence.
+	const [role, alreadyDelivered] = await Promise.all([
+		memberRoleForOrg(db, {
+			organizationId: endpoint.organizationId,
+			userId: endpoint.targetUserId,
+		}),
+		hasWebhookDelivery(db, {
+			endpointId: endpoint.id,
+			webhookId: verified.webhookId,
+		}),
+	])
 	if (role === null) {
 		await updateWebhookEndpointStatus(db, {
 			endpointId: endpoint.id,
@@ -196,12 +208,7 @@ export async function handleWebhookRequest(
 		})
 	}
 
-	if (
-		await hasWebhookDelivery(db, {
-			endpointId: endpoint.id,
-			webhookId: verified.webhookId,
-		})
-	) {
+	if (alreadyDelivered) {
 		await updateWebhookEndpointStatus(db, {
 			endpointId: endpoint.id,
 			status: 'duplicate',

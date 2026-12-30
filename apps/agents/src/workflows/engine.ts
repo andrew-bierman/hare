@@ -53,7 +53,12 @@ function templateOf(step: WorkflowStep): string {
 }
 
 function findDuplicateId(steps: WorkflowStep[]): string | undefined {
-	return steps.find((step, index) => steps.findIndex((other) => other.id === step.id) !== index)?.id
+	const seen = new Set<string>()
+	for (const step of steps) {
+		if (seen.has(step.id)) return step.id
+		seen.add(step.id)
+	}
+	return undefined
 }
 
 /**

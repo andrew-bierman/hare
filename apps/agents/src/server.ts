@@ -59,20 +59,25 @@ function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 	return ensureFreshCatalog(
 		createDb(env.DB),
 		async () => {
-			const workers = await fetchCatalog(env.AI)
 			const gatewayId = resolveGatewayId(env)
-			if (!gatewayId || !env.CF_ACCOUNT_ID || !env.CF_ANALYTICS_TOKEN) return workers
-			try {
-				const gatewayModels = await fetchGatewayCatalog({
+			if (!gatewayId || !env.CF_ACCOUNT_ID || !env.CF_ANALYTICS_TOKEN) {
+				return fetchCatalog(env.AI)
+			}
+			const [workers, gatewayModels] = await Promise.all([
+				fetchCatalog(env.AI),
+				fetchGatewayCatalog({
 					accountId: env.CF_ACCOUNT_ID,
 					apiToken: env.CF_ANALYTICS_TOKEN,
 					gatewayId,
-				})
-				return { ...workers, gatewayModels }
-			} catch (error) {
-				console.error('AI Gateway catalog refresh failed; keeping last good gateway models', error)
-				return workers
-			}
+				}).catch((error: unknown) => {
+					console.error(
+						'AI Gateway catalog refresh failed; keeping last good gateway models',
+						error,
+					)
+					return undefined
+				}),
+			])
+			return gatewayModels === undefined ? workers : { ...workers, gatewayModels }
 		},
 		{ now, maxAgeMs: Number.NEGATIVE_INFINITY },
 	)
@@ -98,7 +103,7 @@ export class HareAgents
 	override async scheduled(controller: ScheduledController): Promise<void> {
 		const now = new Date(controller.scheduledTime)
 		const failures: unknown[] = []
-		// Each step runs whatever the others did: a missed hour is never reconciled later.
+		// Each step runs independently in parallel: a missed hour is never reconciled later.
 		const step = async (name: string, run: () => Promise<unknown>) => {
 			try {
 				await run()
@@ -107,20 +112,22 @@ export class HareAgents
 				failures.push(error)
 			}
 		}
-		await step('catalog', () => refreshModels(this.env, now))
+		const tasks: Promise<void>[] = [step('catalog', () => refreshModels(this.env, now))]
 		if (controller.cron === RECONCILE_CRON) {
-			await step('reconcile', () => reconcileLastHour(this.env, controller.scheduledTime))
-			await step('webhook prune', () =>
-				pruneWebhookDeliveries(
-					createDb(this.env.DB),
-					new Date(controller.scheduledTime - WEBHOOK_REPLAY_RETENTION_MS),
+			const db = createDb(this.env.DB)
+			tasks.push(
+				step('reconcile', () => reconcileLastHour(this.env, controller.scheduledTime)),
+				step('webhook prune', () =>
+					pruneWebhookDeliveries(
+						db,
+						new Date(controller.scheduledTime - WEBHOOK_REPLAY_RETENTION_MS),
+					),
 				),
-			)
-			await step('agent runs', () => tidyAgentRuns(createDb(this.env.DB), controller.scheduledTime))
-			await step('agent skills archive', () =>
-				archiveStaleAgentSkills(createDb(this.env.DB), controller.scheduledTime),
+				step('agent runs', () => tidyAgentRuns(db, controller.scheduledTime)),
+				step('agent skills archive', () => archiveStaleAgentSkills(db, controller.scheduledTime)),
 			)
 		}
+		await Promise.all(tasks)
 		if (failures.length > 0) throw new AggregateError(failures, 'Scheduled work failed')
 	}
 

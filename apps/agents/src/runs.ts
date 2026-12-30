@@ -53,13 +53,17 @@ const REFUSAL_STATUS: Record<RefusalCode, RunAgentRpcErrorStatus> = {
 	agent_suspended: 'FORBIDDEN',
 }
 
+const textEncoder = new TextEncoder()
+const HEX_BYTES = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
+
 async function isolatedRunKey(idempotencyKey: string | undefined): Promise<string> {
 	if (!idempotencyKey) return crypto.randomUUID()
-	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(idempotencyKey))
-	return [...new Uint8Array(digest)]
-		.slice(0, 16)
-		.map((b) => b.toString(16).padStart(2, '0'))
-		.join('')
+	const digest = new Uint8Array(
+		await crypto.subtle.digest('SHA-256', textEncoder.encode(idempotencyKey)),
+	)
+	let hex = ''
+	for (let i = 0; i < 16; i++) hex += HEX_BYTES[digest[i]!]!
+	return hex
 }
 
 /** The isolated `HareChat` instance a keyed run lives in. */
@@ -97,7 +101,12 @@ export async function executeAgentRun(
 	}
 
 	const db = createDb(env.DB)
-	const agent = await loadAgentTurn(db, agentId)
+	const [agent, doName] = await Promise.all([
+		loadAgentTurn(db, agentId),
+		thread === 'main'
+			? Promise.resolve(`${agentId}.${userId}`)
+			: agentRunInstanceName({ agentId, userId, idempotencyKey }),
+	])
 	if (!agent || agent.organizationId !== orgId) {
 		return { ok: false, status: 'NOT_FOUND', message: 'Agent not found.' }
 	}
@@ -108,10 +117,6 @@ export async function executeAgentRun(
 		return { ok: false, status: 'BAD_REQUEST', message: 'This agent has no saved version.' }
 	}
 
-	const doName =
-		thread === 'main'
-			? `${agentId}.${userId}`
-			: await agentRunInstanceName({ agentId, userId, idempotencyKey })
 	const stub = env.HareChat.get(env.HareChat.idFromName(doName))
 	const turn = await stub.runAgentTurn({
 		prompt,
