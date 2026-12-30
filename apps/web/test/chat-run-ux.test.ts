@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import {
 	type AgentToolRun,
 	BackgroundRunRow,
-	SubAgentRunRow,
+	SubAgentRunRowView,
 } from '../src/components/chat/chat-run-rows'
 import { PausedCodeRunView } from '../src/components/paused-code-run'
 import {
@@ -138,8 +138,12 @@ describe('SubAgentRunRow, BackgroundRunRow, and PausedCodeRunView markup', () =>
 			subAgent: { agent: 'researcher', name: 'r1' },
 		} as unknown as AgentToolRun
 
-		const html = renderToStaticMarkup(createElement(SubAgentRunRow, { run }))
+		const html = renderToStaticMarkup(
+			createElement(SubAgentRunRowView, { run, onStop: () => undefined }),
+		)
 		expect(html).toContain('Researcher')
+		expect(html).toContain('Working')
+		expect(html).toContain('Stop')
 		expect(html).toContain('role="progressbar"')
 		expect(html).toContain('aria-valuenow="60"')
 		expect(html).toContain('data-subagent-milestones')
@@ -186,7 +190,9 @@ describe('SubAgentRunRow, BackgroundRunRow, and PausedCodeRunView markup', () =>
 			}),
 		)
 		expect(html).toContain('Allow this code to run web search?')
+		expect(html).toContain('<pre ')
 		expect(html).toContain('data-artifact-mode="json"')
+		expect(html).toContain('&quot;hare&quot;')
 		expect(html).toContain('Step #2')
 		expect(html).toContain('Copy args')
 		expect(html.match(/disabled=""/g)).toHaveLength(2)
