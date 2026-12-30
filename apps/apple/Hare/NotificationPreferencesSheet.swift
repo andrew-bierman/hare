@@ -17,6 +17,7 @@ struct NotificationPreferencesSheet: View {
 	@State private var actionError: String?
 	@State private var deviceToRemove: PushDevice?
 	@State private var hasChanges = false
+	@State private var saveSuccessCount = 0
 
 	var body: some View {
 		NavigationStack {
@@ -67,28 +68,19 @@ struct NotificationPreferencesSheet: View {
 							.foregroundStyle(.secondary)
 					} else {
 						ForEach(devices) { device in
-							Label {
-								VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-									Text(device.platform.displayName)
-										.font(HareTypography.body)
-									Text(device.shortToken)
-										.font(HareTypography.caption.monospaced())
-										.foregroundStyle(.secondary)
+							PushDeviceRow(device: device)
+								.equatable()
+								.swipeActions(edge: .trailing, allowsFullSwipe: false) {
+									Button("Remove", systemImage: "trash", role: .destructive) {
+										deviceToRemove = device
+									}
+									.accessibilityHint("Removes \(device.platform.displayName) from push notifications")
 								}
-							} icon: {
-								Image(systemName: device.platform.systemImage)
-							}
-							.swipeActions(edge: .trailing, allowsFullSwipe: false) {
-								Button("Remove", systemImage: "trash", role: .destructive) {
-									deviceToRemove = device
+								.contextMenu {
+									Button("Remove Device", systemImage: "trash", role: .destructive) {
+										deviceToRemove = device
+									}
 								}
-								.accessibilityHint("Removes \(device.platform.displayName) from push notifications")
-							}
-							.contextMenu {
-								Button("Remove Device", systemImage: "trash", role: .destructive) {
-									deviceToRemove = device
-								}
-							}
 						}
 					}
 				} header: {
@@ -99,7 +91,15 @@ struct NotificationPreferencesSheet: View {
 			}
 			.overlay {
 				if isLoading && !hasLoaded {
-					ProgressView("Loading Notifications…")
+					List {
+						HareSkeletonPlaceholder(isLoading: true) {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								HareListRow(title: "Loading preferences", subtitle: "Notification categories")
+								HareListRow(title: "Loading registered devices", subtitle: "APNs push targets")
+							}
+						}
+					}
+					.accessibilityLabel("Loading notifications")
 				}
 			}
 			.refreshable { await load() }
@@ -108,12 +108,19 @@ struct NotificationPreferencesSheet: View {
 				.navigationBarTitleDisplayMode(.inline)
 			#endif
 			.toolbar {
-				ToolbarItem(placement: .cancellationAction) {
-					Button("Done", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Done")
+				ToolbarItemGroup(placement: .cancellationAction) {
+					HareDismissButton { dismiss() }
+					if hasChanges, !isSaving {
+						HareBadge("Unsaved", tone: .warning)
+							.accessibilityLabel("Unsaved changes")
+					}
 				}
-				ToolbarItem(placement: .confirmationAction) {
+				ToolbarItemGroup(placement: .confirmationAction) {
+					if isSaving {
+						ProgressView()
+							.controlSize(.small)
+							.accessibilityLabel("Saving preferences")
+					}
 					Button("Save") {
 						Task { await save() }
 					}
@@ -121,6 +128,8 @@ struct NotificationPreferencesSheet: View {
 					.accessibilityHint("Saves notification preference changes")
 				}
 			}
+			.hareSensoryFeedback(.success, trigger: saveSuccessCount)
+			.hareSensoryFeedback(.error, trigger: actionError != nil)
 			.confirmationDialog(
 				"Remove Device?",
 				isPresented: Binding(
@@ -184,6 +193,7 @@ struct NotificationPreferencesSheet: View {
 		do {
 			preferences = try await app.client.updateNotificationPreferences(preferences)
 			hasChanges = false
+			saveSuccessCount += 1
 		} catch {
 			actionError = error.localizedDescription
 		}
@@ -195,8 +205,31 @@ struct NotificationPreferencesSheet: View {
 		do {
 			_ = try await app.client.unregisterPushDevice(token: device.token)
 			devices.removeAll { $0.id == device.id }
+			saveSuccessCount += 1
 		} catch {
 			actionError = error.localizedDescription
+		}
+	}
+}
+
+private struct PushDeviceRow: View, Equatable {
+	let device: PushDevice
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.device == rhs.device
+	}
+
+	var body: some View {
+		Label {
+			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+				Text(device.platform.displayName)
+					.font(HareTypography.body)
+				Text(device.shortToken)
+					.font(HareTypography.caption.monospaced())
+					.foregroundStyle(.secondary)
+			}
+		} icon: {
+			Image(systemName: device.platform.systemImage)
 		}
 	}
 }
