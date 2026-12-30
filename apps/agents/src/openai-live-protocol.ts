@@ -5,6 +5,8 @@ import { DEFAULT_REALTIME_TRANSCRIPTION_MODEL } from '@hare/kit/browser'
 import { BaseUrlError } from './google-live-protocol'
 
 const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1'
+const TRAILING_SLASH_RE = /\/+$/
+const BETA_MODEL_RE = /(?:^|-)preview(?:$|-)/i
 const OPENAI_AUDIO_APPEND_PREFIX = '{"type":"input_audio_buffer.append","audio":"'
 const OPENAI_AUDIO_APPEND_SUFFIX = '"}'
 const RESPONSE_CREATE_FRAME = '{"type":"response.create"}'
@@ -54,7 +56,7 @@ export function openaiRealtimeUrl(options: {
 	if (url?.protocol !== 'https:' && url?.protocol !== 'wss:') {
 		throw new BaseUrlError('The OpenAI base URL must be a valid https:// or wss:// URL.')
 	}
-	const trimmedPath = url.pathname.replace(/\/+$/, '')
+	const trimmedPath = url.pathname.replace(TRAILING_SLASH_RE, '')
 	const path = trimmedPath.endsWith('/realtime')
 		? trimmedPath
 		: trimmedPath.endsWith('/v1')
@@ -78,7 +80,7 @@ export interface OpenAIRealtimeTranscriptionConfig {
 
 /** Legacy `-preview` Realtime models (e.g. `gpt-4o-realtime-preview`) require the beta header and flat session schema. */
 export function isOpenAIRealtimeBetaModel(model: string): boolean {
-	return /(?:^|-)preview(?:$|-)/i.test(model)
+	return BETA_MODEL_RE.test(model)
 }
 
 /** Session configuration frame sent right after the OpenAI Realtime WebSocket connects. */
@@ -162,19 +164,35 @@ export function openaiSessionUpdateFrame(options: {
  * expected by OpenAI Realtime `pcm16`.
  */
 export function resample16kTo24k(pcm16k: ArrayBuffer): ArrayBuffer {
-	const inputSamples = Math.floor(pcm16k.byteLength / 2)
+	const inputSamples = pcm16k.byteLength >>> 1
 	if (inputSamples === 0) return new ArrayBuffer(0)
 	const input = new Int16Array(pcm16k, 0, inputSamples)
-	const lastIdx = inputSamples - 1
 	const outputSamples = Math.floor((inputSamples * 3) / 2)
 	const output = new Int16Array(outputSamples)
-	for (let i = 0; i < outputSamples; i++) {
-		const pos = (i * 2) / 3
-		const idx = Math.floor(pos)
-		const frac = pos - idx
-		const s0 = input[idx]
-		const s1 = idx < lastIdx ? input[idx + 1] : s0
-		output[i] = Math.round(s0 + (s1 - s0) * frac)
+	// Exact 2:3 ratio: every pair of 16 kHz samples maps to 3 output samples at phases 0, 2/3, 1/3.
+	let inIdx = 0
+	let outIdx = 0
+	const lastPairLimit = inputSamples - 2
+	while (inIdx < lastPairLimit) {
+		const s0 = input[inIdx]
+		const s1 = input[inIdx + 1]
+		const s2 = input[inIdx + 2]
+		output[outIdx] = s0
+		output[outIdx + 1] = Math.round((s0 + s1 * 2) / 3)
+		output[outIdx + 2] = Math.round((s1 * 2 + s2) / 3)
+		inIdx += 2
+		outIdx += 3
+	}
+	if (inIdx === lastPairLimit) {
+		// Final complete pair: phase 1/3 clamps to the last input sample.
+		const s0 = input[inIdx]
+		const s1 = input[inIdx + 1]
+		output[outIdx] = s0
+		output[outIdx + 1] = Math.round((s0 + s1 * 2) / 3)
+		output[outIdx + 2] = s1
+	} else if (inIdx < inputSamples) {
+		// Odd trailing sample: phase 0 only.
+		output[outIdx] = input[inIdx]
 	}
 	return output.buffer
 }
