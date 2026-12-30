@@ -119,4 +119,19 @@ struct SkillSlashAutocompleteTests {
 		#expect(SkillSlashAutocomplete.match(in: text, caretUTF16Offset: 1) == nil)
 		#expect(SkillSlashAutocomplete.match(in: text, caretUTF16Offset: 2) == nil)
 	}
+
+	@Test func matchesAfterUnicodeWhitespaceAndLongPrefix() throws {
+		let nbsp = try #require(
+			SkillSlashAutocomplete.match(in: "hi\u{00A0}/tri", caretUTF16Offset: 7))
+		#expect(nbsp.query == "tri")
+		#expect(nbsp.range == 3..<7)
+
+		let prefix = String(repeating: "word ", count: 200)
+		let text = prefix + "/deploy now"
+		let slashOffset = prefix.utf16.count
+		let match = try #require(
+			SkillSlashAutocomplete.match(in: text, caretUTF16Offset: slashOffset + 4))
+		#expect(match.query == "dep")
+		#expect(match.range == slashOffset..<(slashOffset + 7))
+	}
 }

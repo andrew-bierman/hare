@@ -22,33 +22,55 @@ public enum SkillSlashAutocomplete {
 	/// contains no second slash (so paths like `/etc/hosts` or `/api/v1` never trigger), and the caret is
 	/// on or inside the token. The caret is clamped to the text's UTF-16 bounds so out-of-range offsets are safe.
 	public static func match(in text: String, caretUTF16Offset: Int) -> SkillSlashMatch? {
-		let units = Array(text.utf16)
-		let length = units.count
+		let utf16 = text.utf16
+		let length = utf16.count
 		guard length > 0, caretUTF16Offset > 0 else { return nil }
-		let caret = min(caretUTF16Offset, length)
-		guard caret > 0, !isWhitespace(units[caret - 1]) else { return nil }
+		let caretOffset = min(caretUTF16Offset, length)
+		let caretIndex = utf16.index(utf16.startIndex, offsetBy: caretOffset)
+		let beforeCaret = utf16.index(before: caretIndex)
+		guard !isWhitespace(utf16[beforeCaret]) else { return nil }
 
-		var start = caret
-		while start > 0, !isWhitespace(units[start - 1]) {
-			start -= 1
+		var startIndex = beforeCaret
+		var startOffset = caretOffset - 1
+		while startOffset > 0 {
+			let prev = utf16.index(before: startIndex)
+			if isWhitespace(utf16[prev]) { break }
+			startIndex = prev
+			startOffset -= 1
 		}
-		guard units[start] == slash else { return nil }
+		guard utf16[startIndex] == slash else { return nil }
 
-		var end = caret
-		while end < length, !isWhitespace(units[end]) {
-			end += 1
+		let afterSlash = utf16.index(after: startIndex)
+		var cursor = afterSlash
+		while cursor < caretIndex {
+			if utf16[cursor] == slash { return nil }
+			cursor = utf16.index(after: cursor)
 		}
-		let token = units[(start + 1)..<end]
-		guard !token.contains(slash) else { return nil }
 
-		let query = String(decoding: units[(start + 1)..<caret], as: UTF16.self).lowercased()
-		return SkillSlashMatch(query: query, range: start..<end)
+		var endIndex = caretIndex
+		var endOffset = caretOffset
+		while endIndex < utf16.endIndex {
+			let unit = utf16[endIndex]
+			if isWhitespace(unit) { break }
+			if unit == slash { return nil }
+			endIndex = utf16.index(after: endIndex)
+			endOffset += 1
+		}
+
+		let query =
+			afterSlash == caretIndex
+			? ""
+			: String(decoding: utf16[afterSlash..<caretIndex], as: UTF16.self).lowercased()
+		return SkillSlashMatch(query: query, range: startOffset..<endOffset)
 	}
 
 	private static let slash: UInt16 = 0x2F
 
 	private static func isWhitespace(_ unit: UInt16) -> Bool {
+		if unit <= 0x7F {
+			return unit == 0x20 || (unit >= 0x09 && unit <= 0x0D)
+		}
 		guard let scalar = Unicode.Scalar(unit) else { return false }
-		return CharacterSet.whitespacesAndNewlines.contains(scalar)
+		return scalar.properties.isWhitespace
 	}
 }
