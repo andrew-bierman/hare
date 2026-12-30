@@ -1,11 +1,17 @@
 import HareUI
 import SwiftUI
 
-/// Native inline citation pill with a detail popover, matching AI Elements `InlineCitation`.
-struct InlineCitationChip: View {
+/// Native inline citation pill with a detail popover, copy & open actions, matching AI Elements `InlineCitation`.
+struct InlineCitationChip: View, Equatable {
 	let url: String?
 	let title: String?
+	@Environment(\.openURL) private var openURL
 	@State private var isPresented = false
+	@State private var copyFeedbackCount = 0
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.url == rhs.url && lhs.title == rhs.title
+	}
 
 	private var hostLabel: String {
 		guard let url, let parsed = URL(string: url), let host = parsed.host() else {
@@ -26,6 +32,8 @@ struct InlineCitationChip: View {
 			HareBadge(hostLabel, systemImage: "link", tone: .neutral)
 		}
 		.buttonStyle(.plain)
+		.hareSensoryFeedback(.selection, trigger: isPresented)
+		.hareSensoryFeedback(.success, trigger: copyFeedbackCount)
 		.accessibilityLabel("Citation: \(title ?? hostLabel)")
 		.accessibilityHint("Shows source link details")
 		.help(title ?? hostLabel)
@@ -45,6 +53,27 @@ struct InlineCitationChip: View {
 					Text(url)
 						.font(HareTypography.caption)
 						.foregroundStyle(HareColors.secondaryLabel)
+						.lineLimit(2)
+				}
+				if destination != nil || url != nil {
+					HStack(spacing: HareSpacing.sm) {
+						if let destination {
+							Button("Open", systemImage: "safari") {
+								openURL(destination)
+								isPresented = false
+							}
+							.buttonStyle(.bordered)
+							.controlSize(.small)
+						}
+						if let url {
+							Button("Copy Link", systemImage: "doc.on.doc") {
+								Pasteboard.copy(url)
+								copyFeedbackCount += 1
+							}
+							.buttonStyle(.bordered)
+							.controlSize(.small)
+						}
+					}
 				}
 			}
 			.padding(HareSpacing.md)
