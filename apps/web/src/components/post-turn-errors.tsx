@@ -1,10 +1,11 @@
 // Surfaces background post-turn failures (compaction, push, hooks) persisted by HareChat or broadcast live.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { InfoIcon, XIcon } from 'lucide-react'
+import { ChevronDownIcon, InfoIcon, XIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { LocalDateTime } from '@/components/local-time'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { type PostTurnErrorKind, type PostTurnErrorRow, useHareAgent } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
 import {
@@ -15,7 +16,15 @@ import {
 	postTurnErrorText,
 } from '@/lib/post-turn-errors'
 
-const POST_TURN_ERROR_LIMIT = 10
+/** Every stored row (the agent keeps 100), so one task's repeats cannot hide another task's failure. */
+const POST_TURN_ERROR_LIMIT = 100
+
+const TIME_FORMAT: Intl.DateTimeFormatOptions = {
+	month: 'short',
+	day: 'numeric',
+	hour: 'numeric',
+	minute: '2-digit',
+}
 
 export function PostTurnErrorsNotice() {
 	const hare = useHareAgent()
@@ -60,29 +69,40 @@ export function PostTurnErrorsNotice() {
 		<div className="mx-auto w-full max-w-3xl px-4 pb-2">
 			<Alert>
 				<InfoIcon />
-				<AlertDescription className="space-y-2">
+				<AlertDescription className="space-y-3">
 					{errors.map((error) => (
-						<div key={error.kind} className="flex items-start gap-2">
-							<div className="min-w-0 flex-1">
-								<p>{postTurnErrorText(error.kind)}</p>
-								<details className="text-muted-foreground text-xs">
-									<summary className="cursor-pointer">Details</summary>
-									<p className="break-words">{error.message}</p>
-									<LocalDateTime value={error.createdAt} />
-								</details>
+						<Collapsible key={error.kind} className="group/failure">
+							<div className="flex items-start gap-2">
+								<div className="min-w-0 flex-1">
+									<div>{postTurnErrorText(error.kind)}</div>
+									<CollapsibleTrigger className="mt-1 flex items-center gap-1 rounded-sm text-xs outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+										Details
+										<ChevronDownIcon className="size-3 transition-transform group-data-[state=open]/failure:rotate-180" />
+									</CollapsibleTrigger>
+								</div>
+								<Button
+									size="icon-xs"
+									variant="ghost"
+									className="-mt-0.5"
+									aria-label={`Dismiss: ${postTurnErrorText(error.kind)}`}
+									onClick={() => dismiss(error.createdAt, error.kind)}
+								>
+									<XIcon />
+								</Button>
 							</div>
-							<Button
-								size="icon-xs"
-								variant="ghost"
-								aria-label={`Dismiss: ${postTurnErrorText(error.kind)}`}
-								onClick={() => dismiss(error.createdAt, error.kind)}
-							>
-								<XIcon />
-							</Button>
-						</div>
+							<CollapsibleContent className="mt-2 rounded-md bg-muted px-2 py-1.5 text-xs">
+								<div className="text-foreground">{error.message}</div>
+								<LocalDateTime value={error.createdAt} options={TIME_FORMAT} />
+							</CollapsibleContent>
+						</Collapsible>
 					))}
 					{errors.length > 1 && (
-						<Button size="xs" variant="ghost" onClick={() => dismiss(newest.createdAt)}>
+						<Button
+							size="xs"
+							variant="ghost"
+							className="-ml-2"
+							onClick={() => dismiss(newest.createdAt)}
+						>
 							Dismiss all
 						</Button>
 					)}
