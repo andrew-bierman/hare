@@ -150,7 +150,15 @@ struct WorkflowsSheet: View {
 				.navigationBarTitleDisplayMode(.inline)
 			#endif
 			.navigationDestination(for: String.self) { runID in
-				WorkflowRunDetailView(orgID: orgID, agent: agent, runID: runID) { updated in
+				let definition = runs.first(where: { $0.runId == runID }).flatMap { summary in
+					workflows.first(where: { $0.name == summary.workflow })
+				}
+				WorkflowRunDetailView(
+					orgID: orgID,
+					agent: agent,
+					runID: runID,
+					workflowDefinition: definition
+				) { updated in
 					upsertRunSummary(updated.summary)
 				}
 			}
@@ -242,6 +250,7 @@ struct WorkflowsSheet: View {
 
 private struct WorkflowOptionRow: View, Equatable {
 	let workflow: AgentWorkflowOption
+	@State private var showsGraph = false
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
 		lhs.workflow == rhs.workflow
@@ -254,27 +263,44 @@ private struct WorkflowOptionRow: View, Equatable {
 					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
 			} else {
-				ForEach(Array(workflow.steps.enumerated()), id: \.element.id) { index, step in
-					VStack(alignment: .leading, spacing: HareSpacing.xs) {
-						HStack(spacing: HareSpacing.xs) {
-							Text("\(index + 1). \(step.id)")
-								.font(HareTypography.subheadline.weight(.medium))
-							HareBadge(step.type, tone: .neutral)
-							Spacer(minLength: HareSpacing.xs)
-							if let next = step.next {
-								Text("→ \(next)")
+				if workflow.steps.count >= 2 {
+					Picker("View", selection: $showsGraph) {
+						Text("Steps").tag(false)
+						Text("Graph").tag(true)
+					}
+					.pickerStyle(.segmented)
+					.labelsHidden()
+					.padding(.vertical, HareSpacing.xxs)
+					.hareSensoryFeedback(.selection, trigger: showsGraph)
+				}
+				if showsGraph && workflow.steps.count >= 2 {
+					HareAIWorkflowCanvas(graph: HareWorkflowGraph.from(steps: workflow.steps))
+						.equatable()
+						.frame(minHeight: 200)
+						.padding(.vertical, HareSpacing.xs)
+				} else {
+					ForEach(Array(workflow.steps.enumerated()), id: \.element.id) { index, step in
+						VStack(alignment: .leading, spacing: HareSpacing.xs) {
+							HStack(spacing: HareSpacing.xs) {
+								Text("\(index + 1). \(step.id)")
+									.font(HareTypography.subheadline.weight(.medium))
+								HareBadge(step.type, tone: .neutral)
+								Spacer(minLength: HareSpacing.xs)
+								if let next = step.next {
+									Text("→ \(next)")
+										.font(HareTypography.caption)
+										.foregroundStyle(.secondary)
+								}
+							}
+							if let prompt = step.prompt {
+								Text(prompt)
 									.font(HareTypography.caption)
 									.foregroundStyle(.secondary)
+									.lineLimit(2)
 							}
 						}
-						if let prompt = step.prompt {
-							Text(prompt)
-								.font(HareTypography.caption)
-								.foregroundStyle(.secondary)
-								.lineLimit(2)
-						}
+						.padding(.vertical, HareSpacing.xxs)
 					}
-					.padding(.vertical, HareSpacing.xxs)
 				}
 			}
 		} label: {

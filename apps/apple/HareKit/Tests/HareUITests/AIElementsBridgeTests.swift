@@ -110,6 +110,67 @@ struct AIElementsBridgeTests {
 		#expect(barA == barB)
 		#expect(barA != barC)
 	}
+
+	@Test func mapsWorkflowTypesAndStatusesAndBuildsDAG() {
+		#expect(hareWorkflowNodeKind(for: "agent") == .agent)
+		#expect(hareWorkflowNodeKind(for: "APPROVAL") == .condition)
+		#expect(hareWorkflowNodeKind(for: "sleep") == .trigger)
+		#expect(hareWorkflowNodeKind(for: .approval) == .condition)
+		#expect(hareWorkflowPlanStatus(for: .pending) == .pending)
+		#expect(hareWorkflowPlanStatus(for: .running) == .running)
+		#expect(hareWorkflowPlanStatus(for: .waiting) == .running)
+		#expect(hareWorkflowPlanStatus(for: .completed) == .completed)
+		#expect(hareWorkflowPlanStatus(for: .failed) == .failed)
+		#expect(hareWorkflowPlanStatus(for: .cancelled) == .failed)
+		#expect(hareWorkflowPlanStatus(for: .skipped) == .skipped)
+
+		let steps = [
+			AgentWorkflowStepSummary(id: "draft", type: "agent", prompt: "Draft copy", next: "approve"),
+			AgentWorkflowStepSummary(id: "approve", type: "approval", prompt: "Review", next: "publish"),
+			AgentWorkflowStepSummary(id: "publish", type: "agent", prompt: "Ship", next: "missing"),
+		]
+		let graph = HareWorkflowGraph.from(steps: steps)
+		#expect(graph.nodes.map(\.id) == ["draft", "approve", "publish"])
+		#expect(graph.nodes[1].kind == .condition)
+		#expect(graph.edges.map { "\($0.sourceID)->\($0.targetID)" } == ["draft->approve", "approve->publish"])
+
+		let stepRuns = [
+			WorkflowStepRun(id: "draft", type: .agent, status: .completed),
+			WorkflowStepRun(id: "approve", type: .approval, status: .waiting),
+		]
+		let runGraph = HareWorkflowGraph.from(
+			stepRuns: stepRuns,
+			definition: AgentWorkflowOption(name: "Release", stepCount: 3, steps: steps)
+		)
+		#expect(runGraph.nodes[0].status == .completed)
+		#expect(runGraph.nodes[1].status == .running)
+		#expect(runGraph.edges.map { "\($0.sourceID)->\($0.targetID)" } == ["draft->approve"])
+	}
+
+	@MainActor
+	@Test func workflowCanvasAndSubAgentCardEquatable() {
+		let graphA = HareWorkflowGraph.from(steps: [
+			AgentWorkflowStepSummary(id: "a", type: "agent"),
+			AgentWorkflowStepSummary(id: "b", type: "approval"),
+		])
+		let canvasA = HareAIWorkflowCanvas(graph: graphA, selectedNodeID: "a")
+		let canvasB = HareAIWorkflowCanvas(graph: graphA, selectedNodeID: "a")
+		let canvasC = HareAIWorkflowCanvas(graph: graphA, selectedNodeID: "b")
+		#expect(canvasA == canvasB)
+		#expect(canvasA != canvasC)
+
+		#expect(hareAgentStatus(for: .running, hasProgress: false) == .thinking)
+		#expect(hareAgentStatus(for: .running, hasProgress: true) == .working)
+		#expect(hareAgentStatus(for: .completed) == .completed)
+		#expect(hareAgentStatus(for: .error) == .failed)
+		#expect(hareAgentStatus(for: .aborted) == .cancelled)
+
+		let runA = SubAgentRun(id: "sub_1", parentToolCallId: "call_1", name: "Researcher")
+		let runB = SubAgentRun(id: "sub_2", parentToolCallId: "call_1", name: "Reviewer")
+		#expect(hareAgentMetrics(for: runA) == nil)
+		#expect(HareAISubAgentCard(run: runA) == HareAISubAgentCard(run: runA))
+		#expect(HareAISubAgentCard(run: runA) != HareAISubAgentCard(run: runB))
+	}
 }
 #endif
 

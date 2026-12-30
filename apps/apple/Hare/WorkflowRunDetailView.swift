@@ -6,6 +6,7 @@ struct WorkflowRunDetailView: View {
 	let orgID: Org.ID
 	let agent: Agent
 	let runID: String
+	var workflowDefinition: AgentWorkflowOption? = nil
 	let onUpdated: (WorkflowRunDetail) -> Void
 	@Environment(AppModel.self) private var app
 	@State private var run: WorkflowRunDetail?
@@ -15,6 +16,7 @@ struct WorkflowRunDetailView: View {
 	@State private var isCancelling = false
 	@State private var decidingStepID: String?
 	@State private var approvalReasons: [String: String] = [:]
+	@State private var selectedStepID: String?
 	@State private var copyFeedbackCount = 0
 	@State private var approvalFeedbackCount = 0
 	@State private var warningFeedbackCount = 0
@@ -59,6 +61,20 @@ struct WorkflowRunDetailView: View {
 						}
 					}
 
+					if run.steps.count >= 2 {
+						Section("Workflow Graph") {
+							HareAIWorkflowCanvas(
+								graph: HareWorkflowGraph.from(stepRuns: run.steps, definition: workflowDefinition),
+								selectedNodeID: selectedStepID
+							) { nodeID in
+								selectedStepID = selectedStepID == nodeID ? nil : nodeID
+							}
+							.equatable()
+							.frame(minHeight: 220)
+							.listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+						}
+					}
+
 					Section("Steps") {
 						ForEach(run.steps) { step in
 							WorkflowStepCard(
@@ -71,6 +87,9 @@ struct WorkflowRunDetailView: View {
 								onDecide: { approved in
 									Task { await decide(stepID: step.id, approved: approved) }
 								}
+							)
+							.listRowBackground(
+								selectedStepID == step.id ? HareColors.accent.opacity(0.08) : nil
 							)
 						}
 					}
@@ -120,6 +139,7 @@ struct WorkflowRunDetailView: View {
 			error != nil
 		}
 		.hareSensoryFeedback(.selection, trigger: copyFeedbackCount)
+		.hareSensoryFeedback(.selection, trigger: selectedStepID)
 		.hareSensoryFeedback(.success, trigger: approvalFeedbackCount)
 		.hareSensoryFeedback(.warning, trigger: warningFeedbackCount)
 		.task(id: runID) {
