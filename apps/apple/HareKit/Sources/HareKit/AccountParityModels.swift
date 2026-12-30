@@ -196,8 +196,11 @@ public enum InviteDeepLink {
 	private static func validatedID(_ raw: String) -> String? {
 		let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !trimmed.isEmpty, trimmed != ".", trimmed != ".." else { return nil }
-		guard trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
-		guard !trimmed.contains("/"), !trimmed.contains("?"), !trimmed.contains("#") else { return nil }
+		for scalar in trimmed.unicodeScalars {
+			if scalar.properties.isWhitespace || scalar == "/" || scalar == "?" || scalar == "#" {
+				return nil
+			}
+		}
 		return trimmed
 	}
 }

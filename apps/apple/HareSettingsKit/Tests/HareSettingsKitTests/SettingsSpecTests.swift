@@ -243,17 +243,17 @@ struct SettingsSpecTests {
 		#expect(!byModel.isEmpty)
 
 		model.renderModel?.store.set("/definition/memory/maxTokens", .number(12_000))
-		#expect(model.draft["memory"]?["maxTokens"]?.int == 12_000)
+		#expect(model.draft["memory"]?["maxTokens"]?.number == 12_000)
 
 		let firstModelID = try #require(spec.elements["model.id"]?.props["options"]?.arrayValue?.first?.objectValue?["value"]?.stringValue)
 		model.applyRecommendations(for: firstModelID)
-		#expect(model.draft["memory"]?["maxTokens"]?.int == 4_000)
+		#expect(model.draft["memory"]?["maxTokens"]?.number == 4_000)
 		#expect(model.isDirty)
 	}
 
 	@Test func catalogRegistersAllCoreSettingsComponents() {
 		let expected = [
-			"AgentSettings", "Page", "Section", "Disclosure",
+			"Form", "Page", "Section", "Disclosure",
 			"Toggle", "Stepper", "Picker", "TextField", "ListEditor", "Notice",
 		]
 		let registry = HareSettingsCatalog.registry()
@@ -261,6 +261,25 @@ struct SettingsSpecTests {
 			#expect(HareSettingsCatalog.types.contains(type))
 			#expect(registry.canRender(type))
 		}
+	}
+
+	@Test func directRenderValueConversionMatchesCodableAndTracksConfiguredMcpUrls() async throws {
+		let model = await loaded(SpecClient(response: try example()))
+		let renderDef = try #require(model.renderModel?.store.get("/definition"))
+		let viaCodable: HareKit.JSONValue = try #require(SpecSettingsModel.convert(renderDef))
+		#expect(SpecSettingsModel.fromRenderValue(renderDef) == viaCodable)
+		#expect(model.draft == viaCodable)
+
+		let first = McpCatalogEntry(
+			id: "gh-1", name: "github", title: "GitHub", description: "Issues",
+			url: "https://mcp.github.com", transport: "streamable-http")
+		let second = McpCatalogEntry(
+			id: "gh-2", name: "github", title: "GitHub Enterprise", description: "Enterprise",
+			url: "https://ghe.example.com/mcp", transport: "streamable-http")
+		#expect(model.addMcpServer(first) == "github")
+		#expect(model.addMcpServer(second) == "github-2")
+		#expect(model.configuredMcpUrls == ["https://mcp.github.com", "https://ghe.example.com/mcp"])
+		#expect(model.configuredMcpServerNames == ["github", "github-2"])
 	}
 }
 

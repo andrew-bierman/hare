@@ -33,6 +33,7 @@ public final class SpecSettingsModel {
 	/// Live models listed by the org's active BYOK providers for the chat model pickers.
 	@ObservationIgnored private var liveModels: [OrgProviderModelsResponse.ProviderModel] = []
 	private static let liveChatModelPickerIDs = ["model.id", "model.fallbackId"]
+	private static let dashCharacters = CharacterSet(charactersIn: "-")
 
 	private let client: any HareClient
 	private let orgID: Org.ID
@@ -45,13 +46,20 @@ public final class SpecSettingsModel {
 	}
 
 	public var canEdit: Bool { response?.canEdit ?? false }
-	public var versionNumber: Int? { [savedVersion, response?.agent.versionNumber].compactMap(\.self).max() }
+	public var versionNumber: Int? {
+		switch (savedVersion, response?.agent.versionNumber) {
+		case (let a?, let b?): max(a, b)
+		case (let a?, nil): a
+		case (nil, let b?): b
+		case (nil, nil): nil
+		}
+	}
 
 	/// The definition as the form has it now.
 	public var draft: HareKit.JSONValue {
 		_ = revision
 		guard let value = renderModel?.store.get("/definition") else { return .null }
-		return Self.convert(value) ?? .null
+		return Self.fromRenderValue(value)
 	}
 
 	public var isDirty: Bool { draft != saved }
@@ -81,13 +89,33 @@ public final class SpecSettingsModel {
 
 	/// URLs of MCP servers currently configured in the form draft.
 	public var configuredMcpUrls: Set<String> {
-		let items = draft["mcp"]?["servers"]?.array ?? []
-		return Set(items.compactMap { $0["url"]?.string })
+		_ = revision
+		guard let items = renderModel?.store.get("/definition/mcp/servers")?.arrayValue else { return [] }
+		var urls = Set<String>()
+		urls.reserveCapacity(items.count)
+		for item in items {
+			if let url = item.objectValue?["url"]?.stringValue {
+				urls.insert(url)
+			}
+		}
+		return urls
 	}
 
 	/// Names of MCP servers in the form draft, in definition order.
 	public var configuredMcpServerNames: [String] {
-		Self.mcpServerNames(in: draft)
+		_ = revision
+		guard let items = renderModel?.store.get("/definition/mcp/servers")?.arrayValue else { return [] }
+		var seen = Set<String>()
+		seen.reserveCapacity(items.count)
+		var names: [String] = []
+		names.reserveCapacity(items.count)
+		for item in items {
+			guard let name = item.objectValue?["name"]?.stringValue, !name.isEmpty,
+				seen.insert(name).inserted
+			else { continue }
+			names.append(name)
+		}
+		return names
 	}
 
 	/// Names of MCP servers in the agent's last loaded or saved definition. Header secrets are keyed by
@@ -99,10 +127,14 @@ public final class SpecSettingsModel {
 	private static func mcpServerNames(in definition: HareKit.JSONValue) -> [String] {
 		let items = definition["mcp"]?["servers"]?.array ?? []
 		var seen = Set<String>()
-		return items.compactMap { item in
-			guard let name = item["name"]?.string, !name.isEmpty, seen.insert(name).inserted else { return nil }
-			return name
+		seen.reserveCapacity(items.count)
+		var names: [String] = []
+		names.reserveCapacity(items.count)
+		for item in items {
+			guard let name = item["name"]?.string, !name.isEmpty, seen.insert(name).inserted else { continue }
+			names.append(name)
 		}
+		return names
 	}
 
 	/// Appends a catalog MCP server to `/definition/mcp/servers`, picking a unique Hare-compatible name.
@@ -128,13 +160,13 @@ public final class SpecSettingsModel {
 	}
 
 	private static func uniqueMcpServerName(_ suggested: String, taken: Set<String>) -> String {
-		let base = String(suggested.prefix(32)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+		let base = String(suggested.prefix(32)).trimmingCharacters(in: dashCharacters)
 		let fallback = base.isEmpty ? "mcp-server" : base
 		if !taken.contains(fallback) { return fallback }
 		for index in 2..<100 {
 			let suffix = "-\(index)"
 			let prefix = String(fallback.prefix(32 - suffix.count))
-				.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+				.trimmingCharacters(in: dashCharacters)
 			let candidate = "\(prefix)\(suffix)"
 			if !taken.contains(candidate) { return candidate }
 		}
@@ -241,6 +273,24 @@ public final class SpecSettingsModel {
 
 	private static let sharedEncoder = JSONEncoder()
 	private static let sharedDecoder = JSONDecoder()
+
+	/// Directly converts a `JSONRenderCore.JSONValue` tree into `HareKit.JSONValue` without a JSON encode/decode round-trip.
+	static func fromRenderValue(_ value: JSONRenderCore.JSONValue) -> HareKit.JSONValue {
+		if let bool = value.boolValue { return .bool(bool) }
+		if let number = value.doubleValue { return .number(number) }
+		if let int = value.intValue { return .number(Double(int)) }
+		if let string = value.stringValue { return .string(string) }
+		if let array = value.arrayValue { return .array(array.map(fromRenderValue)) }
+		if let object = value.objectValue {
+			var result: [String: HareKit.JSONValue] = [:]
+			result.reserveCapacity(object.count)
+			for (k, v) in object {
+				result[k] = fromRenderValue(v)
+			}
+			return .object(result)
+		}
+		return .null
+	}
 
 	/// Between HareKit's and json-render's JSON types (and `Spec`), through their shared encoding.
 	static func convert<T: Decodable>(_ value: some Encodable) -> T? {
