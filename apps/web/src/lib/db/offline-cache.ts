@@ -14,6 +14,7 @@ export {
 	OFFLINE_CACHE_SCHEMA_VERSION,
 	OFFLINE_CACHE_STORE_NAME,
 	type OfflineKeyValueStore,
+	type OfflineWriteBatch,
 } from './offline-store'
 
 export const OFFLINE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
@@ -116,8 +117,15 @@ export function isPersistableQueryKey(queryKey: readonly unknown[]): boolean {
 	return false
 }
 
+const serializedQueryKeys = new WeakMap<readonly unknown[], string>()
+
 function queryStorageKey(userId: string, queryKey: readonly unknown[]): string {
-	return `${QUERY_PREFIX}${userId}:${JSON.stringify(queryKey)}`
+	let serialized = serializedQueryKeys.get(queryKey)
+	if (serialized === undefined) {
+		serialized = JSON.stringify(queryKey)
+		serializedQueryKeys.set(queryKey, serialized)
+	}
+	return `${QUERY_PREFIX}${userId}:${serialized}`
 }
 
 function chatStorageKey(userId: string, agentId: string): string {
@@ -228,7 +236,11 @@ export async function hydrateOfflineQueries(
 	}
 
 	if (staleKeys.length > 0) {
-		await Promise.allSettled(staleKeys.map((key) => store.delete(key)))
+		if (store.writeBatch) {
+			await store.writeBatch({ deletes: staleKeys })
+		} else {
+			await Promise.allSettled(staleKeys.map((key) => store.delete(key)))
+		}
 	}
 
 	return hydrated
@@ -399,7 +411,8 @@ export async function saveCachedChatThread(
 	const maxMessages = options.maxMessages ?? MAX_CACHED_CHAT_MESSAGES
 	const maxThreads = options.maxThreads ?? MAX_CACHED_CHAT_THREADS
 
-	const trimmedMessages = thread.messages.slice(-maxMessages)
+	const trimmedMessages =
+		thread.messages.length > maxMessages ? thread.messages.slice(-maxMessages) : thread.messages
 	const keptIds = new Set(trimmedMessages.map((m) => m.id))
 	const trimmedTimes: Record<string, number> = {}
 	for (const [id, ts] of Object.entries(thread.times)) {
@@ -447,11 +460,21 @@ export async function saveCachedChatThread(
 			}
 		}
 
-		await Promise.all([
-			store.set(key, envelope),
-			store.set(indexKey, index),
-			...evictedKeys.map((staleKey) => store.delete(staleKey)),
-		])
+		if (store.writeBatch) {
+			await store.writeBatch({
+				puts: [
+					[key, envelope],
+					[indexKey, index],
+				],
+				deletes: evictedKeys,
+			})
+		} else {
+			await Promise.all([
+				store.set(key, envelope),
+				store.set(indexKey, index),
+				...evictedKeys.map((staleKey) => store.delete(staleKey)),
+			])
+		}
 	} catch {
 		// Ignore storage quota or private-browsing failures.
 	}

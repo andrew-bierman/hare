@@ -28,6 +28,20 @@ export interface McpOwner {
 }
 
 const EMPTY_OBJECT_SCHEMA = jsonSchema<Record<string, unknown>>({ type: 'object' })
+const compiledInputSchemas = new WeakMap<
+	Record<string, unknown>,
+	ReturnType<typeof jsonSchema<Record<string, unknown>>>
+>()
+
+function resolveInputSchema(raw: Record<string, unknown> | undefined) {
+	if (!raw) return EMPTY_OBJECT_SCHEMA
+	let cached = compiledInputSchemas.get(raw)
+	if (!cached) {
+		cached = jsonSchema<Record<string, unknown>>(raw)
+		compiledInputSchemas.set(raw, cached)
+	}
+	return cached
+}
 
 /**
  * The key the Agents SDK gives an MCP tool in a tool set. Approval, tool search and activity counts all
@@ -58,9 +72,7 @@ export function proxiedMcpTools({
 			title: d.title,
 			description: d.description,
 			// The server validates arguments; this only tells the model their shape.
-			inputSchema: d.inputSchema
-				? jsonSchema<Record<string, unknown>>(d.inputSchema)
-				: EMPTY_OBJECT_SCHEMA,
+			inputSchema: resolveInputSchema(d.inputSchema),
 			execute: (args) => call({ serverId: d.serverId, name: d.name, args }),
 		})
 	}
