@@ -26,6 +26,7 @@ import {
 } from '@/lib/usage'
 
 export const Route = createFileRoute('/_app/usage')({
+	head: () => ({ meta: [{ title: 'Usage · Hare' }] }),
 	loader: ({ context: { queryClient, session } }) => {
 		const orgId = session.session.activeOrganizationId
 		if (!orgId) return null

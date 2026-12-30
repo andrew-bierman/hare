@@ -16,6 +16,7 @@ import { isStaleDeployError } from '@/lib/app-version'
 import { getSignInConfig } from '@/lib/auth-config'
 
 export const Route = createFileRoute('/_app/account')({
+	head: () => ({ meta: [{ title: 'Account · Hare' }] }),
 	loader: () => getSignInConfig(),
 	component: AccountPage,
 	errorComponent: AccountError,
