@@ -137,7 +137,7 @@ struct BackgroundRunRow: View, Equatable {
 	}
 }
 
-/// A sub-agent working for a tool call: its status, progress and live text, then its answer or error.
+/// A sub-agent working for a tool call: Liquid Glass `HareAISubAgentCard` with live progress bar when fractional.
 struct SubAgentRow: View, Equatable {
 	let run: SubAgentRun
 
@@ -147,78 +147,13 @@ struct SubAgentRow: View, Equatable {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.xs) {
-			HStack(spacing: HareSpacing.sm) {
-				if run.status == .running {
-					ProgressView().controlSize(.small)
-				} else {
-					Image(systemName: icon)
-						.foregroundStyle(badgeTone.foregroundColor)
-						.accessibilityHidden(true)
-				}
-				Text(run.name)
-					.font(HareTypography.subheadline.weight(.medium))
-					.lineLimit(1)
-				Spacer(minLength: HareSpacing.xs)
-				HareBadge(statusText, tone: badgeTone)
+			HareAISubAgentCard(run: run)
+				.equatable()
+			if run.status == .running, let progress = run.progress, let fraction = progress.fraction {
+				ProgressView(progress.text, value: fraction)
+					.font(HareTypography.caption)
+					.padding(.horizontal, HareSpacing.xs)
 			}
-			.accessibilityElement(children: .combine)
-			.accessibilityLabel("\(run.name), \(statusText)")
-			if run.status == .running {
-				if let progress = run.progress {
-					if let fraction = progress.fraction {
-						ProgressView(progress.text, value: fraction)
-					} else {
-						HareShimmer(progress.text)
-							.font(HareTypography.caption)
-					}
-				}
-				if !run.text.isEmpty {
-					Text(run.text)
-						.font(HareTypography.callout)
-						.foregroundStyle(.secondary)
-						.lineLimit(4)
-				}
-			}
-			if let error = run.error {
-				HareInlineErrorView(error)
-			}
-			if run.status == .completed, let summary = run.summary {
-				Text(summary)
-					.font(HareTypography.callout)
-					.foregroundStyle(.secondary)
-					.textSelection(.enabled)
-			}
-		}
-		.padding(HareSpacing.sm)
-		.hareSurface(.thin, cornerRadius: HareRadius.sm)
-	}
-
-	private var statusText: String {
-		let status = switch run.status {
-		case .running: "Working"
-		case .completed: "Done"
-		case .error: "Failed"
-		case .aborted: "Stopped"
-		case .interrupted: "Interrupted"
-		}
-		return run.reason.map { "\(status) (\($0))" } ?? status
-	}
-
-	private var badgeTone: HareBadgeTone {
-		switch run.status {
-		case .running: .info
-		case .completed: .success
-		case .error, .interrupted: .error
-		case .aborted: .warning
-		}
-	}
-
-	private var icon: String {
-		switch run.status {
-		case .running: "hourglass"
-		case .completed: "checkmark.circle"
-		case .error, .interrupted: "exclamationmark.triangle"
-		case .aborted: "stop.circle"
 		}
 	}
 }

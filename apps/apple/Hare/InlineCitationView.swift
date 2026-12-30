@@ -25,7 +25,33 @@ struct InlineCitationChip: View, Equatable {
 		return URL(string: url)
 	}
 
+	private var httpDestination: URL? {
+		guard let destination,
+			let scheme = destination.scheme?.lowercased(),
+			scheme == "http" || scheme == "https",
+			let host = destination.host(),
+			!host.isEmpty
+		else { return nil }
+		return destination
+	}
+
 	var body: some View {
+		if let httpDestination {
+			let resolvedTitle = title.flatMap { $0.isEmpty ? nil : $0 } ?? hostLabel
+			HareAIInlineCitation(
+				number: 1,
+				title: resolvedTitle,
+				url: httpDestination,
+				snippet: httpDestination.absoluteString,
+				onOpen: { openURL($0) }
+			)
+			.equatable()
+		} else {
+			fallbackBadge
+		}
+	}
+
+	private var fallbackBadge: some View {
 		Button {
 			isPresented.toggle()
 		} label: {
