@@ -1,19 +1,25 @@
 import { Link, useMatchRoute } from '@tanstack/react-router'
 import type { PersonaLook } from '@hare/definition'
-import { MessageSquareTextIcon, MicIcon, MicOffIcon, PhoneIcon, PhoneOffIcon } from 'lucide-react'
-import { useSyncExternalStore } from 'react'
 import {
-	MicSelector,
-	MicSelectorContent,
-	MicSelectorEmpty,
-	MicSelectorInput,
-	MicSelectorItem,
-	MicSelectorLabel,
-	MicSelectorList,
-	MicSelectorTrigger,
-} from '@/components/ai-elements/mic-selector'
+	EllipsisIcon,
+	MessageSquareTextIcon,
+	MicIcon,
+	MicOffIcon,
+	PhoneIcon,
+	PhoneOffIcon,
+} from 'lucide-react'
+import { useSyncExternalStore } from 'react'
+import { MicSelectorLabel, useAudioDevices } from '@/components/ai-elements/mic-selector'
 import { AgentPersona } from '@/components/persona/agent-persona'
 import { Button } from '@/components/ui/button'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuLabel,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useHareSettings } from '@/lib/hare-chat'
 import { getSecondTickerSnapshot, subscribeSecondTicker } from '@/lib/tool-call-summary'
 import {
@@ -124,6 +130,55 @@ function CallStrip({ target }: { target: ActiveCallTarget }) {
 	)
 }
 
+function CallMoreMenu({
+	value,
+	onValueChange,
+}: {
+	value: string | undefined
+	onValueChange: (deviceId: string) => void
+}) {
+	const { devices } = useAudioDevices()
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<Button
+					variant="secondary"
+					size="icon"
+					className="size-14 rounded-full"
+					title="More"
+					aria-label="More"
+				>
+					<EllipsisIcon />
+				</Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent
+				align="end"
+				side="top"
+				className="max-w-[min(20rem,calc(100vw-2rem))]"
+			>
+				<DropdownMenuLabel>Microphone</DropdownMenuLabel>
+				<DropdownMenuRadioGroup value={value} onValueChange={onValueChange}>
+					{devices.length === 0 ? (
+						<DropdownMenuRadioItem value={value ?? ''} className="whitespace-normal wrap-anywhere">
+							Default microphone
+						</DropdownMenuRadioItem>
+					) : (
+						devices.map((device) => (
+							<DropdownMenuRadioItem
+								key={device.deviceId}
+								value={device.deviceId}
+								className="whitespace-normal wrap-anywhere"
+							>
+								<MicSelectorLabel device={device} />
+							</DropdownMenuRadioItem>
+						))
+					)}
+				</DropdownMenuRadioGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	)
+}
+
 /** The call as the whole screen: the persona, what it is doing, and the three things you can do. */
 export function CallStage({
 	look,
@@ -154,8 +209,6 @@ export function CallStage({
 			label={agentName}
 		/>
 	)
-	// Named by the track itself, so it is the device in use even when the list has no match for it.
-	const micLabel = voice.activeMic?.label || 'Default microphone'
 	return (
 		<div
 			role="region"
@@ -209,39 +262,10 @@ export function CallStage({
 				>
 					<MessageSquareTextIcon />
 				</Button>
-			</div>
-			<div className="flex min-h-8 max-w-full items-center gap-2 text-muted-foreground text-xs">
-				{elapsed && <span className="tabular-nums">{elapsed}</span>}
 				{/* Mounted once capture runs: before permission the browser lists devices without names. */}
-				{inCall && (
-					<MicSelector value={voice.activeMic?.deviceId} onValueChange={setMicDeviceId}>
-						<MicSelectorTrigger
-							size="sm"
-							variant="ghost"
-							aria-label={`Select microphone: ${micLabel}`}
-							className="max-w-56 text-muted-foreground"
-						>
-							<span className="truncate">{micLabel}</span>
-						</MicSelectorTrigger>
-						<MicSelectorContent className="min-w-64">
-							<MicSelectorInput />
-							<MicSelectorList>
-								{(devices) =>
-									devices.length === 0 ? (
-										<MicSelectorEmpty />
-									) : (
-										devices.map((device) => (
-											<MicSelectorItem key={device.deviceId} value={device.deviceId}>
-												<MicSelectorLabel device={device} />
-											</MicSelectorItem>
-										))
-									)
-								}
-							</MicSelectorList>
-						</MicSelectorContent>
-					</MicSelector>
-				)}
+				{inCall && <CallMoreMenu value={voice.activeMic?.deviceId} onValueChange={setMicDeviceId} />}
 			</div>
+			{elapsed && <p className="text-muted-foreground text-xs tabular-nums">{elapsed}</p>}
 		</div>
 	)
 }
