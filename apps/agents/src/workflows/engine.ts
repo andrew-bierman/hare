@@ -92,6 +92,45 @@ export async function runDag(options: RunDagOptions): Promise<DagResult> {
 	let executing = 0
 	let failure: { stepId: string; error: string } | undefined
 
+	// Build a reverse dependency index so settling a step unlocks only its direct dependents
+	// (O(V + E) scheduling instead of rescanning every step on every completion), preserving
+	// exact definition-order dispatch when concurrency slots open.
+	const dependents = new Map<string, number[]>()
+	const remainingNeeds = new Int32Array(steps.length)
+	const readyIndices: number[] = []
+	for (let i = 0; i < steps.length; i++) {
+		const step = steps[i]!
+		if (step.needs.length === 0) {
+			readyIndices.push(i)
+			continue
+		}
+		const uniqueNeeds = step.needs.length === 1 ? step.needs : [...new Set(step.needs)]
+		remainingNeeds[i] = uniqueNeeds.length
+		for (const needId of uniqueNeeds) {
+			const list = dependents.get(needId)
+			if (list) list.push(i)
+			else dependents.set(needId, [i])
+		}
+	}
+
+	const insertReady = (idx: number) => {
+		// Keep `readyIndices` in ascending definition order.
+		let pos = readyIndices.length
+		while (pos > 0 && readyIndices[pos - 1]! > idx) pos--
+		readyIndices.splice(pos, 0, idx)
+	}
+
+	const recordOutcome = (stepId: string, outcome: StepOutcome) => {
+		outcomes.set(stepId, outcome)
+		const deps = dependents.get(stepId)
+		if (!deps) return
+		for (const depIdx of deps) {
+			const left = (remainingNeeds[depIdx] ?? 0) - 1
+			remainingNeeds[depIdx] = left
+			if (left === 0) insertReady(depIdx)
+		}
+	}
+
 	const shouldRun = (step: WorkflowStep) => {
 		const joined =
 			step.join === 'any' && step.needs.length > 0
@@ -101,7 +140,7 @@ export async function runDag(options: RunDagOptions): Promise<DagResult> {
 	}
 
 	const fail = (step: WorkflowStep, outcome: Extract<StepOutcome, { status: 'failed' }>) => {
-		outcomes.set(step.id, outcome)
+		recordOutcome(step.id, outcome)
 		failure ??= { stepId: step.id, error: outcome.error }
 	}
 
@@ -109,7 +148,7 @@ export async function runDag(options: RunDagOptions): Promise<DagResult> {
 	const settle = async (step: WorkflowStep, outcome: StepOutcome) => {
 		try {
 			await onSettled?.(step, outcome)
-			outcomes.set(step.id, outcome)
+			recordOutcome(step.id, outcome)
 		} catch (error) {
 			const costMicroUsd = outcome.status === 'failed' ? outcome.costMicroUsd : 0
 			fail(step, { ...failedOutcome(error), costMicroUsd })
@@ -127,7 +166,7 @@ export async function runDag(options: RunDagOptions): Promise<DagResult> {
 			const result = await executeStep(step, text)
 			if (isAbandoned()) return
 			completed.set(step.id, result)
-			outcomes.set(step.id, { status: 'completed', result })
+			recordOutcome(step.id, { status: 'completed', result })
 		} catch (error) {
 			if (isAbandoned()) return
 			const outcome = failedOutcome(error)
@@ -147,13 +186,17 @@ export async function runDag(options: RunDagOptions): Promise<DagResult> {
 	}
 
 	while (!failure) {
-		for (const step of steps) {
-			if (failure) break
-			if (started.has(step.id) || !step.needs.every((id) => outcomes.has(id))) continue
-			if (!shouldRun(step)) track(step, settle(step, { status: 'skipped' }))
-			else if (executing < maxConcurrency) {
+		for (let i = 0; i < readyIndices.length && !failure;) {
+			const step = steps[readyIndices[i]!]!
+			if (!shouldRun(step)) {
+				readyIndices.splice(i, 1)
+				track(step, settle(step, { status: 'skipped' }))
+			} else if (executing < maxConcurrency) {
+				readyIndices.splice(i, 1)
 				executing++
 				track(step, execute(step))
+			} else {
+				i++
 			}
 		}
 		if (inFlight.size === 0) break

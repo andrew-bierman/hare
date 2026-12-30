@@ -1,11 +1,11 @@
 // Core operations for managing per-agent Standard Webhooks inbound endpoints.
-import { getWebhookEndpoint } from '@hare/data'
 import { agents, agentWebhookEndpoints } from '@hare/data/schema'
 import { encryptWebhookSecret, generateWebhookSecret, webhookSecretAad } from '@hare/kit'
 import { and, eq } from 'drizzle-orm'
 import * as z from 'zod'
 import { defineOperation, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput } from './schemas'
+import type { Db } from '@hare/data'
 
 export const WebhookDeliveryStatusSchema = z.enum(['accepted', 'duplicate', 'rejected'])
 
@@ -49,22 +49,28 @@ export function webhookEndpointUrl(options: {
 	return base ? `${base}${path}` : path
 }
 
-async function requireAgentInOrg(options: {
-	db: Parameters<typeof getWebhookEndpoint>[0]
+type WebhookEndpointRow = typeof agentWebhookEndpoints.$inferSelect
+
+async function loadAgentWithWebhookEndpoint(options: {
+	db: Db
 	agentId: string
 	organizationId: string
-}) {
-	const [agent] = await options.db
-		.select({ id: agents.id, organizationId: agents.organizationId })
+}): Promise<WebhookEndpointRow | null> {
+	const [row] = await options.db
+		.select({
+			agentId: agents.id,
+			endpoint: agentWebhookEndpoints,
+		})
 		.from(agents)
+		.leftJoin(agentWebhookEndpoints, eq(agentWebhookEndpoints.agentId, agents.id))
 		.where(and(eq(agents.id, options.agentId), eq(agents.organizationId, options.organizationId)))
 		.limit(1)
-	if (!agent) throw new OperationError('NOT_FOUND', 'Agent not found.')
-	return agent
+	if (!row) throw new OperationError('NOT_FOUND', 'Agent not found.')
+	return row.endpoint ?? null
 }
 
 function toOutput(
-	row: Awaited<ReturnType<typeof getWebhookEndpoint>>,
+	row: WebhookEndpointRow | null,
 	baseUrl?: string,
 ): z.infer<typeof WebhookEndpointOutput> {
 	if (!row) {
@@ -104,10 +110,11 @@ export const getWebhookEndpointOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
-		const [, row] = await Promise.all([
-			requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId }),
-			getWebhookEndpoint(ctx.db, input.agentId),
-		])
+		const row = await loadAgentWithWebhookEndpoint({
+			db: ctx.db,
+			agentId: input.agentId,
+			organizationId: orgId,
+		})
 		return toOutput(row, ctx.webhookBaseUrl)
 	},
 })
@@ -130,10 +137,11 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 				'Inbound webhooks are not configured on this deployment (missing WEBHOOK_KEK).',
 			)
 		}
-		const [, existing] = await Promise.all([
-			requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId }),
-			getWebhookEndpoint(ctx.db, input.agentId),
-		])
+		const existing = await loadAgentWithWebhookEndpoint({
+			db: ctx.db,
+			agentId: input.agentId,
+			organizationId: orgId,
+		})
 		const endpointId = existing?.id ?? crypto.randomUUID()
 		const secret = generateWebhookSecret()
 		const aad = webhookSecretAad({
@@ -144,7 +152,7 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 		const { ciphertext, iv } = await encryptWebhookSecret({ kek, plaintext: secret, aad })
 		const now = new Date(ctx.now?.() ?? Date.now())
 
-		let savedRow: Awaited<ReturnType<typeof getWebhookEndpoint>>
+		let savedRow: WebhookEndpointRow | null
 		if (existing) {
 			// Deleted since it was read: there is no endpoint left to verify the new secret.
 			const [rotated] = await ctx.db
@@ -210,17 +218,24 @@ export const setWebhookEndpointEnabledOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
-		const [row] = await ctx.db
-			.update(agentWebhookEndpoints)
-			.set({ enabled: input.enabled, updatedAt: new Date(ctx.now?.() ?? Date.now()) })
-			.where(
-				and(
-					eq(agentWebhookEndpoints.agentId, input.agentId),
-					eq(agentWebhookEndpoints.organizationId, orgId),
-				),
-			)
-			.returning()
+		const [[agent], [row]] = await ctx.db.batch([
+			ctx.db
+				.select({ id: agents.id })
+				.from(agents)
+				.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, orgId)))
+				.limit(1),
+			ctx.db
+				.update(agentWebhookEndpoints)
+				.set({ enabled: input.enabled, updatedAt: new Date(ctx.now?.() ?? Date.now()) })
+				.where(
+					and(
+						eq(agentWebhookEndpoints.agentId, input.agentId),
+						eq(agentWebhookEndpoints.organizationId, orgId),
+					),
+				)
+				.returning(),
+		])
+		if (!agent) throw new OperationError('NOT_FOUND', 'Agent not found.')
 		if (!row) throw new OperationError('NOT_FOUND', 'Webhook endpoint not found.')
 		return toOutput(row, ctx.webhookBaseUrl)
 	},
@@ -237,16 +252,23 @@ export const deleteWebhookEndpointOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
-		const deleted = await ctx.db
-			.delete(agentWebhookEndpoints)
-			.where(
-				and(
-					eq(agentWebhookEndpoints.agentId, input.agentId),
-					eq(agentWebhookEndpoints.organizationId, orgId),
-				),
-			)
-			.returning({ id: agentWebhookEndpoints.id })
+		const [[agent], deleted] = await ctx.db.batch([
+			ctx.db
+				.select({ id: agents.id })
+				.from(agents)
+				.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, orgId)))
+				.limit(1),
+			ctx.db
+				.delete(agentWebhookEndpoints)
+				.where(
+					and(
+						eq(agentWebhookEndpoints.agentId, input.agentId),
+						eq(agentWebhookEndpoints.organizationId, orgId),
+					),
+				)
+				.returning({ id: agentWebhookEndpoints.id }),
+		])
+		if (!agent) throw new OperationError('NOT_FOUND', 'Agent not found.')
 		return { deleted: deleted.length > 0 }
 	},
 })
