@@ -68,5 +68,38 @@ describe('McpCatalogBrowserView', () => {
 		expect(html).toContain('Registry')
 		expect(html).toContain('Headers: Authorization')
 		expect(html).toContain('Official MCP Registry is currently unreachable')
+		expect(html).toContain('All (2)')
+		expect(html).toContain('Showing 2 of 2')
+	})
+
+	it('renders docs and repository links for catalog entries with safe http(s) URLs', () => {
+		const html = renderToStaticMarkup(
+			createElement(McpCatalogBrowserView, {
+				open: true,
+				query: '',
+				entries: [
+					{
+						id: 'openmemory',
+						name: 'openmemory',
+						title: 'OpenMemory',
+						description: 'Persistent memory',
+						url: 'https://openmemory.biermancollective.com/mcp',
+						transport: 'streamable-http',
+						headers: [],
+						websiteUrl: 'https://openmemory.example.com',
+						repositoryUrl: 'https://github.com/example/openmemory',
+						source: 'curated',
+					},
+				],
+				configuredUrls: new Set<string>(),
+				onToggleOpen: () => {},
+				onQueryChange: () => {},
+				onAdd: () => {},
+			}),
+		)
+		expect(html).toContain('href="https://openmemory.example.com/"')
+		expect(html).toContain('Docs')
+		expect(html).toContain('href="https://github.com/example/openmemory"')
+		expect(html).toContain('Repository')
 	})
 })
