@@ -15,6 +15,7 @@ interface StoredPendingEventRow {
 function createFakePendingEventsSql() {
 	let tableExists = false
 	let hasReceivedAtIndex = false
+	let selectCalls = 0
 	let rows: StoredPendingEventRow[] = []
 
 	const sql: SqlExec = <T = Record<string, unknown>>(
@@ -46,6 +47,7 @@ function createFakePendingEventsSql() {
 				'SELECT webhook_id AS webhookId, prompt, metadata, received_at AS receivedAt',
 			)
 		) {
+			selectCalls += 1
 			return [...rows].sort((a, b) => a.receivedAt - b.receivedAt) as T[]
 		}
 
@@ -62,6 +64,7 @@ function createFakePendingEventsSql() {
 		sql,
 		hasTable: () => tableExists,
 		hasIndex: () => hasReceivedAtIndex,
+		selectCalls: () => selectCalls,
 		getRows: () => [...rows],
 		setRawMetadata: (webhookId: string, metadata: string) => {
 			const target = rows.find((row) => row.webhookId === webhookId)
@@ -235,5 +238,53 @@ describe('HarePendingEventStore', () => {
 		} finally {
 			warnSpy.mockRestore()
 		}
+	})
+
+	it('short-circuits steady-state empty flush() calls without querying SQLite until hold() runs again', async () => {
+		const db = createFakePendingEventsSql()
+		const store = new HarePendingEventStore(db.sql)
+
+		// First cold-wake flush checks SQLite once and caches empty state.
+		await store.flush({
+			hasActiveCall: () => false,
+			submit: async () => {},
+			isUnavailable: () => false,
+		})
+		expect(db.selectCalls()).toBe(1)
+
+		// Repeated idle flushes perform zero SQLite SELECT queries.
+		for (let i = 0; i < 5; i++) {
+			await store.flush({
+				hasActiveCall: () => false,
+				submit: async () => {},
+				isUnavailable: () => false,
+			})
+		}
+		expect(db.selectCalls()).toBe(1)
+
+		// Holding an event re-arms flush; after draining, subsequent flushes skip SQLite again.
+		store.hold({
+			webhookId: 'wh-armed',
+			prompt: 'Run once',
+			metadata: { origin: 'event', webhookId: 'wh-armed', receivedAt: 500 },
+			receivedAt: 500,
+		})
+		const ran: string[] = []
+		await store.flush({
+			hasActiveCall: () => false,
+			submit: async (ev) => {
+				ran.push(ev.webhookId)
+			},
+			isUnavailable: () => false,
+		})
+		expect(ran).toEqual(['wh-armed'])
+		expect(db.selectCalls()).toBe(2)
+
+		await store.flush({
+			hasActiveCall: () => false,
+			submit: async () => {},
+			isUnavailable: () => false,
+		})
+		expect(db.selectCalls()).toBe(2)
 	})
 })

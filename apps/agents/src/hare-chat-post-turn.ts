@@ -39,7 +39,7 @@ export class HarePostTurnErrorStore {
 
 	ensureTable() {
 		if (this.#ready) return
-		this.#sql`CREATE TABLE IF NOT EXISTS hare_post_turn_errors (
+		void this.#sql`CREATE TABLE IF NOT EXISTS hare_post_turn_errors (
 			id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, message TEXT NOT NULL,
 			created_at INTEGER NOT NULL)`
 		this.#ready = true
@@ -54,10 +54,20 @@ export class HarePostTurnErrorStore {
 		const createdAt = Date.now()
 		try {
 			this.ensureTable()
-			this.#sql`INSERT INTO hare_post_turn_errors (kind, message, created_at)
-				VALUES (${kind}, ${message}, ${createdAt})`
-			this.#sql`DELETE FROM hare_post_turn_errors
-				WHERE id <= (SELECT COALESCE(MAX(id), 0) - ${MAX_STORED_POST_TURN_ERRORS} FROM hare_post_turn_errors)`
+			const [inserted] = this.#sql<{ id?: number }>`
+				INSERT INTO hare_post_turn_errors (kind, message, created_at)
+				VALUES (${kind}, ${message}, ${createdAt})
+				RETURNING id`
+			const insertedId = inserted?.id
+			if (typeof insertedId === 'number') {
+				if (insertedId > MAX_STORED_POST_TURN_ERRORS) {
+					void this.#sql`DELETE FROM hare_post_turn_errors
+						WHERE id <= ${insertedId - MAX_STORED_POST_TURN_ERRORS}`
+				}
+			} else {
+				void this.#sql`DELETE FROM hare_post_turn_errors
+					WHERE id <= (SELECT COALESCE(MAX(id), 0) - ${MAX_STORED_POST_TURN_ERRORS} FROM hare_post_turn_errors)`
+			}
 		} catch (recordError) {
 			console.error('Post-turn failure could not be recorded', recordError)
 		}
