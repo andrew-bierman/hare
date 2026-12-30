@@ -256,4 +256,29 @@ struct ByokKeyFormTests {
 			== "https://gateway.ai.cloudflare.com/v1/\(cloudflareAccount)/gw/compat")
 		#expect(byokProviderNameProblem("openai") == nil)
 	}
+
+	@Test func asciiValidatorsEnforceLengthAndCharacterBoundariesAndRedactionStripsSecrets() {
+		#expect(ByokCatalog.providerNameProblem(String(repeating: "a", count: 64)) == nil)
+		#expect(ByokCatalog.providerNameProblem(String(repeating: "a", count: 65)) != nil)
+		#expect(ByokCatalog.providerNameProblem("-starts-dash") != nil)
+		#expect(ByokCatalog.providerNameProblem("my_gw.v1-beta") == nil)
+		#expect(ByokCatalog.providerNameProblem("café") != nil)
+
+		#expect(ByokCatalog.cloudflareAccountIdProblem("0123456789abcdefABCDEF0123456789") == nil)
+		#expect(ByokCatalog.cloudflareAccountIdProblem(String(repeating: "a", count: 31)) != nil)
+		#expect(ByokCatalog.cloudflareAccountIdProblem(String(repeating: "a", count: 33)) != nil)
+		#expect(ByokCatalog.cloudflareAccountIdProblem(String(repeating: "g", count: 32)) != nil)
+
+		#expect(ByokCatalog.cloudflareGatewayIdProblem(String(repeating: "A", count: 64)) == nil)
+		#expect(ByokCatalog.cloudflareGatewayIdProblem(String(repeating: "A", count: 65)) != nil)
+		#expect(ByokCatalog.cloudflareGatewayIdProblem("gw_prod-01") == nil)
+		#expect(ByokCatalog.cloudflareGatewayIdProblem("gw.prod") != nil)
+
+		let problems = ByokKeyProblems(apiKey: "key err", baseUrl: "url err")
+		#expect(problems.first == "key err")
+		#expect(!problems.isEmpty)
+
+		let input = OrgProviderKeyInput(apiKey: "sk-secret", gatewayToken: "cf-tok")
+		#expect(input.redact("failed sk-secret via cf-tok") == "failed [redacted] via [redacted]")
+	}
 }

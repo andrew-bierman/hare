@@ -8,33 +8,41 @@ public enum SettingsArrangement {
 	/// A section, or a disclosure group, being put together.
 	private struct Block {
 		let title: String
-		/// Element ids to take. One ending in "." takes everything under it.
-		var takes: [String] = []
 		var footer: String?
 		var fields: [String] = []
-
-		func matches(_ id: String) -> Bool {
-			takes.contains { $0.hasSuffix(".") ? id.hasPrefix($0) : id == $0 }
-		}
 	}
 
 	/// Moved to the top of the first page, in this order.
-	private static let leading = [
-		Block(title: "Identity", takes: ["name", "description", "timezone"]),
-		Block(title: "Instructions", takes: ["instructions"]),
+	private static let leadingTitles = ["Identity", "Instructions"]
+
+	/// O(1) lookup from field id to its leading block index and display order within that block.
+	private static let leadingFieldIndex: [String: (block: Int, order: Int)] = [
+		"name": (0, 0),
+		"description": (0, 1),
+		"timezone": (0, 2),
+		"instructions": (1, 0),
 	]
 
-	/// Fields that go into a disclosure group at the end of their own page.
-	private static let advanced = [
-		Block(title: "Sampling", takes: ["model.sampling."]),
-		Block(title: "Timeout and Caching", takes: ["model.requestTimeoutMs", "model.sessionAffinity"]),
-		Block(title: "Spend Limits", takes: ["limits."]),
-		Block(title: "Turn Limits", takes: ["loop.maxSteps", "loop.stallTimeoutMs"]),
-		Block(title: "Approvals", takes: ["tools.approval."]),
-		Block(title: "Result Size", takes: ["tools.maxResultChars"]),
-		Block(title: "Schedule Limits", takes: ["schedules.maxPerAgent", "schedules.minIntervalMinutes"]),
-		Block(title: "Speech Tuning", takes: ["voice.keyterms", "voice.plainSpeech", "voice.minTranscriptChars"]),
-		Block(title: "Connection", takes: ["mcp.connectTimeoutMs"]),
+	/// O(1) lookup from exact field id to its advanced disclosure group title.
+	private static let advancedExactField: [String: String] = [
+		"model.requestTimeoutMs": "Timeout and Caching",
+		"model.sessionAffinity": "Timeout and Caching",
+		"loop.maxSteps": "Turn Limits",
+		"loop.stallTimeoutMs": "Turn Limits",
+		"tools.maxResultChars": "Result Size",
+		"schedules.maxPerAgent": "Schedule Limits",
+		"schedules.minIntervalMinutes": "Schedule Limits",
+		"voice.keyterms": "Speech Tuning",
+		"voice.plainSpeech": "Speech Tuning",
+		"voice.minTranscriptChars": "Speech Tuning",
+		"mcp.connectTimeoutMs": "Connection",
+	]
+
+	/// Prefix rules for advanced field namespaces (checked only when exact lookup misses).
+	private static let advancedPrefixFields: [(prefix: String, title: String)] = [
+		("model.sampling.", "Sampling"),
+		("limits.", "Spend Limits"),
+		("tools.approval.", "Approvals"),
 	]
 
 	/// Sections that are advanced as a whole, by title, so their future fields are too.
@@ -43,19 +51,30 @@ public enum SettingsArrangement {
 		"diagnostics",
 	]
 
+	private static func advancedGroupTitle(for field: String) -> String? {
+		if let exact = advancedExactField[field] { return exact }
+		for rule in advancedPrefixFields where field.hasPrefix(rule.prefix) {
+			return rule.title
+		}
+		return nil
+	}
+
 	public static func arrange(_ spec: JSONValue) -> JSONValue {
 		guard let root = spec["root"]?.string, var elements = spec["elements"]?.object, let form = elements[root] else {
 			return spec
 		}
-		let pages = children(of: form).filter { elements[$0]?["type"] == "Page" }
+		let formChildren = children(of: form)
+		let pages = formChildren.filter { elements[$0]?["type"] == "Page" }
 		guard let first = pages.first else { return spec }
 
-		var leading = leading
+		var leading = leadingTitles.map { Block(title: $0) }
 		var emptied: Set<String> = []
 		for page in pages {
 			let before = children(of: elements[page])
 			var after: [String] = []
+			after.reserveCapacity(before.count + 1)
 			var groups: [Block] = []
+			var groupIndexByTitle: [String: Int] = [:]
 			for id in before {
 				guard let section = elements[id], section["type"] == "Section" else {
 					after.append(id)
@@ -66,16 +85,23 @@ public enum SettingsArrangement {
 				let isAdvanced = advancedSections.contains(title.lowercased())
 				let fields = children(of: section)
 				var rest: [String] = []
+				rest.reserveCapacity(fields.count)
 				/// Where the section's last moved field went, to keep the footer with it.
 				var lead: Int?
 				var group: Int?
 				for field in fields {
-					if let index = leading.firstIndex(where: { $0.matches(field) }) {
-						leading[index].fields.append(field)
-						lead = index
-					} else if let name = isAdvanced ? title : advanced.first(where: { $0.matches(field) })?.title {
-						let index = groups.firstIndex { $0.title == name } ?? groups.endIndex
-						if index == groups.endIndex { groups.append(Block(title: name)) }
+					if let entry = leadingFieldIndex[field] {
+						leading[entry.block].fields.append(field)
+						lead = entry.block
+					} else if let name = isAdvanced ? title : advancedGroupTitle(for: field) {
+						let index: Int
+						if let existing = groupIndexByTitle[name] {
+							index = existing
+						} else {
+							index = groups.endIndex
+							groupIndexByTitle[name] = index
+							groups.append(Block(title: name))
+						}
 						groups[index].fields.append(field)
 						group = index
 					} else {
@@ -102,6 +128,7 @@ public enum SettingsArrangement {
 			}
 			if !groups.isEmpty {
 				var ids: [String] = []
+				ids.reserveCapacity(groups.count)
 				for (index, group) in groups.enumerated() {
 					let id = "disclosure-\(page)-\(index)"
 					elements[id] = element("Disclosure", group)
@@ -116,10 +143,10 @@ public enum SettingsArrangement {
 		}
 
 		var top: [String] = []
+		top.reserveCapacity(leading.count)
 		for (index, block) in leading.enumerated() where !block.fields.isEmpty {
 			var block = block
-			let order = block.takes
-			block.fields.sort { (order.firstIndex(of: $0) ?? 0) < (order.firstIndex(of: $1) ?? 0) }
+			block.fields.sort { (leadingFieldIndex[$0]?.order ?? 0) < (leadingFieldIndex[$1]?.order ?? 0) }
 			let id = "leading-\(index)"
 			elements[id] = element("Section", block)
 			top.append(id)
@@ -132,7 +159,7 @@ public enum SettingsArrangement {
 
 		// The form lists its pages twice: as children, and with titles for the page picker.
 		var arranged = form
-		arranged["children"] = .array(children(of: form).filter { !emptied.contains($0) }.map { .string($0) })
+		arranged["children"] = .array(formChildren.filter { !emptied.contains($0) }.map { .string($0) })
 		if let titles = form["props"]?["pages"]?.array {
 			arranged["props"]?["pages"] = .array(titles.compactMap { page in
 				guard let id = page["id"]?.string else { return page }
