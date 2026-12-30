@@ -117,8 +117,12 @@ function ModelListGroups({
 		<CommandItem key={m.id} value={m.id} keywords={[m.label]} onSelect={() => onChoose(m.id)}>
 			<CheckIcon className={m.id === value ? 'shrink-0 opacity-100' : 'shrink-0 opacity-0'} />
 			<div className="flex min-w-0 flex-1 flex-col">
-				<span className="truncate">{m.label}</span>
-				<span className="truncate text-muted-foreground text-xs">{m.detail}</span>
+				<span className="truncate" title={m.label}>
+					{m.label}
+				</span>
+				<span className="truncate text-muted-foreground text-xs" title={m.detail}>
+					{m.detail}
+				</span>
 			</div>
 		</CommandItem>
 	)
@@ -287,7 +291,10 @@ export function ModelCombobox({
 					<ChevronsUpDownIcon className="shrink-0 opacity-50" />
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
+			<PopoverContent
+				className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] min-w-0 p-0"
+				align="start"
+			>
 				<ModelList
 					kind={kind}
 					value={value}

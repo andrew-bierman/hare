@@ -133,7 +133,7 @@ export function ChatContextMcpPanel({
 		return (
 			<div className="rounded-lg border border-dashed p-6 text-center">
 				<p className="font-medium text-sm">No MCP apps configured</p>
-				<p className="mt-1 text-muted-foreground text-xs">
+				<p className="mt-1 text-muted-foreground text-xs wrap-anywhere">
 					Add connectors in{' '}
 					{settingsLink ?? (
 						<Link
@@ -380,8 +380,8 @@ export function AgentInspector({
 						triggerRef.current?.focus()
 					}}
 				>
-					<SheetHeader className="border-b">
-						<SheetTitle>{agentName}</SheetTitle>
+					<SheetHeader className="min-w-0 border-b">
+						<SheetTitle className="min-w-0 pr-8 wrap-anywhere">{agentName}</SheetTitle>
 						<SheetDescription>
 							Changes apply to the next message.{' '}
 							<Link

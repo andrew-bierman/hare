@@ -255,7 +255,7 @@ export function CommandPaletteDialog({
 													}
 												/>
 												<BotIcon className="text-muted-foreground" />
-												<span className="min-w-0 truncate font-medium">{agent.name}</span>
+												<span className="min-w-0 truncate font-medium" title={agent.name}>{agent.name}</span>
 												<div className="ml-auto flex shrink-0 items-center gap-1.5">
 													{modelLabel ? (
 														<span className="hidden max-w-36 truncate text-muted-foreground text-xs sm:inline">
@@ -394,7 +394,7 @@ export function CommandPaletteDialog({
 											}}
 										>
 											<Building2Icon />
-											<span className="truncate">{org.name}</span>
+											<span className="truncate" title={org.name}>{org.name}</span>
 											{org.id === orgId ? (
 												<Badge variant="secondary" className="ml-auto text-[11px]">
 													Active

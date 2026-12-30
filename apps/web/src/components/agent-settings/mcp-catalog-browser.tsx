@@ -104,8 +104,8 @@ export const McpCatalogBrowserView = memo(function McpCatalogBrowserView({
 						<FieldLabel htmlFor={`${id}-catalog-search`} className="sr-only">
 							Search MCP catalog
 						</FieldLabel>
-						<div className="flex items-center gap-2">
-							<div className="relative flex-1">
+						<div className="flex min-w-0 items-center gap-2">
+							<div className="relative min-w-0 flex-1">
 								<SearchIcon className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
 								<Input
 									id={`${id}-catalog-search`}

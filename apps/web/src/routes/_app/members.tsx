@@ -164,7 +164,7 @@ function MembersPage() {
 												</Avatar>
 											</ItemMedia>
 											<ItemContent>
-												<ItemTitle>{m.name}</ItemTitle>
+												<ItemTitle title={m.name}>{m.name}</ItemTitle>
 												<ItemDescription>{m.email}</ItemDescription>
 											</ItemContent>
 											<ItemActions>
