@@ -268,6 +268,10 @@ describe('getActivity', () => {
 		expect(nyActivity.totals.runs).toBe(12)
 		expect(nyActivity.daily.reduce((acc, d) => acc + d.runs, 0)).toBe(12)
 		expect(nyActivity.daily.reduce((acc, d) => acc + d.tokens, 0)).toBe(120)
+		expect(nyActivity.daily.filter((d) => d.runs > 0)).toEqual([
+			{ date: '2026-07-14', runs: 7, failed: 0, tokens: 70 },
+			{ date: '2026-07-15', runs: 5, failed: 0, tokens: 50 },
+		])
 
 		const utcOrg = await seedOrg()
 		const utcId = crypto.randomUUID()
@@ -301,5 +305,9 @@ describe('getActivity', () => {
 		expect(utcActivity.timeZone).toBe('UTC')
 		expect(utcActivity.daily.reduce((acc, d) => acc + d.runs, 0)).toBe(2)
 		expect(utcActivity.daily.reduce((acc, d) => acc + d.tokens, 0)).toBe(40)
+		expect(utcActivity.daily.filter((d) => d.runs > 0)).toEqual([
+			{ date: '2026-07-14', runs: 1, failed: 0, tokens: 15 },
+			{ date: '2026-07-15', runs: 1, failed: 0, tokens: 25 },
+		])
 	})
 })

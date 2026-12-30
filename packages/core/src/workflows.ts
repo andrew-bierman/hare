@@ -95,8 +95,6 @@ export const startWorkflowRunOp = defineOperation({
 		if (!def.workflows.some((workflow) => workflow.name === input.workflow)) {
 			throw new OperationError('NOT_FOUND', `This agent has no workflow named "${input.workflow}".`)
 		}
-		const runner = workflowRunner(ctx)
-
 		// As in runAgent: a keyed start may be a retry, which must find its run even once the balance is spent.
 		// Every step is gated again before it spends, so skip the spend-gate D1 reads when an idempotency key is set.
 		if (!input.idempotencyKey) {
@@ -124,7 +122,7 @@ export const startWorkflowRunOp = defineOperation({
 			}
 		}
 
-		return runner.start({
+		return workflowRunner(ctx).start({
 			...owner,
 			workflow: input.workflow,
 			input: input.input,

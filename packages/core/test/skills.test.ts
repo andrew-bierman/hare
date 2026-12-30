@@ -3,8 +3,8 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
 import { member, organization, user } from '@hare/data/auth-schema'
-import { agents } from '@hare/data/schema'
-import { SKILL_ARCHIVE_AFTER_MS } from '@hare/kit/browser'
+import { agents, agentSkills } from '@hare/data/schema'
+import { SKILL_ARCHIVE_AFTER_MS, SKILL_LIMITS } from '@hare/kit/browser'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { createApi, createSubrequestBudget, SubrequestBudgetError } from '../src'
 
@@ -166,8 +166,10 @@ describe('agent skills API operations', () => {
 
 	it('batches agent org-ownership checks with list, save, and archive skill D1 operations', async () => {
 		const fx = await seed('owner')
+		const other = await seed('owner')
 		let batchCalls = 0
 		let standaloneRuns = 0
+		let batchSizes: number[] = []
 		const wrapStatement = (stmt: D1PreparedStatement): D1PreparedStatement =>
 			new Proxy(stmt, {
 				get(target, prop) {
@@ -194,6 +196,7 @@ describe('agent skills API operations', () => {
 				if (prop === 'batch') {
 					return (stmts: D1PreparedStatement[]) => {
 						batchCalls += 1
+						batchSizes.push(stmts.length)
 						return target.batch(stmts)
 					}
 				}
@@ -216,28 +219,108 @@ describe('agent skills API operations', () => {
 			}),
 		})
 
+		const reset = () => {
+			batchCalls = 0
+			standaloneRuns = 0
+			batchSizes = []
+		}
+		const skillUrl = (agentId: string, slug?: string) =>
+			`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${agentId}/skills${slug ? `/${slug}` : ''}`
+		const saveBody = JSON.stringify({
+			title: 'Release Notes',
+			description: 'Format merged PRs into user-facing release notes.',
+			body: '## Steps\n1. Group by feature and fix.',
+		})
+
 		// Auth org-membership lookup uses 1 standalone select; listAgentSkills uses 1 db.batch([agent, skills]).
-		batchCalls = 0
-		standaloneRuns = 0
-		const listRes = await api.handle(
-			new Request(`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/skills`),
-		)
+		reset()
+		const listRes = await api.handle(new Request(skillUrl(fx.agentId)))
 		expect(listRes.status).toBe(200)
 		expect(batchCalls).toBe(1)
+		expect(batchSizes).toEqual([2])
 		expect(standaloneRuns).toBe(1)
 
+		// saveAgentSkill verifies ownership in the same 3-statement batch as existing + active count.
+		reset()
+		const saveRes = await api.handle(
+			new Request(skillUrl(fx.agentId, 'release-notes'), {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: saveBody,
+			}),
+		)
+		expect(saveRes.status).toBe(200)
+		expect(batchCalls).toBe(1)
+		expect(batchSizes).toEqual([3])
+
+		// Cross-org save rejects with 404 from the ownership statement in the same 3-statement batch.
+		reset()
+		const crossOrgSave = await api.handle(
+			new Request(skillUrl(other.agentId, 'cross-org'), {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: saveBody,
+			}),
+		)
+		expect(crossOrgSave.status).toBe(404)
+		expect(batchCalls).toBe(1)
+		expect(batchSizes).toEqual([3])
+
 		// archiveAgentSkill uses 1 db.batch([agent, archiveUpdate]).
-		batchCalls = 0
-		standaloneRuns = 0
+		reset()
 		const delRes = await api.handle(
-			new Request(
-				`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/skills/nonexistent`,
-				{ method: 'DELETE' },
-			),
+			new Request(skillUrl(fx.agentId, 'nonexistent'), { method: 'DELETE' }),
 		)
 		expect(delRes.status).toBe(200)
 		expect(batchCalls).toBe(1)
+		expect(batchSizes).toEqual([2])
 		expect(standaloneRuns).toBe(1)
+
+		// Active-skill limit is enforced from the count read in the save batch.
+		const now = new Date()
+		const seededSkills = Array.from({ length: SKILL_LIMITS.maxActivePerAgent }, (_, i) => {
+			const slug = `limit-${String(i).padStart(2, '0')}`
+			return {
+				id: crypto.randomUUID(),
+				organizationId: fx.orgId,
+				agentId: fx.agentId,
+				slug,
+				title: `Limit ${i}`,
+				description: 'Existing active skill.',
+				body: 'Body',
+				status: 'active' as const,
+				authoredBy: 'user' as const,
+				createdAt: now,
+				updatedAt: now,
+			}
+		})
+		for (let i = 0; i < seededSkills.length; i += 5) {
+			await db.insert(agentSkills).values(seededSkills.slice(i, i + 5))
+		}
+		reset()
+		const overLimitRes = await api.handle(
+			new Request(skillUrl(fx.agentId, 'one-too-many'), {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: saveBody,
+			}),
+		)
+		expect(overLimitRes.status).toBe(400)
+		expect(batchCalls).toBe(1)
+		expect(batchSizes).toEqual([3])
+
+		// Updating an existing active skill needs no new slot and still batches the ownership check.
+		reset()
+		const updateAtLimitRes = await api.handle(
+			new Request(skillUrl(fx.agentId, 'limit-00'), {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: saveBody,
+			}),
+		)
+		expect(updateAtLimitRes.status).toBe(200)
+		expect(batchCalls).toBe(1)
+		expect(batchSizes).toEqual([3])
 	})
 })
 
