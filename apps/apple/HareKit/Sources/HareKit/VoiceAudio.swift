@@ -113,6 +113,8 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 	private func installTap(_ continuation: AsyncStream<VoiceChunk>.Continuation) {
 		let input = engine.inputNode
 		let format = input.outputFormat(forBus: 0)
+		// An inactive session has no input format, and a tap with none raises.
+		guard format.sampleRate > 0, format.channelCount > 0 else { return }
 		let capture = CaptureState(resampler: LinearResampler(from: format.sampleRate))
 		// About 100 ms per chunk at 48 kHz, as the web client sends.
 		input.installTap(onBus: 0, bufferSize: 4_800, format: format) { buffer, _ in
