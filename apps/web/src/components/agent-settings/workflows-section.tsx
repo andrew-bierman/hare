@@ -3,8 +3,8 @@
 import { WORKFLOW_LIMITS } from '@hare/definition'
 import { useStore } from '@tanstack/react-form'
 import { Link } from '@tanstack/react-router'
-import { ChevronDownIcon, PlayIcon, PlusIcon, Trash2Icon } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { ChevronDownIcon, PlayIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -15,6 +15,7 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldSet } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import {
 	addStep,
 	canAddStep,
@@ -72,7 +73,35 @@ export function WorkflowsSection({
 	const workflows = useStore(form.store, (s) => s.values.workflows)
 	const rows = useRowKeys(workflows.length)
 	const [added, setAdded] = useState<number | null>(null)
+	const [search, setSearch] = useState('')
 	const listProblem = useStore(form.store, (s) => firstMessage(s.fieldMeta.workflows?.errors ?? []))
+
+	const visibleWorkflows = useMemo(() => {
+		const q = search.trim().toLowerCase()
+		return workflows
+			.map((workflow, index) => ({ workflow, index, key: rows.keys[index] }))
+			.filter(({ workflow }) => {
+				if (!q) return true
+				return (
+					workflow.name.toLowerCase().includes(q) ||
+					(workflow.description?.toLowerCase().includes(q) ?? false)
+				)
+			})
+	}, [workflows, rows.keys, search])
+
+	const handleRemoveWorkflow = useCallback(
+		(index: number) => {
+			rows.remove(index)
+			const current = form.state.values.workflows
+			form.setFieldValue(
+				'workflows',
+				current.filter((_, at) => at !== index),
+			)
+			revalidate(form)
+		},
+		[form, rows],
+	)
+
 	return (
 		<SettingsSection
 			title="Workflows"
@@ -88,25 +117,37 @@ export function WorkflowsSection({
 				)
 			}
 		>
-			{workflows.map((workflow, i) => (
-				<WorkflowCard
-					key={rows.keys[i]}
-					form={form}
-					disabled={disabled}
-					agentId={agentId}
-					workflow={workflow}
-					index={i}
-					startOpen={rows.keys[i] === added || workflows.length === 1}
-					onRemove={() => {
-						rows.remove(i)
-						form.setFieldValue(
-							'workflows',
-							workflows.filter((_, at) => at !== i),
-						)
-						revalidate(form)
-					}}
-				/>
-			))}
+			{workflows.length > 2 && (
+				<div className="relative max-w-xs">
+					<SearchIcon
+						aria-hidden="true"
+						className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+					/>
+					<Input
+						value={search}
+						onChange={(e) => setSearch(e.target.value)}
+						placeholder="Filter workflows by name or description…"
+						aria-label="Filter workflows"
+						className="pl-8"
+					/>
+				</div>
+			)}
+			{visibleWorkflows.length === 0 && workflows.length > 0 ? (
+				<FieldDescription>No workflows match this filter.</FieldDescription>
+			) : (
+				visibleWorkflows.map(({ workflow, index, key }) => (
+					<WorkflowCard
+						key={key}
+						form={form}
+						disabled={disabled}
+						agentId={agentId}
+						workflow={workflow}
+						index={index}
+						startOpen={key === added || workflows.length === 1}
+						onRemove={handleRemoveWorkflow}
+					/>
+				))
+			)}
 			{listProblem && <FieldError errors={[{ message: listProblem }]} />}
 			<Field orientation="horizontal">
 				<DropdownMenu>
@@ -147,7 +188,7 @@ export function WorkflowsSection({
 	)
 }
 
-function WorkflowCard({
+const WorkflowCard = memo(function WorkflowCard({
 	form,
 	disabled,
 	agentId,
@@ -160,7 +201,7 @@ function WorkflowCard({
 	workflow: Workflow
 	index: number
 	startOpen: boolean
-	onRemove: () => void
+	onRemove: (index: number) => void
 }) {
 	const name = `workflows[${index}]` as const
 	const rows = useRowKeys(workflow.steps.length)
@@ -311,7 +352,7 @@ function WorkflowCard({
 								size="sm"
 								className="text-destructive"
 								disabled={disabled}
-								onClick={onRemove}
+								onClick={() => onRemove(index)}
 							>
 								<Trash2Icon />
 								Remove workflow
@@ -322,4 +363,4 @@ function WorkflowCard({
 			</CollapsibleContent>
 		</Collapsible>
 	)
-}
+})
