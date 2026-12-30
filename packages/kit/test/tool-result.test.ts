@@ -5,6 +5,11 @@ import { capToolResult, redactToolResult } from '../src/tool-result'
 describe('capToolResult', () => {
 	it('leaves results within the limit untouched', () => {
 		expect(capToolResult('short text', 100)).toBe('short text')
+		expect(capToolResult('exact', 5)).toBe('exact')
+		expect(capToolResult(null, 0)).toBeNull()
+		expect(capToolResult(undefined, 0)).toBeUndefined()
+		expect(capToolResult(true, 0)).toBe(true)
+		expect(capToolResult(42, 0)).toBe(42)
 		expect(capToolResult({ ok: true, count: 3 }, 100)).toEqual({ ok: true, count: 3 })
 	})
 

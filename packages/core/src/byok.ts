@@ -251,18 +251,33 @@ export const rotateOrgProviderKeyOp = defineOperation({
 		const orgId = requireOrg(ctx)
 		if (input.orgId !== orgId) throw new OperationError('FORBIDDEN', 'Organization mismatch.')
 		// A rotation that leaves `baseUrl` or `gatewayId` out keeps the saved one, so the key is judged against those.
-		const saved = await getOrgProviderKey(ctx.db, {
-			organizationId: orgId,
-			provider: input.provider,
-		})
-		if (!saved) throw new OperationError('NOT_FOUND', `No BYOK key for ${input.provider} to rotate`)
-		const next = {
-			...input,
-			baseUrl: input.baseUrl === undefined ? saved.baseUrl : input.baseUrl,
-			gatewayId: input.gatewayId === undefined ? saved.gatewayId : input.gatewayId,
+		// When the request is already self-validating (no missing baseUrl/gatewayId needed), skip the pre-read and
+		// let `rotateOrgProviderKey` check existence atomically in one D1 round trip.
+		const needsSavedBaseUrl = Boolean(input.gatewayToken) && input.baseUrl === undefined
+		const needsSavedEndpoint =
+			!isByokVendor(input.provider) &&
+			!input.baseUrl &&
+			!input.gatewayId &&
+			(input.baseUrl === undefined || input.gatewayId === undefined)
+		const directProblem =
+			needsSavedBaseUrl || needsSavedEndpoint
+				? null
+				: (credentialProblem(input) ?? endpointProblem(input))
+		if (needsSavedBaseUrl || needsSavedEndpoint || directProblem !== null) {
+			const saved = await getOrgProviderKey(ctx.db, {
+				organizationId: orgId,
+				provider: input.provider,
+			})
+			if (!saved)
+				throw new OperationError('NOT_FOUND', `No BYOK key for ${input.provider} to rotate`)
+			const next = {
+				...input,
+				baseUrl: input.baseUrl === undefined ? saved.baseUrl : input.baseUrl,
+				gatewayId: input.gatewayId === undefined ? saved.gatewayId : input.gatewayId,
+			}
+			const problem = credentialProblem(next) ?? endpointProblem(next)
+			if (problem) throw new OperationError('BAD_REQUEST', problem)
 		}
-		const problem = credentialProblem(next) ?? endpointProblem(next)
-		if (problem) throw new OperationError('BAD_REQUEST', problem)
 		try {
 			return toOutput(
 				await rotateOrgProviderKey(ctx.db, {

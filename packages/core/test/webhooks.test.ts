@@ -393,6 +393,14 @@ describe('webhook endpoint permissions, validation, and isolation', () => {
 			status: 404,
 			body: { error: 'NOT_FOUND', message: 'Agent not found.' },
 		})
+		expect(await callJson(adminApi, 'PATCH', missingAgentPath, { enabled: false })).toEqual({
+			status: 404,
+			body: { error: 'NOT_FOUND', message: 'Agent not found.' },
+		})
+		expect(await callJson(adminApi, 'DELETE', missingAgentPath)).toEqual({
+			status: 404,
+			body: { error: 'NOT_FOUND', message: 'Agent not found.' },
+		})
 	})
 
 	it('rejects direct operation calls missing org context with FORBIDDEN', async () => {

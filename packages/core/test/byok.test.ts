@@ -306,7 +306,7 @@ describe('BYOK provider key HTTP CRUD and rotation', () => {
 			},
 		})
 
-		// Rotating a missing provider returns 404.
+		// Rotating a missing provider returns 404 (even when credentials would fail validation).
 		const missingRotate = await callJson<{ error: string; message: string }>(
 			api,
 			'POST',
@@ -314,6 +314,16 @@ describe('BYOK provider key HTTP CRUD and rotation', () => {
 			{ apiKey: 'sk-ant-secret-1234' },
 		)
 		expect(missingRotate).toEqual({
+			status: 404,
+			body: { error: 'NOT_FOUND', message: 'No BYOK key for anthropic to rotate' },
+		})
+		const missingInvalidRotate = await callJson<{ error: string; message: string }>(
+			api,
+			'POST',
+			`/orgs/${fx.orgId}/provider-keys/anthropic/rotate`,
+			{},
+		)
+		expect(missingInvalidRotate).toEqual({
 			status: 404,
 			body: { error: 'NOT_FOUND', message: 'No BYOK key for anthropic to rotate' },
 		})

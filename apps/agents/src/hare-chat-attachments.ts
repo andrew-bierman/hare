@@ -234,17 +234,16 @@ export class HareAttachmentStore {
 	}): Promise<{ deleted: boolean; id: string }> {
 		if (!isValidAttachmentId(input.fileId)) return { deleted: false, id: input.fileId }
 		this.#ensureTable()
-		const [row] = this.#sql<{ id: string }>`SELECT id FROM hare_files
+		const deleted = this.#sql<{ id: string }>`DELETE FROM hare_files
 			WHERE id = ${input.fileId}
 				AND org_id = ${input.orgId}
 				AND agent_id = ${input.agentId}
 				AND user_id = ${input.userId}
-			LIMIT 1`
-		if (!row) return { deleted: false, id: input.fileId }
+			RETURNING id`
+		if (deleted.length === 0) return { deleted: false, id: input.fileId }
 		await this.#getFs()
 			.rm(`/workspace/uploads/${input.fileId}`, { recursive: true, force: true })
 			.catch(() => undefined)
-		this.#sql`DELETE FROM hare_files WHERE id = ${input.fileId}`
 		return { deleted: true, id: input.fileId }
 	}
 }

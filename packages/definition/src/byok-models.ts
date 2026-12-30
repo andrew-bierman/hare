@@ -43,23 +43,64 @@ export function byokKeyNeededText(provider: string): string {
 	return `needs an active ${byokProviderLabel(provider)} key for this organization`
 }
 
+type PrecomputedVendorModel = {
+	id: string
+	label: string
+	provider: string
+	speakers: readonly string[]
+}
+
+const VENDOR_MODELS_BY_KIND: Record<VendorModelKind, readonly PrecomputedVendorModel[]> = {
+	chat: VENDOR_MODELS.chat.map((m) => ({
+		id: m.id,
+		label: m.label,
+		provider: byokProviderOf(m.id) ?? '',
+		speakers: m.speakers,
+	})),
+	tts: VENDOR_MODELS.tts.map((m) => ({
+		id: m.id,
+		label: m.label,
+		provider: byokProviderOf(m.id) ?? '',
+		speakers: m.speakers,
+	})),
+	stt: VENDOR_MODELS.stt.map((m) => ({
+		id: m.id,
+		label: m.label,
+		provider: byokProviderOf(m.id) ?? '',
+		speakers: m.speakers,
+	})),
+	live: VENDOR_MODELS.live.map((m) => ({
+		id: m.id,
+		label: m.label,
+		provider: byokProviderOf(m.id) ?? '',
+		speakers: m.speakers,
+	})),
+}
+
 /** The suggested models of `kind`, those the organization has a key for first. */
 export function byokModelOptions(options: {
 	kind: VendorModelKind
 	activeProviders: ReadonlySet<string>
 }): ByokModelOption[] {
-	return VENDOR_MODELS[options.kind]
-		.map((m) => {
-			const provider = byokProviderOf(m.id) ?? ''
-			return {
-				id: m.id,
-				label: m.label,
-				provider,
-				hasKey: options.activeProviders.has(provider),
-				speakers: [...m.speakers],
-			}
-		})
-		.sort((a, b) => Number(b.hasKey) - Number(a.hasKey))
+	const withKey: ByokModelOption[] = []
+	const withoutKey: ByokModelOption[] = []
+	for (const m of VENDOR_MODELS_BY_KIND[options.kind]) {
+		const hasKey = options.activeProviders.has(m.provider)
+		const option: ByokModelOption = {
+			id: m.id,
+			label: m.label,
+			provider: m.provider,
+			hasKey,
+			speakers: [...m.speakers],
+		}
+		if (hasKey) withKey.push(option)
+		else withoutKey.push(option)
+	}
+	return withKey.length === 0
+		? withoutKey
+		: withoutKey.length === 0
+			? withKey
+			: [...withKey, ...withoutKey]
 }
 
 /** The API that runs a full-duplex live voice model on the organization's own key. */
@@ -129,13 +170,16 @@ export interface ByokProviders {
 export function byokProvidersOf(
 	keys: ReadonlyArray<{ provider: string; status: string; baseUrl: string | null }>,
 ): ByokProviders {
-	const active = keys.filter((k) => k.status === 'active')
-	return {
-		activeProviders: new Set(active.map((k) => k.provider)),
-		unifiedGateways: new Set(
-			active.filter((k) => parseCloudflareGatewayUrl(k.baseUrl)?.unified).map((k) => k.provider),
-		),
+	const activeProviders = new Set<string>()
+	const unifiedGateways = new Set<string>()
+	for (const k of keys) {
+		if (k.status !== 'active') continue
+		activeProviders.add(k.provider)
+		if (parseCloudflareGatewayUrl(k.baseUrl)?.unified) {
+			unifiedGateways.add(k.provider)
+		}
 	}
+	return { activeProviders, unifiedGateways }
 }
 
 /** Why an organization cannot run a model on its own keys, as a sentence, or null when it can. */

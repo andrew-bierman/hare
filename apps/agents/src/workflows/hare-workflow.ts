@@ -173,7 +173,12 @@ export class HareWorkflow extends AgentWorkflow<
 		if (!run.ok) return { ok: false, error: safeError(run.message, this.env) }
 		const { status, outputJson, costMicroUsd } = run.result
 		if (status !== 'completed') throw new Error('The agent turn was stopped before it finished.')
-		if (outputJson !== null && textEncoder.encode(outputJson).length > MAX_OUTPUT_BYTES)
+		if (
+			outputJson !== null &&
+			(outputJson.length > MAX_OUTPUT_BYTES ||
+				(outputJson.length * 3 > MAX_OUTPUT_BYTES &&
+					textEncoder.encode(outputJson).length > MAX_OUTPUT_BYTES))
+		)
 			return {
 				ok: false,
 				error: `The structured output is larger than ${MAX_OUTPUT_BYTES / 1024} KiB.`,

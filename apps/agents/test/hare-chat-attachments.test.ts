@@ -22,9 +22,11 @@ function createFakeStore() {
 	>()
 	const files = new Map<string, Uint8Array>()
 
+	let sqlCalls = 0
 	const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
 		const query = strings.join('?')
 		if (query.includes('CREATE TABLE') || query.includes('CREATE INDEX')) return []
+		sqlCalls += 1
 		if (query.includes('SUM(size_bytes)')) {
 			const total = [...rows.values()].reduce((sum, r) => sum + r.size_bytes, 0)
 			return [{ total }]
@@ -55,8 +57,11 @@ function createFakeStore() {
 			return []
 		}
 		if (query.includes('DELETE FROM hare_files')) {
-			rows.delete(values[0] as string)
-			return []
+			const [id, org_id, agent_id, user_id] = values as [string, string, string, string]
+			const r = rows.get(id)
+			if (!r || r.org_id !== org_id || r.agent_id !== agent_id || r.user_id !== user_id) return []
+			rows.delete(id)
+			return [{ id }]
 		}
 		if (query.includes('ORDER BY created_at DESC')) {
 			const [org_id, agent_id, user_id] = values as [string, string, string]
@@ -128,12 +133,18 @@ function createFakeStore() {
 		},
 	}
 
-	return new HareAttachmentStore({ sql, getFs: () => fs })
+	return {
+		store: new HareAttachmentStore({ sql, getFs: () => fs }),
+		resetSqlCalls: () => {
+			sqlCalls = 0
+		},
+		getSqlCalls: () => sqlCalls,
+	}
 }
 
 describe('HareAttachmentStore', () => {
 	it('rejects empty and oversized files', async () => {
-		const store = createFakeStore()
+		const { store } = createFakeStore()
 		expect(
 			await store.store({
 				orgId: 'o1',
@@ -158,7 +169,7 @@ describe('HareAttachmentStore', () => {
 	})
 
 	it('stores, reads, lists, and deletes attachments scoped by owner', async () => {
-		const store = createFakeStore()
+		const { store, resetSqlCalls, getSqlCalls } = createFakeStore()
 		const payload = new TextEncoder().encode('hello hare')
 		const stored = await store.store({
 			orgId: 'o1',
@@ -185,6 +196,18 @@ describe('HareAttachmentStore', () => {
 			await store.read({ orgId: 'o1', agentId: 'a1', userId: 'u2', fileId: stored.file.id }),
 		).toBeNull()
 
+		resetSqlCalls()
+		expect(
+			await store.delete({
+				orgId: 'o1',
+				agentId: 'a1',
+				userId: 'u2',
+				fileId: stored.file.id,
+			}),
+		).toEqual({ deleted: false, id: stored.file.id })
+		expect(getSqlCalls()).toBe(1)
+
+		resetSqlCalls()
 		const deleted = await store.delete({
 			orgId: 'o1',
 			agentId: 'a1',
@@ -192,6 +215,7 @@ describe('HareAttachmentStore', () => {
 			fileId: stored.file.id,
 		})
 		expect(deleted).toEqual({ deleted: true, id: stored.file.id })
+		expect(getSqlCalls()).toBe(1)
 		expect(store.list({ orgId: 'o1', agentId: 'a1', userId: 'u1' })).toHaveLength(0)
 	})
 })
