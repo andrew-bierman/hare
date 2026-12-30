@@ -1,4 +1,11 @@
-import { MessageSquareIcon, TriangleAlertIcon, WifiOffIcon } from 'lucide-react'
+import {
+	CheckIcon,
+	CopyIcon,
+	MessageSquareIcon,
+	TriangleAlertIcon,
+	WifiOffIcon,
+} from 'lucide-react'
+import { memo } from 'react'
 import { ConversationEmptyState } from '@/components/ai-elements/conversation'
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -6,6 +13,8 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Spinner } from '@/components/ui/spinner'
 import type { ConnectionStatus } from '@/lib/chat-view'
+import { formatChatErrorDetails } from '@/lib/ops-triage-ux'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 const STARTER_SUGGESTIONS = [
 	'What can you help me with?',
@@ -13,7 +22,11 @@ const STARTER_SUGGESTIONS = [
 	'What tools do you have?',
 ] as const
 
-export function ChatConnectionBanner({ connection }: { connection: ConnectionStatus }) {
+export const ChatConnectionBanner = memo(function ChatConnectionBanner({
+	connection,
+}: {
+	connection: ConnectionStatus
+}) {
 	if (connection !== 'reconnecting' && connection !== 'offline') return null
 	return (
 		<div className="mx-auto w-full max-w-3xl px-4 pt-3">
@@ -28,9 +41,9 @@ export function ChatConnectionBanner({ connection }: { connection: ConnectionSta
 			</Alert>
 		</div>
 	)
-}
+})
 
-export function ChatErrorAlert({
+export const ChatErrorAlert = memo(function ChatErrorAlert({
 	agentName,
 	errorText,
 	rawMessage,
@@ -41,6 +54,12 @@ export function ChatErrorAlert({
 	rawMessage: string
 	onRetry: () => void
 }) {
+	const { copied, copy } = useCopyFeedback()
+	const handleCopy = () => {
+		void copy(formatChatErrorDetails({ agentName, errorText, rawMessage }), {
+			errorMessage: 'Could not copy error details.',
+		})
+	}
 	return (
 		<Alert variant="destructive">
 			<TriangleAlertIcon />
@@ -60,16 +79,26 @@ export function ChatErrorAlert({
 					</Collapsible>
 				)}
 			</AlertDescription>
-			<AlertAction>
+			<AlertAction className="flex items-center gap-1.5">
+				<Button
+					type="button"
+					size="xs"
+					variant="ghost"
+					aria-label="Copy error details"
+					onClick={handleCopy}
+				>
+					{copied === true ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+					<span className="sr-only sm:not-sr-only">{copied === true ? 'Copied' : 'Copy'}</span>
+				</Button>
 				<Button size="xs" variant="outline" onClick={onRetry}>
 					Retry
 				</Button>
 			</AlertAction>
 		</Alert>
 	)
-}
+})
 
-export function ChatEmptyState({
+export const ChatEmptyState = memo(function ChatEmptyState({
 	agentName,
 	onSelectStarter,
 }: {
@@ -92,4 +121,4 @@ export function ChatEmptyState({
 			</Suggestions>
 		</div>
 	)
-}
+})
