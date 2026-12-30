@@ -216,15 +216,112 @@ export function voiceInterruptThreshold(allowBargeIn: boolean): number | undefin
 }
 
 /**
- * Half-duplex microphone gating while the agent is speaking. Suppresses mic audio when
- * automatic barge-in is disabled unless the user has explicitly triggered manual interrupt.
+ * Half-duplex microphone gating: without automatic barge-in the mic stays shut while the
+ * agent's voice is audible. The server's status is no guide, since it says `listening` as soon
+ * as it has sent the audio.
  */
-export function shouldGateVoiceMic(options: {
-	allowBargeIn: boolean
-	status: VoiceAgentStatus
-	manuallyInterrupted: boolean
-}): boolean {
-	return !options.allowBargeIn && options.status === 'speaking' && !options.manuallyInterrupted
+export function shouldGateVoiceMic(options: { allowBargeIn: boolean; playing: boolean }): boolean {
+	return !options.allowBargeIn && options.playing
+}
+
+/** How long after the last sample the speakers and room may still carry it. */
+export const ECHO_TAIL_MS = 300
+
+/**
+ * Follows what the browser still has to play, from the frames the `VoiceClient` receives: the
+ * client does not expose its playback state.
+ */
+export class PlaybackTracker {
+	readonly #decodeSeconds: (audio: ArrayBuffer) => Promise<number>
+	readonly #onChange: (playing: boolean) => void
+	#format = 'mp3'
+	#sampleRate = 24_000
+	#endsAt = 0
+	#decoding = 0
+	#playing = false
+	#generation = 0
+	#timer: ReturnType<typeof setTimeout> | undefined
+
+	constructor(options: {
+		onChange: (playing: boolean) => void
+		/** Length of one compressed audio frame. */
+		decodeSeconds?: (audio: ArrayBuffer) => Promise<number>
+	}) {
+		this.#onChange = options.onChange
+		this.#decodeSeconds = options.decodeSeconds ?? decodeAudioSeconds
+	}
+
+	get playing(): boolean {
+		return this.#playing
+	}
+
+	/** Takes one message from the server. */
+	receive(data: string | ArrayBuffer | Blob): void {
+		if (typeof data !== 'string') {
+			void this.#addAudio(data)
+			return
+		}
+		const message = parseVoiceMessage(data)
+		if (message?.type === 'audio_config') {
+			if (typeof message.format === 'string') this.#format = message.format
+			if (typeof message.sampleRate === 'number') this.#sampleRate = message.sampleRate
+		} else if (
+			message?.type === 'playback_interrupt' ||
+			(message?.type === 'transcript' && message.role === 'user' && !message.late)
+		) {
+			this.stop()
+		}
+	}
+
+	stop(): void {
+		this.#generation++
+		this.#decoding = 0
+		this.#endsAt = 0
+		clearTimeout(this.#timer)
+		this.#set(false)
+	}
+
+	async #addAudio(data: ArrayBuffer | Blob): Promise<void> {
+		const generation = this.#generation
+		this.#decoding++
+		clearTimeout(this.#timer)
+		this.#set(true)
+		let seconds = 0
+		try {
+			const buffer = data instanceof Blob ? await data.arrayBuffer() : data
+			seconds =
+				this.#format === 'pcm16'
+					? buffer.byteLength / 2 / this.#sampleRate
+					: await this.#decodeSeconds(buffer.slice(0))
+		} catch {
+			// The client cannot play what does not decode either.
+		}
+		if (generation !== this.#generation) return
+		this.#decoding--
+		this.#endsAt = Math.max(Date.now(), this.#endsAt) + seconds * 1000
+		if (this.#decoding > 0) return
+		clearTimeout(this.#timer)
+		this.#timer = setTimeout(() => this.#set(false), this.#endsAt - Date.now() + ECHO_TAIL_MS)
+	}
+
+	#set(playing: boolean): void {
+		if (this.#playing === playing) return
+		this.#playing = playing
+		this.#onChange(playing)
+	}
+}
+
+async function decodeAudioSeconds(audio: ArrayBuffer): Promise<number> {
+	const context = new OfflineAudioContext(1, 1, 48_000)
+	return (await context.decodeAudioData(audio)).duration
+}
+
+function parseVoiceMessage(data: string): Record<string, unknown> | null {
+	try {
+		return JSON.parse(data) as Record<string, unknown>
+	} catch {
+		return null
+	}
 }
 
 export function computeAudioRms(samples: Float32Array): number {
@@ -251,9 +348,12 @@ export function floatTo16BitPcm(samples: Float32Array): ArrayBuffer {
  */
 export class InterruptibleVoiceTransport implements VoiceTransport {
 	#inner: VoiceTransport
+	#playback: PlaybackTracker
+	#onmessage: VoiceTransport['onmessage'] = null
 
-	constructor(inner: VoiceTransport) {
+	constructor(inner: VoiceTransport, playback: PlaybackTracker) {
 		this.#inner = inner
+		this.#playback = playback
 	}
 
 	get connected(): boolean {
@@ -285,14 +385,28 @@ export class InterruptibleVoiceTransport implements VoiceTransport {
 	}
 
 	get onmessage() {
-		return this.#inner.onmessage
+		return this.#onmessage
 	}
 
 	set onmessage(handler: VoiceTransport['onmessage']) {
-		this.#inner.onmessage = handler
+		this.#onmessage = handler
+		this.#inner.onmessage = handler && ((data) => this.#receive(data))
+	}
+
+	#receive(data: string | ArrayBuffer | Blob): void {
+		this.#playback.receive(data)
+		// A transcript that lands after the reply began would make the client cut the reply off,
+		// taking it for the next thing said.
+		if (typeof data === 'string' && data.includes('"late":true')) {
+			this.#onmessage?.(JSON.stringify({ type: 'transcript_interim', text: '' }))
+			return
+		}
+		this.#onmessage?.(data)
 	}
 
 	sendJSON(data: Record<string, unknown>): void {
+		// The client stops its own playback when it asks to interrupt or hangs up.
+		if (data.type === 'interrupt' || data.type === 'end_call') this.#playback.stop()
 		this.#inner.sendJSON(data)
 	}
 
@@ -305,13 +419,14 @@ export class InterruptibleVoiceTransport implements VoiceTransport {
 	}
 
 	disconnect(): void {
+		this.#playback.stop()
 		this.#inner.disconnect()
 	}
 
 	interrupt(): boolean {
 		if (!this.#inner.connected) return false
-		this.#inner.sendJSON({ type: 'interrupt' })
-		this.#inner.onmessage?.(JSON.stringify({ type: 'playback_interrupt' }))
+		this.sendJSON({ type: 'interrupt' })
+		this.#receive(JSON.stringify({ type: 'playback_interrupt' }))
 		return true
 	}
 }

@@ -29,6 +29,7 @@ import {
 	isCallLive,
 	MIC_DENIED_MESSAGE,
 	MIC_UNAVAILABLE_MESSAGE,
+	PlaybackTracker,
 	prepareCall,
 	shouldGateVoiceMic,
 	type VoiceAgentStatus,
@@ -243,8 +244,8 @@ function VoiceSocketBridge({
 }) {
 	const started = useRef(false)
 	const allowBargeIn = target.allowBargeIn ?? false
-	const statusRef = useRef<VoiceAgentStatus>('idle')
-	const manuallyInterruptedRef = useRef(false)
+	const [playing, setPlaying] = useState(false)
+	const [playback] = useState(() => new PlaybackTracker({ onChange: setPlaying }))
 	const micDeviceIdRef = useRef(micDeviceId)
 	useEffect(() => {
 		micDeviceIdRef.current = micDeviceId
@@ -259,8 +260,9 @@ function VoiceSocketBridge({
 					name: instanceName,
 					query: { hare_token: token },
 				}),
+				playback,
 			),
-		[instanceName, token],
+		[instanceName, token, playback],
 	)
 	const [activeMic, setActiveMic] = useState<CaptureDevice | undefined>(undefined)
 	const audioInput = useMemo(
@@ -268,14 +270,9 @@ function VoiceSocketBridge({
 			createBrowserVoiceAudioInput({
 				getDeviceId: () => micDeviceIdRef.current,
 				onDevice: setActiveMic,
-				shouldGate: () =>
-					shouldGateVoiceMic({
-						allowBargeIn,
-						status: statusRef.current,
-						manuallyInterrupted: manuallyInterruptedRef.current,
-					}),
+				shouldGate: () => shouldGateVoiceMic({ allowBargeIn, playing: playback.playing }),
 			}),
-		[allowBargeIn],
+		[allowBargeIn, playback],
 	)
 
 	const voice = useVoiceAgent({
@@ -300,14 +297,7 @@ function VoiceSocketBridge({
 		})
 	}, [micDeviceId, phase, audioInput])
 
-	useEffect(() => {
-		statusRef.current = voice.status
-		if (voice.status !== 'speaking') manuallyInterruptedRef.current = false
-	}, [voice.status])
-
 	const interrupt = useCallback(() => {
-		if (statusRef.current !== 'speaking') return
-		manuallyInterruptedRef.current = true
 		transport.interrupt()
 	}, [transport])
 
@@ -320,7 +310,8 @@ function VoiceSocketBridge({
 
 	useEffect(() => {
 		snapshotStore.set({
-			status: voice.status,
+			// Audible speech outlasts the server's `speaking`, and Interrupt has to outlast it too.
+			status: playing ? 'speaking' : voice.status,
 			isMuted: voice.isMuted,
 			interimTranscript: voice.interimTranscript,
 			connected: voice.connected,
@@ -328,6 +319,7 @@ function VoiceSocketBridge({
 		})
 	}, [
 		snapshotStore,
+		playing,
 		voice.status,
 		voice.isMuted,
 		voice.interimTranscript,

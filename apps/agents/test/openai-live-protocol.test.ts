@@ -106,7 +106,7 @@ describe('openai-live-protocol', () => {
 					transcript: '   ',
 				}),
 			),
-		).toEqual([])
+		).toEqual([{ type: 'input-transcript', itemId: '', text: '' }])
 		expect(
 			parseOpenAIServerFrame(
 				JSON.stringify({
@@ -114,7 +114,7 @@ describe('openai-live-protocol', () => {
 					transcript: 'hi there',
 				}),
 			),
-		).toEqual([{ type: 'input-transcript', text: 'hi there' }])
+		).toEqual([{ type: 'input-transcript', itemId: '', text: 'hi there' }])
 
 		const audioEvents = parseOpenAIServerFrame(
 			JSON.stringify({

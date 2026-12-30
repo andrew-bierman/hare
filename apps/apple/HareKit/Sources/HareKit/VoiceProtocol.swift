@@ -66,6 +66,8 @@ public enum VoiceServerMessage: Equatable, Sendable {
 	case status(VoiceStatus)
 	case audioConfig(format: VoiceAudioFormat, sampleRate: Int)
 	case transcript(role: VoiceRole, text: String)
+	/// The transcript of what the caller said, arriving after the reply to it began.
+	case lateTranscript(String)
 	case transcriptStart(role: VoiceRole)
 	case transcriptDelta(String)
 	case transcriptEnd(String)
@@ -98,7 +100,8 @@ public enum VoiceServerMessage: Equatable, Sendable {
 		case "audio_config":
 			let rate = frame["sampleRate"]?.number.map(Int.init) ?? 16_000
 			self = .audioConfig(format: frame["format"]?.string.flatMap(VoiceAudioFormat.init) ?? .mp3, sampleRate: rate > 0 ? rate : 16_000)
-		case "transcript": self = .transcript(role: role, text: text)
+		case "transcript":
+			self = frame["late"]?.bool == true ? .lateTranscript(text) : .transcript(role: role, text: text)
 		case "transcript_start": self = .transcriptStart(role: role)
 		case "transcript_delta": self = .transcriptDelta(text)
 		case "transcript_end": self = .transcriptEnd(text)

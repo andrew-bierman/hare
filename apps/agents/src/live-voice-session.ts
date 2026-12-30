@@ -18,6 +18,7 @@ import {
 	isOpenAIRealtimeBetaModel,
 	openaiAudioAppendFrame,
 	openaiCancelResponseFrame,
+	openaiCreateResponseFrame,
 	type OpenAIRealtimeTool,
 	openaiRealtimeUrl,
 	openaiSessionUpdateFrame,
@@ -98,6 +99,18 @@ export class LiveVoiceSession {
 	#pendingAudio: ArrayBuffer[] = []
 	#assistantText = ''
 	#assistantTurnOpen = false
+	/** Gemini: what the caller said before the reply began, and what was transcribed after. */
+	#heard = ''
+	#heardDuringReply = ''
+	#replying = false
+	#heardShown = false
+	/** OpenAI: transcripts wait here so they are saved in the order they were spoken. */
+	#commits: { role: 'user' | 'assistant'; itemId?: string; text?: string }[] = []
+	#replyAudible = false
+	/** Set by an interrupt: what is still arriving of the cut-off reply is dropped. */
+	#discardReply = false
+	/** OpenAI refused to start a response because one was running; ask again when it ends. */
+	#responseOwed = false
 	#status: 'idle' | 'listening' | 'thinking' | 'speaking' = 'idle'
 	#toolAborts = new Map<string, AbortController>()
 
@@ -138,6 +151,7 @@ export class LiveVoiceSession {
 
 	interrupt(): void {
 		if (this.#ended || !this.#ready) return
+		this.#discardReply = this.#assistantTurnOpen || this.#status === 'speaking'
 		if (this.#opts.api === 'openai-realtime') {
 			this.#sendRaw(openaiCancelResponseFrame())
 		}
@@ -149,6 +163,15 @@ export class LiveVoiceSession {
 	close(): void {
 		if (this.#ended) return
 		this.#ended = true
+		// Hanging up mid-reply keeps what was said.
+		this.#commitHeard(this.#heard + this.#heardDuringReply)
+		if (this.#assistantText.trim()) {
+			this.#commits.push({ role: 'assistant', text: this.#assistantText.trim() })
+		}
+		for (const entry of this.#commits) {
+			if (entry.text) this.#opts.onTranscriptCommit?.(entry.role, entry.text)
+		}
+		this.#commits = []
 		clearTimeout(this.#setupTimer)
 		clearTimeout(this.#idleTimer)
 		this.#abort.abort()
@@ -298,26 +321,41 @@ export class LiveVoiceSession {
 						this.#onReady()
 						break
 					case 'audio':
+						this.#startReply()
 						this.#onOutputAudio(event.data)
 						break
 					case 'input-interim':
-						this.#sendClientJson({ type: 'transcript_interim', text: event.text })
+						this.#sendInterim(event.text)
 						break
 					case 'input-final':
-						this.#sendClientJson({ type: 'transcript', role: 'user', text: event.text })
-						this.#opts.onTranscriptCommit?.('user', event.text)
+						// A piece of an utterance, not the whole of it.
+						if (this.#replying) this.#heardDuringReply += event.text
+						else this.#heard += event.text
+						this.#sendInterim('')
 						break
 					case 'output-transcript':
+						this.#startReply()
 						this.#onAssistantDelta(event.text)
 						break
 					case 'interrupted':
+						this.#commitHeard(this.#heard)
+						// What was said over the reply opens the next turn.
+						this.#heard = this.#heardDuringReply
+						this.#heardDuringReply = ''
 						this.#onBargeIn()
+						this.#endReply()
 						break
 					case 'turn-end':
+						this.#showHeard(this.#replying)
+						this.#commitHeard(this.#heard + this.#heardDuringReply)
+						this.#heard = ''
+						this.#heardDuringReply = ''
 						this.#finishAssistantTurn()
+						this.#endReply()
 						this.#setStatus('listening')
 						break
 					case 'tool-call':
+						this.#startReply()
 						for (const call of event.calls) void this.#runToolCall(call.id, call.name, call.args)
 						break
 					case 'tool-cancel':
@@ -343,9 +381,14 @@ export class LiveVoiceSession {
 				case 'speech-started':
 					if (this.#opts.vad?.interruptOnSpeech) this.#onBargeIn()
 					break
+				case 'input-committed':
+					this.#replyAudible = false
+					if (this.#opts.transcription?.enabled !== false) {
+						this.#commits.push({ role: 'user', itemId: event.itemId })
+					}
+					break
 				case 'input-transcript':
-					this.#sendClientJson({ type: 'transcript', role: 'user', text: event.text })
-					this.#opts.onTranscriptCommit?.('user', event.text)
+					this.#onInputTranscript(event.itemId, event.text)
 					break
 				case 'audio':
 					this.#onOutputAudio(event.data)
@@ -363,9 +406,20 @@ export class LiveVoiceSession {
 					break
 				case 'turn-end':
 					this.#finishAssistantTurn()
+					this.#discardReply = false
 					this.#setStatus('listening')
+					if (this.#responseOwed) {
+						this.#responseOwed = false
+						this.#sendRaw(openaiCreateResponseFrame())
+					}
 					break
 				case 'error':
+					// Both are races with a response ending or starting; the session carries on.
+					if (event.code === 'response_cancel_not_active') break
+					if (event.code === 'conversation_already_has_active_response') {
+						this.#responseOwed = true
+						break
+					}
 					this.#fail(new VoiceProviderError(event.message))
 					break
 			}
@@ -407,8 +461,56 @@ export class LiveVoiceSession {
 		return this.#sendRaw(openaiAudioAppendFrame(pcm16k))
 	}
 
+	#sendInterim(partial: string): void {
+		const text = (this.#replying ? this.#heardDuringReply : this.#heard) + partial
+		if (text.trim()) this.#sendClientJson({ type: 'transcript_interim', text: text.trim() })
+	}
+
+	#showHeard(late: boolean): void {
+		const text = (this.#heard + this.#heardDuringReply).trim()
+		if (this.#heardShown || !text) return
+		this.#heardShown = true
+		this.#sendClientJson({ type: 'transcript', role: 'user', text, ...(late && { late }) })
+	}
+
+	/** The model started answering, so the caller's turn is over. */
+	#startReply(): void {
+		if (this.#replying) return
+		this.#showHeard(false)
+		this.#replying = true
+	}
+
+	#endReply(): void {
+		this.#replying = false
+		this.#heardShown = false
+		this.#discardReply = false
+	}
+
+	#commitHeard(text: string): void {
+		if (text.trim()) this.#opts.onTranscriptCommit?.('user', text.trim())
+	}
+
+	#onInputTranscript(itemId: string, text: string): void {
+		if (text) {
+			const late = this.#replyAudible
+			this.#sendClientJson({ type: 'transcript', role: 'user', text, ...(late && { late }) })
+		}
+		const slot = this.#commits.find((c) => c.role === 'user' && c.itemId === itemId)
+		if (slot) slot.text = text
+		else this.#commits.push({ role: 'user', text })
+		this.#flushCommits()
+	}
+
+	#flushCommits(): void {
+		while (this.#commits[0]?.text !== undefined) {
+			const { role, text } = this.#commits.shift()!
+			if (text) this.#opts.onTranscriptCommit?.(role, text)
+		}
+	}
+
 	#onOutputAudio(data: ArrayBuffer): void {
-		if (data.byteLength === 0) return
+		if (data.byteLength === 0 || this.#discardReply) return
+		this.#replyAudible = true
 		this.#opts.onActivity?.()
 		this.#setStatus('speaking')
 		try {
@@ -419,7 +521,7 @@ export class LiveVoiceSession {
 	}
 
 	#onAssistantDelta(delta: string): void {
-		if (!delta) return
+		if (!delta || this.#discardReply) return
 		if (!this.#assistantTurnOpen) {
 			this.#assistantTurnOpen = true
 			this.#sendClientRaw(TRANSCRIPT_START_ASSISTANT_FRAME)
@@ -434,7 +536,9 @@ export class LiveVoiceSession {
 		this.#assistantTurnOpen = false
 		this.#assistantText = ''
 		this.#sendClientJson({ type: 'transcript_end', text })
-		if (text) this.#opts.onTranscriptCommit?.('assistant', text)
+		if (!text) return
+		this.#commits.push({ role: 'assistant', text })
+		this.#flushCommits()
 	}
 
 	#onBargeIn(): void {

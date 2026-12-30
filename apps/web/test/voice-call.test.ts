@@ -8,9 +8,11 @@ import {
 	computeAudioRms,
 	createBrowserVoiceAudioInput,
 	floatTo16BitPcm,
+	ECHO_TAIL_MS,
 	formatCallDuration,
 	INITIAL_CALL_STATE,
 	InterruptibleVoiceTransport,
+	PlaybackTracker,
 	isCallLive,
 	MIC_DENIED_MESSAGE,
 	MIC_UNAVAILABLE_MESSAGE,
@@ -285,25 +287,10 @@ describe('barge-in policy and audio helpers', () => {
 		expect(voiceInterruptThreshold(true)).toBeUndefined()
 	})
 
-	it('gates the microphone only while speaking with barge-in disabled and no manual interrupt', () => {
-		expect(
-			shouldGateVoiceMic({ allowBargeIn: false, status: 'speaking', manuallyInterrupted: false }),
-		).toBe(true)
-		expect(
-			shouldGateVoiceMic({ allowBargeIn: false, status: 'speaking', manuallyInterrupted: true }),
-		).toBe(false)
-		expect(
-			shouldGateVoiceMic({ allowBargeIn: true, status: 'speaking', manuallyInterrupted: false }),
-		).toBe(false)
-		expect(
-			shouldGateVoiceMic({ allowBargeIn: false, status: 'listening', manuallyInterrupted: false }),
-		).toBe(false)
-		expect(
-			shouldGateVoiceMic({ allowBargeIn: false, status: 'thinking', manuallyInterrupted: false }),
-		).toBe(false)
-		expect(
-			shouldGateVoiceMic({ allowBargeIn: false, status: 'idle', manuallyInterrupted: false }),
-		).toBe(false)
+	it('gates the microphone only while speech is audible and barge-in is disabled', () => {
+		expect(shouldGateVoiceMic({ allowBargeIn: false, playing: true })).toBe(true)
+		expect(shouldGateVoiceMic({ allowBargeIn: true, playing: true })).toBe(false)
+		expect(shouldGateVoiceMic({ allowBargeIn: false, playing: false })).toBe(false)
 	})
 
 	it('computes RMS and clamped 16-bit little-endian PCM', () => {
@@ -343,7 +330,10 @@ describe('InterruptibleVoiceTransport', () => {
 
 	it('sends interrupt and dispatches local playback_interrupt when connected', () => {
 		const { inner, sentJson } = makeFakeTransport(true)
-		const transport = new InterruptibleVoiceTransport(inner)
+		const transport = new InterruptibleVoiceTransport(
+			inner,
+			new PlaybackTracker({ onChange: () => {} }),
+		)
 		const received: unknown[] = []
 		transport.onmessage = (data) => received.push(data)
 
@@ -354,13 +344,82 @@ describe('InterruptibleVoiceTransport', () => {
 
 	it('is a no-op when disconnected', () => {
 		const { inner, sentJson } = makeFakeTransport(false)
-		const transport = new InterruptibleVoiceTransport(inner)
+		const transport = new InterruptibleVoiceTransport(
+			inner,
+			new PlaybackTracker({ onChange: () => {} }),
+		)
 		const received: unknown[] = []
 		transport.onmessage = (data) => received.push(data)
 
 		expect(transport.interrupt()).toBe(false)
 		expect(sentJson).toEqual([])
 		expect(received).toEqual([])
+	})
+})
+
+describe('PlaybackTracker', () => {
+	const config = JSON.stringify({ type: 'audio_config', format: 'pcm16', sampleRate: 24_000 })
+	const oneSecond = () => new ArrayBuffer(48_000)
+
+	afterEach(() => {
+		vi.useRealTimers()
+	})
+
+	it('stays playing until the audio it was sent has run out, plus the echo tail', async () => {
+		vi.useFakeTimers()
+		const changes: boolean[] = []
+		const tracker = new PlaybackTracker({ onChange: (playing) => changes.push(playing) })
+		tracker.receive(config)
+		tracker.receive(oneSecond())
+		tracker.receive(oneSecond())
+		// The server says it is listening as soon as it has sent the audio; that changes nothing.
+		tracker.receive(JSON.stringify({ type: 'status', status: 'listening' }))
+		await vi.advanceTimersByTimeAsync(2_000)
+		expect(tracker.playing).toBe(true)
+		await vi.advanceTimersByTimeAsync(ECHO_TAIL_MS)
+		expect(tracker.playing).toBe(false)
+		expect(changes).toEqual([true, false])
+	})
+
+	it('measures compressed audio by decoding it', async () => {
+		vi.useFakeTimers()
+		const tracker = new PlaybackTracker({
+			onChange: () => {},
+			decodeSeconds: () => Promise.resolve(2),
+		})
+		tracker.receive(new ArrayBuffer(10))
+		await vi.advanceTimersByTimeAsync(1_900)
+		expect(tracker.playing).toBe(true)
+		await vi.advanceTimersByTimeAsync(100 + ECHO_TAIL_MS)
+		expect(tracker.playing).toBe(false)
+	})
+
+	it('stops when playback is cut off, but not for a late transcript', () => {
+		const tracker = new PlaybackTracker({ onChange: () => {} })
+		tracker.receive(config)
+		tracker.receive(oneSecond())
+		tracker.receive(JSON.stringify({ type: 'transcript', role: 'user', text: 'a', late: true }))
+		expect(tracker.playing).toBe(true)
+		tracker.receive(JSON.stringify({ type: 'playback_interrupt' }))
+		expect(tracker.playing).toBe(false)
+	})
+
+	it('keeps a late transcript from the client, which would cut the reply off', () => {
+		let fromServer: ((data: string) => void) | null = null
+		const inner = {
+			connected: true,
+			set onmessage(handler: (data: string) => void) {
+				fromServer = handler
+			},
+		} as unknown as VoiceTransport
+		const transport = new InterruptibleVoiceTransport(
+			inner,
+			new PlaybackTracker({ onChange: () => {} }),
+		)
+		const received: unknown[] = []
+		transport.onmessage = (data) => received.push(data)
+		fromServer!(JSON.stringify({ type: 'transcript', role: 'user', text: 'a', late: true }))
+		expect(received).toEqual([JSON.stringify({ type: 'transcript_interim', text: '' })])
 	})
 })
 
