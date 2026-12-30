@@ -2,13 +2,15 @@ import { connectInstanceName } from '@hare/data/connect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { workflowRpc } from '../src/workflows/rpc'
 
-const { createDbMock, loadAgentTurnMock } = vi.hoisted(() => ({
+const { createDbMock, loadAgentAccessMock, loadAgentTurnMock } = vi.hoisted(() => ({
 	createDbMock: vi.fn(() => ({})),
+	loadAgentAccessMock: vi.fn(),
 	loadAgentTurnMock: vi.fn(),
 }))
 
 vi.mock('@hare/data', () => ({
 	createDb: createDbMock,
+	loadAgentAccess: loadAgentAccessMock,
 	loadAgentTurn: loadAgentTurnMock,
 }))
 
@@ -30,6 +32,13 @@ function makeEnv() {
 }
 
 const VALID_OWNER = { orgId: 'org_1', agentId: 'agent_1', userId: 'user_1' }
+
+const VALID_ACCESS = {
+	agentId: 'agent_1',
+	organizationId: 'org_1',
+	activeVersionId: 'ver_1',
+	blocked: null,
+}
 
 const VALID_AGENT = {
 	id: 'agent_1',
@@ -68,6 +77,7 @@ describe('workflowRpc', () => {
 		})
 		expect(res.ok).toBe(false)
 		if (!res.ok) expect(res.status).toBe('BAD_REQUEST')
+		expect(loadAgentAccessMock).not.toHaveBeenCalled()
 		expect(loadAgentTurnMock).not.toHaveBeenCalled()
 		expect(idFromName).not.toHaveBeenCalled()
 	})
@@ -76,19 +86,28 @@ describe('workflowRpc', () => {
 		const { env, idFromName } = makeEnv()
 		const rpc = workflowRpc(env)
 
-		loadAgentTurnMock.mockResolvedValueOnce(null)
+		loadAgentAccessMock.mockResolvedValueOnce(null)
 		expect(await rpc.getWorkflowRun({ ...VALID_OWNER, runId: 'run_1' })).toEqual({
 			ok: false,
 			status: 'NOT_FOUND',
 			message: 'Agent not found.',
 		})
 
-		loadAgentTurnMock.mockResolvedValueOnce({ ...VALID_AGENT, organizationId: 'org_other' })
+		loadAgentAccessMock.mockResolvedValueOnce(null)
 		expect(await rpc.listWorkflowRuns({ ...VALID_OWNER, limit: 10 })).toEqual({
 			ok: false,
 			status: 'NOT_FOUND',
 			message: 'Agent not found.',
 		})
+
+		loadAgentTurnMock.mockResolvedValueOnce({ ...VALID_AGENT, organizationId: 'org_other' })
+		expect(await rpc.startWorkflowRun({ ...VALID_OWNER, workflow: 'triage', input: 'hi' })).toEqual(
+			{
+				ok: false,
+				status: 'NOT_FOUND',
+				message: 'Agent not found.',
+			},
+		)
 		expect(idFromName).not.toHaveBeenCalled()
 	})
 
@@ -135,6 +154,7 @@ describe('workflowRpc', () => {
 	it('routes valid start, get, list, cancel, and approval calls to the caller member DO', async () => {
 		const { env, member, idFromName } = makeEnv()
 		const rpc = workflowRpc(env)
+		loadAgentAccessMock.mockResolvedValue(VALID_ACCESS)
 		loadAgentTurnMock.mockResolvedValue(VALID_AGENT)
 
 		await rpc.startWorkflowRun({
@@ -151,6 +171,7 @@ describe('workflowRpc', () => {
 			input: 'hello',
 			idempotencyKey: 'key_1',
 		})
+		expect(loadAgentTurnMock).toHaveBeenCalledTimes(1)
 
 		await rpc.getWorkflowRun({ ...VALID_OWNER, runId: 'run_1' })
 		expect(member.getWorkflowRun).toHaveBeenCalledWith('run_1')
@@ -186,5 +207,8 @@ describe('workflowRpc', () => {
 			approved: false,
 			reason: 'Rejected',
 		})
+		// Read/cancel/approval RPCs use lightweight `loadAgentAccess` without loading definitions.
+		expect(loadAgentTurnMock).toHaveBeenCalledTimes(1)
+		expect(loadAgentAccessMock).toHaveBeenCalledTimes(5)
 	})
 })

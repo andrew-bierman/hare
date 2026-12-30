@@ -24,7 +24,13 @@ export interface ElicitationAnswer {
 }
 
 export class ElicitationBroker {
-	#pending = new Map<string, { prompt: ElicitationPrompt; settle: (r: ElicitationReply) => void }>()
+	#pending = new Map<
+		string,
+		{
+			prompt: ElicitationPrompt
+			settle: (r: ElicitationReply, publish?: boolean) => boolean
+		}
+	>()
 
 	constructor(
 		private options: {
@@ -35,7 +41,9 @@ export class ElicitationBroker {
 	) {}
 
 	list(): ElicitationPrompt[] {
-		return [...this.#pending.values()].map((entry) => entry.prompt)
+		const out: ElicitationPrompt[] = []
+		for (const entry of this.#pending.values()) out.push(entry.prompt)
+		return out
 	}
 
 	/** Shows the prompt and resolves with the answer; `cancel` when nobody can or does answer. */
@@ -55,12 +63,13 @@ export class ElicitationBroker {
 		return new Promise((resolve) => {
 			const cancel = () => settle({ action: 'cancel' })
 			const timer = setTimeout(cancel, ELICITATION_TIMEOUT_MS)
-			const settle = (reply: ElicitationReply) => {
-				if (!this.#pending.delete(id)) return
+			const settle = (reply: ElicitationReply, shouldPublish = true): boolean => {
+				if (!this.#pending.delete(id)) return false
 				clearTimeout(timer)
 				signal?.removeEventListener('abort', cancel)
 				resolve(reply)
-				this.#publish()
+				if (shouldPublish) this.#publish()
+				return true
 			}
 			signal?.addEventListener('abort', cancel)
 			const prompt = { ...request, id, server, expiresAt: Date.now() + ELICITATION_TIMEOUT_MS }
@@ -93,8 +102,12 @@ export class ElicitationBroker {
 
 	/** Cancels what `server` is waiting on, e.g. when the call that asked is stopped. */
 	cancel(server: string) {
+		let cancelled = false
 		for (const { prompt, settle } of [...this.#pending.values()]) {
-			if (prompt.server === server) settle({ action: 'cancel' })
+			if (prompt.server === server && settle({ action: 'cancel' }, false)) {
+				cancelled = true
+			}
 		}
+		if (cancelled) this.#publish()
 	}
 }

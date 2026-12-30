@@ -27,12 +27,17 @@ export interface McpOwner {
 	): Promise<unknown>
 }
 
+const EMPTY_OBJECT_SCHEMA = jsonSchema<Record<string, unknown>>({ type: 'object' })
+
 /**
  * The key the Agents SDK gives an MCP tool in a tool set. Approval, tool search and activity counts all
  * match on it, so a proxied tool is named exactly as the SDK would name it.
  */
 export function mcpToolKey(entry: { serverId: string; name: string }) {
-	return `tool_${entry.serverId.replace(/-/g, '')}_${entry.name}`
+	const normalizedServerId = entry.serverId.includes('-')
+		? entry.serverId.replaceAll('-', '')
+		: entry.serverId
+	return `tool_${normalizedServerId}_${entry.name}`
 }
 
 /** AI SDK tools for another instance's MCP tools; `call` runs one there and throws if the tool failed. */
@@ -47,16 +52,17 @@ export function proxiedMcpTools({
 		args: Record<string, unknown>
 	}) => Promise<unknown>
 }): ToolSet {
-	return Object.fromEntries(
-		descriptors.map((d) => [
-			mcpToolKey(d),
-			tool({
-				title: d.title,
-				description: d.description,
-				// The server validates arguments; this only tells the model their shape.
-				inputSchema: jsonSchema<Record<string, unknown>>(d.inputSchema ?? { type: 'object' }),
-				execute: (args) => call({ serverId: d.serverId, name: d.name, args }),
-			}),
-		]),
-	)
+	const tools: ToolSet = {}
+	for (const d of descriptors) {
+		tools[mcpToolKey(d)] = tool({
+			title: d.title,
+			description: d.description,
+			// The server validates arguments; this only tells the model their shape.
+			inputSchema: d.inputSchema
+				? jsonSchema<Record<string, unknown>>(d.inputSchema)
+				: EMPTY_OBJECT_SCHEMA,
+			execute: (args) => call({ serverId: d.serverId, name: d.name, args }),
+		})
+	}
+	return tools
 }
