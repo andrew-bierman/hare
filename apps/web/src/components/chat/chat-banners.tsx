@@ -49,7 +49,7 @@ export function ChatErrorAlert({
 			<AlertTitle>{agentName} could not answer</AlertTitle>
 			<AlertDescription>
 				<p>{errorText}</p>
-				{rawMessage !== errorText && (
+				{rawMessage.trim() !== '' && rawMessage !== errorText && (
 					<Collapsible>
 						<CollapsibleTrigger asChild>
 							<Button size="xs" variant="link" className="px-0">
@@ -57,7 +57,7 @@ export function ChatErrorAlert({
 							</Button>
 						</CollapsibleTrigger>
 						<CollapsibleContent>
-							<p className="break-words">{rawMessage}</p>
+							<p className="font-mono text-xs wrap-anywhere">{rawMessage}</p>
 						</CollapsibleContent>
 					</Collapsible>
 				)}

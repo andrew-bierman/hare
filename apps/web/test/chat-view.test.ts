@@ -73,20 +73,26 @@ describe('chat view', () => {
 		expect(toolTitle('tool_abc123_get_page')).toBe('get page')
 	})
 
-	it('surfaces timeout, rate-limit, and gateway errors clearly instead of collapsing them', () => {
-		expect(chatErrorText('WebSocket closed mid-stream')).toContain('closed mid-reply')
-		expect(chatErrorText('cf-aig-request-timeout: 408 Request Timeout')).toContain('timed out')
-		expect(chatErrorText('The model timed out before answering (504 Gateway Timeout)')).toContain(
-			'timed out',
+	it('surfaces timeout, rate-limit, and model errors in plain words', () => {
+		expect(chatErrorText('WebSocket closed mid-stream')).toBe(
+			'The connection dropped before the reply finished. Try again.',
 		)
-		expect(chatErrorText('429 Too Many Requests')).toContain('rate-limited')
-		expect(chatErrorText('502 Bad Gateway from AI Gateway')).toContain('upstream model provider')
+		expect(chatErrorText('cf-aig-request-timeout: 408 Request Timeout')).toBe(
+			'It took too long to answer. Try again.',
+		)
+		expect(chatErrorText('The model timed out before answering (504 Gateway Timeout)')).toBe(
+			'It took too long to answer. Try again.',
+		)
+		expect(chatErrorText('429 Too Many Requests')).toBe(
+			'Too many requests right now. Try again in a moment.',
+		)
+		expect(chatErrorText('502 Bad Gateway from AI Gateway')).toBe(
+			"Something didn't work with the AI model. Try again in a moment.",
+		)
 		expect(chatErrorText('unexpected internal bug')).toBe(
-			'Something went wrong on our side. Try again in a moment.',
+			'Something went wrong. Try again in a moment.',
 		)
-		expect(chatErrorText(undefined)).toBe(
-			'Something went wrong on our side. Try again in a moment.',
-		)
+		expect(chatErrorText(undefined)).toBe('Something went wrong. Try again in a moment.')
 		expect(chatErrorKind('WebSocket closed mid-stream')).toBe('connection')
 		expect(chatErrorKind('cf-aig-request-timeout: 408 Request Timeout')).toBe('timeout')
 		expect(chatErrorKind('429 Too Many Requests')).toBe('rate-limit')
@@ -99,7 +105,7 @@ describe('chat view', () => {
 		for (const id of ['@cf/meta/llama-4', 'openai/gpt-502', 'custom-upstream/model']) {
 			const message = `Model ${id} has no catalog price and cannot run turns.`
 			expect(chatErrorKind(message)).toBe('model-unavailable')
-			expect(chatErrorText(message)).toContain('Choose another model')
+			expect(chatErrorText(message)).toContain('Pick another one in its settings')
 			expect(chatErrorText(message)).not.toContain('Try again')
 		}
 	})

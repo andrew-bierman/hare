@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { getRichToolOutputPreview } from '@/lib/chat-run-ux'
 import { doneLine, plainActivity } from '@/lib/plain-activity'
+import { plainError } from '@/lib/plain-error'
 import type { groupMessageParts } from '@/lib/chat-view'
 import { codeRun, toolBadgeState } from '@/lib/chat-view'
 import {
@@ -197,12 +198,15 @@ function ActivityStep({ part, ...handlers }: ToolRunHandlers & { part: ToolPart 
 	const failed = part.state === 'output-error'
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
-			<CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md py-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+			<CollapsibleTrigger className="group flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md py-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
 				<span className={failed ? 'text-destructive' : undefined}>{stepLabel(part)}</span>
 				<span className="text-xs underline-offset-4 group-hover:underline">
 					{open ? 'Hide details' : 'Details'}
 				</span>
 			</CollapsibleTrigger>
+			{failed && (
+				<p className="pb-1 text-muted-foreground text-xs">{plainError(part.errorText)}</p>
+			)}
 			<CollapsibleContent>
 				<ChatToolPartCard part={part} {...handlers} />
 			</CollapsibleContent>

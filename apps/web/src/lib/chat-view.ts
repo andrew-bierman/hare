@@ -228,7 +228,7 @@ export function chatErrorVisibility(input: ChatErrorInput): ChatErrorVisibility 
 	}
 }
 
-/** Formats a failed-turn error message for display instead of collapsing timeouts and gateway faults. */
+/** Formats a failed-turn error message for display in plain, everyday words. */
 export function chatErrorText(message: string | undefined): string {
 	switch (chatErrorKind(message)) {
 		case 'refusal': {
@@ -237,19 +237,19 @@ export function chatErrorText(message: string | undefined): string {
 			break
 		}
 		case 'connection':
-			return 'The connection to the agent closed mid-reply. Click Retry to try again.'
+			return 'The connection dropped before the reply finished. Try again.'
 		case 'timeout':
-			return 'The model timed out before answering. Try again, or increase the request timeout in settings.'
+			return 'It took too long to answer. Try again.'
 		case 'rate-limit':
-			return 'The model provider rate-limited this request. Try again in a moment.'
+			return 'Too many requests right now. Try again in a moment.'
 		case 'provider':
-			return 'The upstream model provider returned an error. Try again in a moment.'
+			return "Something didn't work with the AI model. Try again in a moment."
 		case 'model-unavailable':
-			return "This agent's model is not available. Choose another model in the agent's settings, or save a provider key (BYOK) for it on the Usage page."
+			return "This agent's AI model isn't available right now. Pick another one in its settings."
 		case 'unknown':
 			break
 	}
-	return 'Something went wrong on our side. Try again in a moment.'
+	return 'Something went wrong. Try again in a moment.'
 }
 
 const CODE_RUN_STATUSES = ['paused', 'rejected', 'error', 'completed'] as const
