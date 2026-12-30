@@ -9,10 +9,10 @@ import {
 	WrenchIcon,
 	XCircleIcon,
 } from 'lucide-react'
-import type { ComponentProps, ReactNode } from 'react'
-import { isValidElement } from 'react'
+import { type ComponentProps, isValidElement, memo, type ReactNode, useMemo } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { classifyToolOutput, safeFormatToolJson } from '@/lib/ai-elements-ux'
 import { cn } from '@/lib/utils'
 
 import { CodeBlock } from './code-block'
@@ -67,14 +67,14 @@ export const getStatusBadge = (status: ToolPart['state']) => (
 	</Badge>
 )
 
-export const ToolHeader = ({
+export const ToolHeader = memo(function ToolHeader({
 	className,
 	title,
 	type,
 	state,
 	toolName,
 	...props
-}: ToolHeaderProps) => {
+}: ToolHeaderProps) {
 	const derivedName = type === 'dynamic-tool' ? toolName : type.split('-').slice(1).join('-')
 
 	return (
@@ -90,7 +90,7 @@ export const ToolHeader = ({
 			<ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
 		</CollapsibleTrigger>
 	)
-}
+})
 
 export type ToolContentProps = ComponentProps<typeof CollapsibleContent>
 
@@ -108,33 +108,55 @@ export type ToolInputProps = ComponentProps<'div'> & {
 	input: ToolPart['input']
 }
 
-export const ToolInput = ({ className, input, ...props }: ToolInputProps) => (
-	<div className={cn('space-y-2 overflow-hidden', className)} {...props}>
-		<h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-			Parameters
-		</h4>
-		<div className="rounded-md bg-muted/50">
-			<CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
+export const ToolInput = memo(function ToolInput({ className, input, ...props }: ToolInputProps) {
+	const formattedInput = useMemo(() => safeFormatToolJson(input), [input])
+	return (
+		<div className={cn('space-y-2 overflow-hidden', className)} {...props}>
+			<h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
+				Parameters
+			</h4>
+			<div className="rounded-md bg-muted/50">
+				<CodeBlock code={formattedInput} language="json" />
+			</div>
 		</div>
-	</div>
-)
+	)
+})
 
 export type ToolOutputProps = ComponentProps<'div'> & {
 	output: ToolPart['output']
 	errorText: ToolPart['errorText']
 }
 
-export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutputProps) => {
+export const ToolOutput = memo(function ToolOutput({
+	className,
+	output,
+	errorText,
+	...props
+}: ToolOutputProps) {
+	const isReactNode = isValidElement(output)
+	const classified = useMemo(
+		() => (isReactNode ? null : classifyToolOutput(output)),
+		[isReactNode, output],
+	)
+
 	if (!(output || errorText)) {
 		return null
 	}
 
-	let Output = <div>{output as ReactNode}</div>
-
-	if (typeof output === 'object' && !isValidElement(output)) {
-		Output = <CodeBlock code={JSON.stringify(output, null, 2)} language="json" />
-	} else if (typeof output === 'string') {
-		Output = <CodeBlock code={output} language="json" />
+	let Output: ReactNode = null
+	if (isReactNode) {
+		Output = <div>{output}</div>
+	} else if (classified?.mode === 'code') {
+		Output = <CodeBlock code={classified.text} language={classified.language} />
+	} else if (classified?.mode === 'plain') {
+		Output = (
+			<pre
+				className="whitespace-pre-wrap break-words p-3 font-mono text-xs leading-relaxed"
+				data-tool-output-plain
+			>
+				{classified.text}
+			</pre>
+		)
 	}
 
 	return (
@@ -148,9 +170,9 @@ export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutpu
 					errorText ? 'bg-destructive/10 text-destructive' : 'bg-muted/50 text-foreground',
 				)}
 			>
-				{errorText && <div>{errorText}</div>}
+				{errorText && <div className="p-3">{errorText}</div>}
 				{Output}
 			</div>
 		</div>
 	)
-}
+})
