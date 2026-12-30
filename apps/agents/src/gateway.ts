@@ -93,7 +93,7 @@ function isGatewayFailure(body: unknown): boolean {
  * must not take an agent on its own key offline. The provider's own errors are returned as they are.
  */
 export function customProviderFetch(options: {
-	binding: Pick<Ai, 'fetch'>
+	binding: Ai
 	gateway: GatewayRequestOptions
 	/** The gateway's name for the provider, `custom-<slug>`. */
 	provider: string
@@ -102,7 +102,10 @@ export function customProviderFetch(options: {
 	/** Replaced in tests; production uses the global `fetch`. */
 	direct?: typeof fetch
 }): typeof fetch {
-	const { binding, gateway, provider, onLogId } = options
+	const { gateway, provider, onLogId } = options
+	// The binding answers provider-native gateway requests on its own `fetch`, which its type leaves out;
+	// `createAI` sends vendor model objects the same way.
+	const binding = options.binding as unknown as { fetch: typeof fetch }
 	const sendDirect = options.direct ?? ((input, init) => fetch(input, init))
 	const direct: typeof fetch = (input, init) => {
 		onLogId?.(undefined)

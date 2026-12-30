@@ -5160,6 +5160,14 @@ export class HareChat extends VoiceThink<Env> {
 		const chosen = loaded?.def.model.reasoningEffort ?? PROVIDER_DEFAULT
 		const usd = (micro: number | undefined) => (micro ?? 0) / 1_000_000
 		const version = this.env.CF_VERSION_METADATA
+		// Which legs run on the org's own key decides whether the fallback applies; a key that cannot be
+		// read leaves the legs as last resolved.
+		if (loaded) {
+			await this.#resolveByokResults(loaded.row.organizationId, [
+				loaded.def.model.id,
+				loaded.def.model.fallbackId,
+			]).catch(() => undefined)
+		}
 		return {
 			models: rows.map((m) => {
 				const efforts = (m.efforts ?? []) as ReasoningEffort[]
