@@ -316,9 +316,9 @@ export async function evaluateSpendGate(
 		mode,
 	} = input
 	const pending = assertMicro(input.pendingMicroUsd ?? 0, 'pending cost')
-	const [[org], [agent]] = await Promise.all([
-		db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)),
-		db.select({ status: agents.status }).from(agents).where(eq(agents.id, agentId)),
+	const [[org], [agent]] = await db.batch([
+		db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)).limit(1),
+		db.select({ status: agents.status }).from(agents).where(eq(agents.id, agentId)).limit(1),
 	])
 	const refuse = (code: RefusalCode): SpendGateDecision => ({
 		action: 'refuse',
@@ -438,38 +438,47 @@ export async function reconcile(
 		.where(inWindow)
 	const orgIds = active.map((r) => r.orgId)
 	if (orgIds.length === 0) return []
-	const gateway = await input.gatewayCosts(orgIds).catch((error: unknown) => {
-		console.error('Reconcile: AI Gateway analytics unavailable', error)
-		return null
-	})
-	const bases: Array<{ orgId: string; base: string | null }> = []
-	const drifts: Array<{ orgId: string; drift: number }> = []
+	const chunks: string[][] = []
 	// D1 binds at most 100 parameters per statement.
 	for (let i = 0; i < orgIds.length; i += RECONCILE_CHUNK) {
-		const chunk = orgIds.slice(i, i + RECONCILE_CHUNK)
-		const [chunkBases, chunkDrifts] = await Promise.all([
-			db
-				.select({ orgId: ledgerEntries.organizationId, base: sum(ledgerEntries.baseMicroUsd) })
-				.from(ledgerEntries)
-				.where(
-					and(
-						inWindow,
-						eq(ledgerEntries.kind, 'charge'),
-						inArray(ledgerEntries.meter, ['tokens', 'compaction']),
-						inArray(ledgerEntries.organizationId, chunk),
-					),
-				)
-				.groupBy(ledgerEntries.organizationId),
-			// One statement reads the balance and Σ entries from the same snapshot, so a charge posted meanwhile
-			// cannot show as drift.
-			db
-				.select({
-					orgId: orgBilling.organizationId,
-					drift: sql<number>`"org_billing"."balance_micro_usd" - coalesce((select sum(le.micro_usd) from ledger_entries le where le.organization_id = "org_billing"."organization_id"), 0)`,
-				})
-				.from(orgBilling)
-				.where(inArray(orgBilling.organizationId, chunk)),
-		])
+		chunks.push(orgIds.slice(i, i + RECONCILE_CHUNK))
+	}
+	const [gateway, chunkResults] = await Promise.all([
+		input.gatewayCosts(orgIds).catch((error: unknown) => {
+			console.error('Reconcile: AI Gateway analytics unavailable', error)
+			return null
+		}),
+		Promise.all(
+			chunks.map((chunk) =>
+				db.batch([
+					db
+						.select({ orgId: ledgerEntries.organizationId, base: sum(ledgerEntries.baseMicroUsd) })
+						.from(ledgerEntries)
+						.where(
+							and(
+								inWindow,
+								eq(ledgerEntries.kind, 'charge'),
+								inArray(ledgerEntries.meter, ['tokens', 'compaction']),
+								inArray(ledgerEntries.organizationId, chunk),
+							),
+						)
+						.groupBy(ledgerEntries.organizationId),
+					// One statement reads the balance and Σ entries from the same snapshot, so a charge posted meanwhile
+					// cannot show as drift.
+					db
+						.select({
+							orgId: orgBilling.organizationId,
+							drift: sql<number>`"org_billing"."balance_micro_usd" - coalesce((select sum(le.micro_usd) from ledger_entries le where le.organization_id = "org_billing"."organization_id"), 0)`,
+						})
+						.from(orgBilling)
+						.where(inArray(orgBilling.organizationId, chunk)),
+				]),
+			),
+		),
+	])
+	const bases: Array<{ orgId: string; base: string | null }> = []
+	const drifts: Array<{ orgId: string; drift: number }> = []
+	for (const [chunkBases, chunkDrifts] of chunkResults) {
 		bases.push(...chunkBases)
 		drifts.push(...chunkDrifts)
 	}

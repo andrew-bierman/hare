@@ -29,15 +29,28 @@ async function resolveReportOrganization(
 	conversationId: string,
 ): Promise<string> {
 	const [agent] = await ctx.db
-		.select({ organizationId: agents.organizationId })
+		.select({
+			organizationId: agents.organizationId,
+			memberRole: member.role,
+		})
 		.from(agents)
+		.leftJoin(
+			member,
+			and(
+				eq(member.organizationId, agents.organizationId),
+				eq(member.userId, ctx.principal.user.id),
+			),
+		)
 		.where(eq(agents.id, conversationId))
 		.limit(1)
+	if (agent) {
+		assertOrganizationScope(ctx.principal, agent.organizationId)
+		if (!agent.memberRole)
+			throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		return agent.organizationId
+	}
 	const organizationId =
-		agent?.organizationId ??
-		ctx.principal.activeOrganizationId ??
-		ctx.principal.scopedOrganizationId ??
-		null
+		ctx.principal.activeOrganizationId ?? ctx.principal.scopedOrganizationId ?? null
 	if (!organizationId) {
 		throw new OperationError(
 			'BAD_REQUEST',

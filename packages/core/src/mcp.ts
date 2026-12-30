@@ -1,6 +1,7 @@
 // An agent's MCP servers and the signed-in member's connection to each, read through the agent's
 // own instance. Tokens never leave that instance: this returns state, never a credential.
-import { loadAgentTurn } from '@hare/data'
+import { agents } from '@hare/data/schema'
+import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { defineOperation, OperationError } from './operation'
 import { AgentIdInput } from './schemas'
@@ -31,8 +32,12 @@ export const getMcpConnectionsOp = defineOperation({
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 
 		// The org comes from the session; the agent must belong to it.
-		const row = await loadAgentTurn(ctx.db, input.agentId)
-		if (!row || row.organizationId !== org.id) {
+		const [row] = await ctx.db
+			.select({ agentId: agents.id })
+			.from(agents)
+			.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, org.id)))
+			.limit(1)
+		if (!row) {
 			throw new OperationError('NOT_FOUND', 'Agent not found.')
 		}
 		if (!ctx.readMcpConnections) {

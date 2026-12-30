@@ -301,6 +301,10 @@ function startsWithBytes(bytes: Uint8Array, prefix: readonly number[]): boolean 
 	return true
 }
 
+const FATAL_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
+const UTF8_ENCODER = new TextEncoder()
+const BASE64_WHITESPACE_RE = /\s/
+
 function matchesBinarySignature(bytes: Uint8Array, mediaType: string): boolean {
 	switch (mediaType) {
 		case 'image/png':
@@ -362,7 +366,7 @@ export function validateAttachmentBytes(options: {
 			}
 		}
 		try {
-			new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
+			FATAL_UTF8_DECODER.decode(bytes)
 		} catch {
 			return { ok: false, message: 'Text file must be valid UTF-8.' }
 		}
@@ -472,7 +476,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
 
 /** Decodes a standard base64 string into bytes, rejecting payloads over `maxBytes` before decoding. */
 export function base64ToBytes(base64: string, maxBytes = MAX_ATTACHMENT_BYTES): Uint8Array {
-	const compact = base64.replace(/\s+/g, '')
+	const compact = BASE64_WHITESPACE_RE.test(base64) ? base64.replace(/\s+/g, '') : base64
 	if (compact.length === 0) return new Uint8Array(0)
 	if (compact.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) {
 		throw new Error('Invalid base64 file content.')
@@ -506,7 +510,7 @@ export function decodeDataUrl(
 		if (isBase64) {
 			return { bytes: base64ToBytes(payload, maxBytes), mediaType }
 		}
-		const decoded = new TextEncoder().encode(decodeURIComponent(payload))
+		const decoded = UTF8_ENCODER.encode(decodeURIComponent(payload))
 		if (decoded.byteLength > maxBytes) return null
 		return { bytes: decoded, mediaType }
 	} catch {

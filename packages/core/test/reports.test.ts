@@ -13,22 +13,25 @@ function makePrincipal(overrides: Partial<Principal> = {}): Principal {
 }
 
 function makeReportDb(options: {
-	agentRows?: Array<{ organizationId: string }>
+	agentRows?: Array<{ organizationId: string; memberRole?: string | null }>
 	memberRows?: Array<{ role: string }>
 }) {
 	const insertedValues: unknown[] = []
-	let selectCall = 0
+	let selectCount = 0
+	const makeChain = () => {
+		const chain = {
+			from: () => chain,
+			leftJoin: () => chain,
+			where: () => chain,
+			limit: async () => {
+				selectCount += 1
+				return selectCount === 1 ? (options.agentRows ?? []) : (options.memberRows ?? [])
+			},
+		}
+		return chain
+	}
 	const db = {
-		select: () => ({
-			from: () => ({
-				where: () => ({
-					limit: async () => {
-						selectCall += 1
-						return selectCall === 1 ? (options.agentRows ?? []) : (options.memberRows ?? [])
-					},
-				}),
-			}),
-		}),
+		select: () => makeChain(),
 		insert: () => ({
 			values: vi.fn(async (val: unknown) => {
 				insertedValues.push(val)
@@ -36,14 +39,13 @@ function makeReportDb(options: {
 		}),
 	} as unknown as Db
 
-	return { db, insertedValues }
+	return { db, insertedValues, getSelectCount: () => selectCount }
 }
 
 describe('reportMessageOp', () => {
-	it('resolves org from agent, checks membership, and inserts the content report', async () => {
-		const { db, insertedValues } = makeReportDb({
-			agentRows: [{ organizationId: 'org-agent' }],
-			memberRows: [{ role: 'member' }],
+	it('resolves org and membership in a single joined query for agent conversations and inserts the content report', async () => {
+		const { db, insertedValues, getSelectCount } = makeReportDb({
+			agentRows: [{ organizationId: 'org-agent', memberRole: 'member' }],
 		})
 
 		const out = await reportMessageOp.run(
@@ -60,6 +62,7 @@ describe('reportMessageOp', () => {
 			},
 		)
 
+		expect(getSelectCount()).toBe(1)
 		expect(out).toMatchObject({
 			status: 'open',
 			messageId: 'msg-1',
@@ -91,6 +94,16 @@ describe('reportMessageOp', () => {
 			message: 'An active organization is required to report a message.',
 		})
 
+		const { db: nonMemberAgentDb } = makeReportDb({
+			agentRows: [{ organizationId: 'org-agent', memberRole: null }],
+		})
+		await expect(
+			reportMessageOp.run(
+				{ db: nonMemberAgentDb, principal: makePrincipal({ activeOrganizationId: 'org-active' }) },
+				{ messageId: 'msg-1', conversationId: 'ag-1', reason: 'other' },
+			),
+		).rejects.toMatchObject({ status: 'FORBIDDEN' })
+
 		const { db: nonMemberDb } = makeReportDb({ agentRows: [], memberRows: [] })
 		await expect(
 			reportMessageOp.run(
@@ -102,8 +115,7 @@ describe('reportMessageOp', () => {
 
 	it('rejects reporting against an org outside a scoped token', async () => {
 		const { db } = makeReportDb({
-			agentRows: [{ organizationId: 'org-other' }],
-			memberRows: [{ role: 'member' }],
+			agentRows: [{ organizationId: 'org-other', memberRole: 'member' }],
 		})
 
 		await expect(

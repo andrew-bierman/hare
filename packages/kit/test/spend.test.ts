@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
 	answeringModel,
 	dayKey,
+	dayStart,
 	gatewayLogIdOf,
 	isTimeZone,
+	nextDayStart,
 	recentDays,
 	stepCost,
 	usageOf,
@@ -110,5 +112,32 @@ describe('recentDays', () => {
 		})
 		expect(days).toEqual(['2026-03-07', '2026-03-08', '2026-03-09'])
 		expect(new Date(start).toISOString()).toBe('2026-03-07T05:00:00.000Z')
+	})
+
+	it('caches Intl.DateTimeFormat instances per timezone and uses zero-Intl UTC fast paths', () => {
+		const spy = vi.spyOn(Intl, 'DateTimeFormat')
+		try {
+			const ts = Date.UTC(2026, 6, 15, 16, 30)
+			expect(isTimeZone('UTC')).toBe(true)
+			expect(isTimeZone('Etc/UTC')).toBe(true)
+			expect(dayKey(ts, 'UTC')).toBe('2026-07-15')
+			expect(dayKey(ts, 'Etc/UTC')).toBe('2026-07-15')
+			expect(dayStart(ts, 'UTC')).toBe(Date.UTC(2026, 6, 15, 0, 0))
+			expect(nextDayStart(ts, 'UTC')).toBe(Date.UTC(2026, 6, 16, 0, 0))
+			expect(dayStart(-1, 'UTC')).toBe(Date.UTC(1969, 11, 31, 0, 0))
+			expect(spy).not.toHaveBeenCalled()
+
+			const tz = 'Pacific/Auckland'
+			const { days } = recentDays({ now: ts, timeZone: tz, count: 14 })
+			expect(days).toHaveLength(14)
+			const callsAfterFirst = spy.mock.calls.length
+			expect(callsAfterFirst).toBeLessThanOrEqual(2)
+
+			recentDays({ now: ts, timeZone: tz, count: 14 })
+			expect(isTimeZone(tz)).toBe(true)
+			expect(spy.mock.calls.length).toBe(callsAfterFirst)
+		} finally {
+			spy.mockRestore()
+		}
 	})
 })

@@ -609,4 +609,75 @@ describe('properties (fast-check)', () => {
 			}),
 		).toMatchObject({ action: 'refuse', refusal: { code: 'org_cap' } })
 	})
+
+	it('batches org and agent lookups in evaluateSpendGate and overlaps gatewayCosts with D1 reads in reconcile', async () => {
+		const o = await newOrg(50_000)
+		const wStart = new Date('2026-12-22T10:00:00Z')
+		const wEnd = new Date('2026-12-22T11:00:00Z')
+		await charge(db, {
+			orgId: o.orgId,
+			ref: `${o.orgId}:overlap:0:tokens`,
+			chargeMicroUsd: 1_000,
+			baseMicroUsd: 800,
+			meter: 'tokens',
+			at: new Date('2026-12-22T10:30:00Z'),
+		})
+
+		let batchCalls = 0
+		const wrappedD1 = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'batch') {
+					return (stmts: D1PreparedStatement[]) => {
+						batchCalls += 1
+						return target.batch(stmts)
+					}
+				}
+				const value = Reflect.get(target, prop, target)
+				return typeof value === 'function' ? value.bind(target) : value
+			},
+		})
+		const countedDb = createDb(wrappedD1)
+
+		batchCalls = 0
+		expect(
+			await evaluateSpendGate(countedDb, {
+				orgId: o.orgId,
+				agentId: o.agentId,
+				agentCapMicroUsd: null,
+			}),
+		).toEqual({ action: 'allow', downgraded: false })
+		expect(batchCalls).toBe(1)
+
+		let d1ChunkStartedBeforeGatewaySettled = false
+		let releaseGateway!: () => void
+		const gatewayGate = new Promise<void>((resolve) => {
+			releaseGateway = resolve
+		})
+		const overlapD1 = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'batch') {
+					return (stmts: D1PreparedStatement[]) => {
+						d1ChunkStartedBeforeGatewaySettled = true
+						releaseGateway()
+						return target.batch(stmts)
+					}
+				}
+				const value = Reflect.get(target, prop, target)
+				return typeof value === 'function' ? value.bind(target) : value
+			},
+		})
+		const results = await reconcile(createDb(overlapD1), {
+			windowStart: wStart,
+			windowEnd: wEnd,
+			gatewayCosts: async () => {
+				await gatewayGate
+				return new Map([[o.orgId, 800]])
+			},
+		})
+		expect(d1ChunkStartedBeforeGatewaySettled).toBe(true)
+		expect(results.find((r) => r.organizationId === o.orgId)).toMatchObject({
+			status: 'ok',
+			written: true,
+		})
+	})
 })

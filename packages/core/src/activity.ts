@@ -67,7 +67,7 @@ export const getActivityOp = defineOperation({
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		const now = ctx.now ? ctx.now() : Date.now()
 		const inOrg = eq(agentRuns.organizationId, org.id)
-		const [[billing], live, recent, endpoints] = await Promise.all([
+		const [[billing], live, recent, endpoints] = await db.batch([
 			db
 				.select({ timezone: orgBilling.timezone })
 				.from(orgBilling)
@@ -112,8 +112,20 @@ export const getActivityOp = defineOperation({
 		const failedRuns = sql<number>`sum(${inArray(agentRuns.status, [...FAILED])})`
 		const tokens = sql<number>`sum(${agentRuns.inputTokens} + ${agentRuns.outputTokens})`
 		const bucket = sql<number>`cast(${agentRuns.startedAt} / ${sql.raw(String(BUCKET_MS))} as integer)`
+		const completedRanked = db.$with('completed_ranked').as(
+			db
+				.select({
+					duration: sql<number>`${agentRuns.endedAt} - ${agentRuns.startedAt}`.as('duration'),
+					rn: sql<number>`row_number() over (order by ${agentRuns.endedAt} - ${agentRuns.startedAt})`.as(
+						'rn',
+					),
+					cnt: sql<number>`count(*) over ()`.as('cnt'),
+				})
+				.from(agentRuns)
+				.where(and(inWindow, eq(agentRuns.status, 'completed'))),
+		)
 
-		const [byAgent, buckets, byTrigger, tools] = await Promise.all([
+		const [byAgent, buckets, byTrigger, tools, [middle]] = await db.batch([
 			db
 				.select({
 					agentId: agentRuns.agentId,
@@ -161,6 +173,12 @@ export const getActivityOp = defineOperation({
 				.groupBy(agentRunTools.server, agentRunTools.tool)
 				.orderBy(desc(sum(agentRunTools.calls)), agentRunTools.tool)
 				.limit(TOP_TOOLS),
+			db
+				.with(completedRanked)
+				.select({ duration: completedRanked.duration })
+				.from(completedRanked)
+				.where(sql`${completedRanked.rn} = (${completedRanked.cnt} + 1) / 2`)
+				.limit(1),
 		])
 
 		const totals: Activity['totals'] = {
@@ -199,16 +217,8 @@ export const getActivityOp = defineOperation({
 			agent.lastRunAt = Math.max(agent.lastRunAt, row.lastRunAt?.getTime() ?? 0)
 			topAgents.set(row.agentId, agent)
 		}
-		if (totals.completed > 0) {
-			const duration = sql<number>`${agentRuns.endedAt} - ${agentRuns.startedAt}`
-			const [middle] = await db
-				.select({ duration })
-				.from(agentRuns)
-				.where(and(inWindow, eq(agentRuns.status, 'completed')))
-				.orderBy(duration)
-				.limit(1)
-				.offset(Math.floor((totals.completed - 1) / 2))
-			totals.medianDurationMs = middle ? Math.max(0, middle.duration) : null
+		if (totals.completed > 0 && middle) {
+			totals.medianDurationMs = Math.max(0, Number(middle.duration))
 		}
 
 		const daily = new Map(days.map((date) => [date, { date, runs: 0, failed: 0, tokens: 0 }]))
@@ -220,12 +230,13 @@ export const getActivityOp = defineOperation({
 			day.tokens += row.tokens
 		}
 
-		const runsOf = (agentId: string, trigger: string) =>
-			byTrigger.find((row) => row.agentId === agentId && row.trigger === trigger)
-		const triggers = [
-			...byTrigger
-				.filter((row) => row.trigger === 'schedule')
-				.map((row) => ({
+		const webhookRunsByAgent = new Map<string, (typeof byTrigger)[number]>()
+		const scheduleTriggers: Array<{ at: number; trigger: Activity['triggers'][number] }> = []
+		for (const row of byTrigger) {
+			if (row.trigger === 'webhook') {
+				webhookRunsByAgent.set(row.agentId, row)
+			} else if (row.trigger === 'schedule') {
+				scheduleTriggers.push({
 					at: row.lastRunAt?.getTime() ?? 0,
 					trigger: {
 						agentId: row.agentId,
@@ -237,9 +248,13 @@ export const getActivityOp = defineOperation({
 						enabled: null,
 						lastDelivery: null,
 					},
-				})),
+				})
+			}
+		}
+		const triggers = [
+			...scheduleTriggers,
 			...endpoints.map((endpoint) => {
-				const runs = runsOf(endpoint.agentId, 'webhook')
+				const runs = webhookRunsByAgent.get(endpoint.agentId)
 				const lastRunAt = runs?.lastRunAt?.getTime() ?? null
 				return {
 					at: Math.max(lastRunAt ?? 0, endpoint.lastReceivedAt?.getTime() ?? 0),
