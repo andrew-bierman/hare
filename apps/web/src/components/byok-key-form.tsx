@@ -82,7 +82,8 @@ function TextField({
 						variant="ghost"
 						size="icon-xs"
 						disabled={disabled || locked}
-						aria-label={revealed ? `Hide ${label}` : `Show ${label}`}
+						aria-controls={id}
+						aria-label={revealed ? 'Hide secret' : 'Show secret'}
 						aria-pressed={revealed}
 						className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground"
 						onClick={() => setRevealed((prev) => !prev)}

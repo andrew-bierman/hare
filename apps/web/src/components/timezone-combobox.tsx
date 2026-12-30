@@ -64,6 +64,10 @@ export const TimeZoneCombobox = memo(function TimeZoneCombobox({
 		() => (value ? formatTimeZoneOffset(value, openedAt) : ''),
 		[value, openedAt],
 	)
+	const selectedClock = useMemo(
+		() => (open && value ? formatTimeZoneLocalClock(value, openedAt) : ''),
+		[open, value, openedAt],
+	)
 
 	const trimmedSearch = search.trim()
 	const { visible, totalMatched } = useMemo(
@@ -86,9 +90,17 @@ export const TimeZoneCombobox = memo(function TimeZoneCombobox({
 	const renderZoneItem = (entry: TimeZoneEntry) => {
 		const clock = formatTimeZoneLocalClock(entry.tz, openedAt)
 		return (
-			<CommandItem key={entry.tz} value={entry.tz} onSelect={() => choose(entry.tz)}>
+			<CommandItem
+				key={entry.tz}
+				value={entry.tz}
+				aria-label={entry.tz}
+				onSelect={() => choose(entry.tz)}
+			>
 				<span className="truncate">{entry.tz}</span>
-				<span className="ml-auto flex shrink-0 items-center gap-2 text-muted-foreground text-xs tabular-nums">
+				<span
+					aria-hidden="true"
+					className="ml-auto flex shrink-0 items-center gap-2 text-muted-foreground text-xs tabular-nums"
+				>
 					{entry.offset && <span>{entry.offset}</span>}
 					{clock && <span>{clock}</span>}
 					<CheckIcon
@@ -117,16 +129,11 @@ export const TimeZoneCombobox = memo(function TimeZoneCombobox({
 					role="combobox"
 					aria-expanded={open}
 					disabled={disabled}
+					title={selectedOffset ? `${value} (${selectedOffset})` : value || undefined}
+					data-offset={selectedOffset || undefined}
 					className="w-full justify-between font-normal"
 				>
-					<span className="flex min-w-0 items-center gap-2 truncate">
-						<span className="truncate">{value || 'Select a timezone'}</span>
-						{selectedOffset && (
-							<span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-								{selectedOffset}
-							</span>
-						)}
-					</span>
+					<span className="truncate">{value || 'Select a timezone'}</span>
 					<ChevronsUpDownIcon className="shrink-0 opacity-50" />
 				</Button>
 			</PopoverTrigger>
@@ -134,11 +141,19 @@ export const TimeZoneCombobox = memo(function TimeZoneCombobox({
 				{open ? (
 					<Command shouldFilter={false}>
 						<CommandInput
-							placeholder="Search timezone or UTC offset…"
+							placeholder="Search timezones..."
 							value={search}
 							onValueChange={setSearch}
 							className="text-base md:text-sm"
 						/>
+						{value && (selectedOffset || selectedClock) && (
+							<div className="flex items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1.5 text-muted-foreground text-xs">
+								<span className="truncate">Current: {value}</span>
+								<span className="shrink-0 tabular-nums">
+									{[selectedOffset, selectedClock].filter(Boolean).join(' · ')}
+								</span>
+							</div>
+						)}
 						{browserTz && browserTz !== value && (
 							<div className="border-b p-1.5">
 								<Button

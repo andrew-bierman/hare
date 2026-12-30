@@ -58,7 +58,7 @@ describe('timezone-ux helpers and TimeZoneCombobox SSR markup', () => {
 		).toEqual(['Europe/London', 'UTC'])
 	})
 
-	it('detects browser timezone only when supported and renders UTC offset on trigger', () => {
+	it('detects browser timezone only when supported and exposes UTC offset metadata on trigger without polluting text', () => {
 		expect(detectBrowserTimeZone(new Set(['Not/ARealZone']))).toBeNull()
 		const html = renderToStaticMarkup(
 			createElement(TimeZoneCombobox, {
@@ -67,13 +67,14 @@ describe('timezone-ux helpers and TimeZoneCombobox SSR markup', () => {
 				onChange: () => undefined,
 			}),
 		)
-		expect(html).toContain('Asia/Tokyo')
-		expect(html).toContain('UTC+9')
+		expect(html).toContain('>Asia/Tokyo<')
+		expect(html).toContain('data-offset="UTC+9"')
+		expect(html).toContain('title="Asia/Tokyo (UTC+9)"')
 	})
 })
 
 describe('ByokKeyFields secret visibility toggle and prefix hint', () => {
-	it('renders Show toggle for secret inputs and copyable model prefix hint', () => {
+	it('renders Show secret toggle for secret inputs and copyable model prefix hint', () => {
 		const html = renderToStaticMarkup(
 			createElement(ByokKeyFields, {
 				form: { ...initialByokKeyForm(), provider: 'anthropic' },
@@ -85,7 +86,8 @@ describe('ByokKeyFields secret visibility toggle and prefix hint', () => {
 				onSubmit: () => undefined,
 			}),
 		)
-		expect(html).toContain('Show Provider key')
+		expect(html).toContain('aria-label="Show secret"')
+		expect(html).not.toContain('Show Provider key')
 		expect(html).toContain('anthropic/&lt;model&gt;')
 		expect(html).toContain('Copy model prefix anthropic/&lt;model&gt;')
 	})
