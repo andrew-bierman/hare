@@ -3,6 +3,7 @@ import {
 	createSubrequestBudget,
 	DEFAULT_SUBREQUEST_LIMIT,
 	DEFAULT_SUBREQUEST_RESERVE,
+	MAX_SUBREQUEST_LIMIT,
 	parseSubrequestBudgetConfig,
 	SubrequestBudgetError,
 	toolSubrequestCost,
@@ -104,8 +105,12 @@ describe('parseSubrequestBudgetConfig & toolSubrequestCost', () => {
 			limit: 42,
 			reserve: DEFAULT_SUBREQUEST_RESERVE,
 		})
-		expect(parseSubrequestBudgetConfig({ HARE_SUBREQUEST_LIMIT: '1000' })).toEqual({
-			limit: 900,
+		expect(parseSubrequestBudgetConfig({ HARE_SUBREQUEST_LIMIT: '50000' })).toEqual({
+			limit: 50_000,
+			reserve: DEFAULT_SUBREQUEST_RESERVE,
+		})
+		expect(parseSubrequestBudgetConfig({ HARE_SUBREQUEST_LIMIT: '20000000' })).toEqual({
+			limit: MAX_SUBREQUEST_LIMIT,
 			reserve: DEFAULT_SUBREQUEST_RESERVE,
 		})
 		for (const raw of ['10abc', 'abc', '1e3', '-3', '0']) {
@@ -118,6 +123,13 @@ describe('parseSubrequestBudgetConfig & toolSubrequestCost', () => {
 			limit: DEFAULT_SUBREQUEST_LIMIT,
 			reserve: DEFAULT_SUBREQUEST_RESERVE,
 		})
+	})
+
+	it('lets one unconfigured turn make far more than the Free plan allows', () => {
+		const budget = createSubrequestBudget(parseSubrequestBudgetConfig({}))
+		// The reported turn: one `execute` call making 60 MCP tool calls, 2 subrequests each.
+		for (let i = 0; i < 60; i++) budget.consume({ cost: 2, kind: 'mcp', label: 'tool_crm_list' })
+		expect(budget.used).toBe(120)
 	})
 
 	it('assigns outbound costs to network tools and null to local DO tools', () => {

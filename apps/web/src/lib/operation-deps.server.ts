@@ -71,6 +71,15 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 		files: agentFilesViaBinding,
 		readMcpConnections: readMcpConnectionsViaBinding,
 		workflows: workflowsViaBinding,
+		// Display only, so a `hare-agents` that cannot answer (mid-deploy) leaves the line out.
+		readSubrequestBudget: async () => {
+			try {
+				return await env.HARE_AGENTS.getSubrequestBudget()
+			} catch (error) {
+				console.warn('Could not read the subrequest budget', error)
+				return null
+			}
+		},
 		signConnectToken: async (signOptions) => {
 			try {
 				return await signConnectToken({ auth: getAuth(), db, ...signOptions })

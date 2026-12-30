@@ -34,6 +34,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 			'mcpSecretKek',
 			'mode',
 			'readMcpConnections',
+			'readSubrequestBudget',
 			'runAgent',
 			'signConnectToken',
 			'signInConfig',
@@ -48,6 +49,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 		expect(deps.byokKek).toBe(env.BYOK_KEK)
 		expect(typeof deps.runAgent).toBe('function')
 		expect(typeof deps.readMcpConnections).toBe('function')
+		expect(typeof deps.readSubrequestBudget).toBe('function')
 		expect(typeof deps.signConnectToken).toBe('function')
 		expect(deps.signInConfig).toBeDefined()
 		expect(deps.hareHosts).toContain('https://hare.test')

@@ -2,6 +2,7 @@
 import type { AgentSettings as Settings } from '@hare/core'
 import {
 	compactionSummary,
+	subrequestBudgetSummary,
 	effectiveCompaction,
 	maskEndpointCredentials,
 	otlpEndpointProblem,
@@ -202,7 +203,9 @@ export const AdvancedSection = memo(function AdvancedSection({
 	advancedGroup,
 	discards,
 	chatModels = EMPTY_CHAT_MODELS,
+	subrequestBudget,
 }: {
+	subrequestBudget?: Settings['subrequestBudget']
 	form: SettingsForm
 	disabled: boolean
 	advancedGroup: RenderAdvancedGroup
@@ -242,6 +245,9 @@ export const AdvancedSection = memo(function AdvancedSection({
 								<form.AppField name="loop.stallTimeoutMs">
 									{(f) => <f.NumberField {...LOOP_FIELDS.stallTimeoutMs} />}
 								</form.AppField>
+								{subrequestBudget && (
+									<FieldDescription>{subrequestBudgetSummary(subrequestBudget)}</FieldDescription>
+								)}
 							</>
 						),
 					})}

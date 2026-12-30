@@ -12,8 +12,14 @@ import type {
 	StartWorkflowRunRpcInput,
 	WorkflowRpc,
 	WorkflowRunRpcInput,
+	TurnSubrequestBudget,
 } from '@hare/definition'
-import { fetchCatalog, fetchGatewayCatalog, WEBHOOK_REPLAY_RETENTION_MS } from '@hare/kit'
+import {
+	fetchCatalog,
+	fetchGatewayCatalog,
+	parseSubrequestBudgetConfig,
+	WEBHOOK_REPLAY_RETENTION_MS,
+} from '@hare/kit'
 import { routeAgentRequest } from 'agents'
 import { authorize } from './authorize'
 import {
@@ -134,6 +140,13 @@ export class HareAgents
 	/** Workers RPC entrypoint for hare-web's `HARE_AGENTS` service binding (unreachable over HTTP). */
 	runAgent(input: RunAgentRpcInput): Promise<RunAgentRpcResponse> {
 		return executeAgentRun(input, this.env)
+	}
+
+	/** Workers RPC entrypoint: the per-turn subrequest budget, for hare-web's settings screens. */
+	getSubrequestBudget(): TurnSubrequestBudget {
+		return parseSubrequestBudgetConfig(
+			this.env as Env & { HARE_SUBREQUEST_LIMIT?: string; HARE_SUBREQUEST_RESERVE?: string },
+		)
 	}
 
 	/** Workers RPC entrypoint: one member's MCP connection states (unreachable over HTTP). */

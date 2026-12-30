@@ -26,6 +26,7 @@ declare namespace Cloudflare {
 				  }
 				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
 			>
+			getSubrequestBudget(): Promise<import('@hare/definition').TurnSubrequestBudget>
 			getMcpConnections(input: {
 				orgId: string
 				agentId: string

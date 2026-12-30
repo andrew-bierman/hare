@@ -1,5 +1,6 @@
 import type { CatalogModel } from './api-v1'
 import { compactionSummary, effectiveCompaction } from './compaction'
+import { subrequestBudgetSummary, type TurnSubrequestBudget } from './turn-budget'
 import { effortLabel } from './effort'
 import { maskEndpointCredentials } from './mcp-url'
 import {
@@ -33,6 +34,8 @@ export interface LayoutContext {
 	orgTimezone: string
 	/** Sibling agents in the same organization that this agent may delegate to. */
 	availableSubAgents?: ReadonlyArray<{ id: string; name: string }>
+	/** The deployment's per-turn subrequest budget; absent when `hare-agents` could not be asked. */
+	subrequestBudget?: TurnSubrequestBudget | null
 }
 
 /** Fixed text, or text computed from the saved definition when the spec is built. */
@@ -443,7 +446,8 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 			},
 			{
 				title: 'Conversation',
-				footer: null,
+				footer: ({ subrequestBudget }) =>
+					subrequestBudget ? subrequestBudgetSummary(subrequestBudget) : null,
 				fields: [
 					{
 						path: 'loop.messageConcurrency',

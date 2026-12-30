@@ -18,8 +18,12 @@
 		// Base cost of one web_search tool call in integer micro-USD, before the org's markup. agents/websearch
 		// defaults to Ceramic, billed through AI Gateway at its list price, $0.25 per 1,000 requests
 		// (https://developers.cloudflare.com/web-search/providers/). Change this if the provider changes.
-		"HARE_WEB_SEARCH_MICRO_USD": "250"
+		"HARE_WEB_SEARCH_MICRO_USD": "250",
+		// Outbound subrequests one turn may spend (Settings shows it). Never above `limits.subrequests`.
+		"HARE_SUBREQUEST_LIMIT": "10000"
 	},
+	// Subrequests per invocation; 10,000 is the Workers Paid default, stated so the turn budget matches it.
+	"limits": { "subrequests": 10000 },
 	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	"d1_databases": [
 		{

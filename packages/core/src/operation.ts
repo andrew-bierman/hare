@@ -1,4 +1,5 @@
 // Core operations layer: framework-agnostic authorization, validation, and typed errors.
+import type { TurnSubrequestBudget } from '@hare/definition'
 import type { Db } from '@hare/data'
 import { member } from '@hare/data/auth-schema'
 import type {
@@ -201,6 +202,8 @@ export interface OperationDeps {
 	}>
 	files?: AgentFileStore
 	workflows?: WorkflowRunner
+	/** The per-turn budget `hare-agents` runs with; only that Worker's env knows it. */
+	readSubrequestBudget?: () => Promise<TurnSubrequestBudget | null>
 	/** Returns Hare's OpenAPI document for the `searchOpenApi` discovery operation. */
 	getOpenApiSpec?: () => Promise<Record<string, unknown>>
 	now?: () => number

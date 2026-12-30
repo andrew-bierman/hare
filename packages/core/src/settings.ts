@@ -77,6 +77,8 @@ export const AgentSettingsOutput = apiV1AgentDefinition.extend({
 	}),
 	orgTimezone: z.string(),
 	setup: z.array(z.enum(SETUP_STEPS)),
+	/** The deployment's per-turn outbound subrequest budget; null when it could not be read. */
+	subrequestBudget: z.object({ limit: z.number(), reserve: z.number() }).nullable(),
 })
 export type AgentSettings = z.infer<typeof AgentSettingsOutput>
 
@@ -456,7 +458,7 @@ export const getAgentSettingsOp = defineOperation({
 	run: async (ctx, input) => {
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-		const [{ templateId, result: data }, catalog, [billing], { activeProviders }] =
+		const [{ templateId, result: data }, catalog, [billing], { activeProviders }, budget] =
 			await Promise.all([
 				loadAgentDefinition({
 					db: ctx.db,
@@ -471,11 +473,12 @@ export const getAgentSettingsOp = defineOperation({
 					.where(eq(orgBilling.organizationId, org.id))
 					.limit(1),
 				byokProvidersForOrg(ctx.db, org.id),
+				ctx.readSubrequestBudget?.() ?? null,
 			])
 		const options = { ...catalog, byok: byokOptions(activeProviders) }
 		const orgTimezone = spendTimeZone(billing?.timezone)
 		const setup = getTemplate(templateId)?.setup ?? []
-		return { ...data, options, orgTimezone, setup: [...setup] }
+		return { ...data, options, orgTimezone, setup: [...setup], subrequestBudget: budget }
 	},
 })
 
@@ -516,6 +519,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 			[billing],
 			byokProviders,
 			availableSubAgents,
+			subrequestBudget,
 		] = await Promise.all([
 			readAgentDefinition({
 				db: ctx.db,
@@ -535,6 +539,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 				.from(agents)
 				.where(and(eq(agents.organizationId, org.id), ne(agents.id, input.agentId)))
 				.orderBy(asc(agents.name)),
+			ctx.readSubrequestBudget?.() ?? null,
 		])
 		const catalog = {
 			chat: chat.map(toCatalogModel),
@@ -553,6 +558,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 				orgTimezone,
 				byokProviders,
 				availableSubAgents,
+				subrequestBudget,
 			}),
 		}
 	},
