@@ -2,7 +2,7 @@
 import type { OrgRole } from '@hare/core/schemas'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontalIcon } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useShowActiveOrg } from '@/components/org-switcher'
 import { Button } from '@/components/ui/button'
@@ -40,7 +40,7 @@ const ROLE_MEANING: Record<OrgRole, string> = {
 
 type Choice = { kind: 'role'; role: OrgRole } | { kind: 'remove' } | { kind: 'leave' }
 
-export function MemberMenu({
+export const MemberMenu = memo(function MemberMenu({
 	orgId,
 	member,
 	actions,
@@ -57,7 +57,10 @@ export function MemberMenu({
 	// Kept while the dialog closes, so its words do not vanish first.
 	const [open, setOpen] = useState(false)
 	const person = member.name || member.email
-	const refresh = () => queryClient.invalidateQueries({ queryKey: membersQuery(orgId).queryKey })
+	const refresh = useCallback(
+		() => queryClient.invalidateQueries({ queryKey: membersQuery(orgId).queryKey }),
+		[orgId, queryClient],
+	)
 	const act = useMutation({
 		mutationFn: async (chosen: Choice) => {
 			if (chosen.kind === 'leave') {
@@ -149,38 +152,40 @@ export function MemberMenu({
 					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
-			<Dialog open={open} onOpenChange={setOpen}>
-				<DialogContent
-					showCloseButton={false}
-					onCloseAutoFocus={(event) => {
-						event.preventDefault()
-						trigger.current?.focus()
-					}}
-				>
-					<DialogHeader>
-						<DialogTitle className="break-words">{words?.title}</DialogTitle>
-						<DialogDescription className="break-words">{words?.description}</DialogDescription>
-					</DialogHeader>
-					<DialogFooter>
-						<DialogClose asChild>
-							<Button type="button" variant="outline">
-								Cancel
+			{choice !== null && (
+				<Dialog open={open} onOpenChange={setOpen}>
+					<DialogContent
+						showCloseButton={false}
+						onCloseAutoFocus={(event) => {
+							event.preventDefault()
+							trigger.current?.focus()
+						}}
+					>
+						<DialogHeader>
+							<DialogTitle className="break-words">{words?.title}</DialogTitle>
+							<DialogDescription className="break-words">{words?.description}</DialogDescription>
+						</DialogHeader>
+						<DialogFooter>
+							<DialogClose asChild>
+								<Button type="button" variant="outline">
+									Cancel
+								</Button>
+							</DialogClose>
+							<Button
+								type="button"
+								variant={choice.kind === 'role' ? 'default' : 'destructive'}
+								disabled={act.isPending}
+								onClick={() => act.mutate(choice)}
+							>
+								{words?.confirm}
 							</Button>
-						</DialogClose>
-						<Button
-							type="button"
-							variant={choice?.kind === 'role' ? 'default' : 'destructive'}
-							disabled={act.isPending}
-							onClick={() => choice && act.mutate(choice)}
-						>
-							{words?.confirm}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+			)}
 		</>
 	)
-}
+})
 
 function dialogWords({ choice, person }: { choice: Choice; person: string }) {
 	if (choice.kind === 'role') {

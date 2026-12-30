@@ -1,7 +1,7 @@
 // Linked sign-in methods: list what the user can sign in with, link configured providers, and
 // unlink anything except the last remaining way in.
 import { AppleIcon, Link2Icon, MailIcon, Trash2Icon, UnlinkIcon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LocalDateTime } from '@/components/local-time'
 import { LoadError } from '@/components/load-error'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -52,14 +52,14 @@ function GitHubMark({ className }: { className?: string }) {
 	)
 }
 
-function ProviderIcon({ providerId }: { providerId: string }) {
+const ProviderIcon = memo(function ProviderIcon({ providerId }: { providerId: string }) {
 	if (providerId === 'github') return <GitHubMark className="size-4" />
 	if (providerId === 'apple') return <AppleIcon className="size-4" />
 	if (providerId === 'credential') return <MailIcon className="size-4" />
 	return <Link2Icon className="size-4" />
-}
+})
 
-export function LinkedAccounts({
+export const LinkedAccounts = memo(function LinkedAccounts({
 	githubConfigured = false,
 	appleConfigured = false,
 }: {
@@ -108,12 +108,17 @@ export function LinkedAccounts({
 		void loadAccounts()
 	}, [loadAccounts])
 
-	const providers: { id: LinkableProvider; label: string }[] = [
-		...(githubConfigured ? [{ id: 'github' as const, label: 'GitHub' }] : []),
-		...(appleConfigured ? [{ id: 'apple' as const, label: 'Apple' }] : []),
-	]
-	const linkedProviders = new Set((accounts ?? []).map((account) => account.providerId))
-	const linkable = providers.filter((provider) => !linkedProviders.has(provider.id))
+	const providers = useMemo(
+		() => [
+			...(githubConfigured ? [{ id: 'github' as const, label: 'GitHub' }] : []),
+			...(appleConfigured ? [{ id: 'apple' as const, label: 'Apple' }] : []),
+		],
+		[appleConfigured, githubConfigured],
+	)
+	const linkable = useMemo(() => {
+		const linkedProviders = new Set((accounts ?? []).map((account) => account.providerId))
+		return providers.filter((provider) => !linkedProviders.has(provider.id))
+	}, [accounts, providers])
 	// A user with one account cannot remove it: Better Auth refuses the last sign-in method, and the
 	// UI disables the button and shows why rather than leaving a dead action.
 	const isLastMethod = accounts?.length === 1
@@ -276,4 +281,4 @@ export function LinkedAccounts({
 			</div>
 		</section>
 	)
-}
+})

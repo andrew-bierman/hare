@@ -1,5 +1,5 @@
 // Lazy-loaded keyboard shortcuts reference dialog opened via `?` or the command palette.
-import { useMemo } from 'react'
+import { memo } from 'react'
 import {
 	Dialog,
 	DialogContent,
@@ -10,7 +10,23 @@ import {
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import { KEYBOARD_SHORTCUT_GROUPS } from '@/lib/command-palette'
 
-export function KeyboardShortcutsDialog({
+const ADMIN_SHORTCUT_GROUPS = KEYBOARD_SHORTCUT_GROUPS.map((group) =>
+	group.title === 'Navigation'
+		? {
+				...group,
+				shortcuts: [
+					...group.shortcuts,
+					{
+						keys: ['G', 'D'],
+						label: 'Go to Admin',
+						description: 'Open the Hare platform console',
+					},
+				],
+			}
+		: group,
+)
+
+export const KeyboardShortcutsDialog = memo(function KeyboardShortcutsDialog({
 	open,
 	onOpenChange,
 	isPlatformAdmin,
@@ -19,25 +35,7 @@ export function KeyboardShortcutsDialog({
 	onOpenChange: (open: boolean) => void
 	isPlatformAdmin: boolean
 }) {
-	const groups = useMemo(
-		() =>
-			KEYBOARD_SHORTCUT_GROUPS.map((group) =>
-				group.title === 'Navigation' && isPlatformAdmin
-					? {
-							...group,
-							shortcuts: [
-								...group.shortcuts,
-								{
-									keys: ['G', 'D'],
-									label: 'Go to Admin',
-									description: 'Open the Hare platform console',
-								},
-							],
-						}
-					: group,
-			),
-		[isPlatformAdmin],
-	)
+	const groups = isPlatformAdmin ? ADMIN_SHORTCUT_GROUPS : KEYBOARD_SHORTCUT_GROUPS
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -78,4 +76,4 @@ export function KeyboardShortcutsDialog({
 			</DialogContent>
 		</Dialog>
 	)
-}
+})

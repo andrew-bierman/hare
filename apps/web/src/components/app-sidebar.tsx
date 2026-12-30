@@ -9,7 +9,7 @@ import {
 	ShieldIcon,
 	UsersIcon,
 } from 'lucide-react'
-import type * as React from 'react'
+import * as React from 'react'
 import { useCommandPalette } from '@/components/command-palette'
 import { NavUser } from '@/components/nav-user'
 import { OrgSwitcher } from '@/components/org-switcher'
@@ -50,8 +50,9 @@ const platformGroup = {
 	label: 'Hare platform',
 	items: [{ title: 'Admin', to: '/admin', icon: ShieldIcon }],
 } as const
+const adminGroups = [...groups, platformGroup] as const
 
-export function AppSidebar({
+export const AppSidebar = React.memo(function AppSidebar({
 	user,
 	isPlatformAdmin = false,
 	...props
@@ -61,7 +62,7 @@ export function AppSidebar({
 }) {
 	const pathname = useLocation({ select: (location) => location.pathname })
 	const { openCommandPalette, preloadCommandPalette } = useCommandPalette()
-	const visible = isPlatformAdmin ? [...groups, platformGroup] : groups
+	const visible = isPlatformAdmin ? adminGroups : groups
 	return (
 		<Sidebar collapsible="icon" {...props}>
 			<SidebarHeader>
@@ -123,4 +124,4 @@ export function AppSidebar({
 			<SidebarRail />
 		</Sidebar>
 	)
-}
+})
