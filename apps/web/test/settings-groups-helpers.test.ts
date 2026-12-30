@@ -1,5 +1,11 @@
+import { parseDefinition } from '@hare/definition'
 import { describe, expect, it } from 'vitest'
-import { groupHasProblem, problemMessage, problemNames } from '../src/lib/settings-groups'
+import {
+	customizedCount,
+	groupHasProblem,
+	problemMessage,
+	problemNames,
+} from '../src/lib/settings-groups'
 
 describe('settings group problems', () => {
 	it('lists only invalid form fields', () => {
@@ -44,5 +50,27 @@ describe('settings group problems', () => {
 			false,
 		)
 		expect(groupHasProblem({ group: 'model', problems: [] })).toBe(false)
+	})
+
+	it('counts customized fields across primitive and nested object settings accurately', () => {
+		const defaults = parseDefinition({
+			name: 'A',
+			model: { id: '@cf/google/gemma-4-26b-a4b-it' },
+			instructions: 'Hi',
+		})
+		expect(customizedCount({ definition: defaults, group: 'model' })).toBe(0)
+		expect(customizedCount({ definition: defaults, group: 'spending' })).toBe(0)
+
+		const customized = parseDefinition({
+			name: 'A',
+			model: {
+				id: '@cf/google/gemma-4-26b-a4b-it',
+				sampling: { temperature: 0.4, stopSequences: ['END'] },
+			},
+			instructions: 'Hi',
+			limits: { capMode: 'soft_events' },
+		})
+		expect(customizedCount({ definition: customized, group: 'model' })).toBe(2)
+		expect(customizedCount({ definition: customized, group: 'spending' })).toBe(1)
 	})
 })

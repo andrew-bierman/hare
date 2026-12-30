@@ -1,9 +1,18 @@
 import { dayStart } from '@hare/kit/browser'
 
+const USD_FORMAT_2 = new Intl.NumberFormat('en-US', {
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+})
+const USD_FORMAT_4 = new Intl.NumberFormat('en-US', {
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 4,
+})
+
 /** Integer micro-USD (1 USD = 1 000 000) as dollars, e.g. 270000 → "$0.27". */
 export function formatMicroUsd(microUsd: number): string {
 	const usd = microUsd / 1_000_000
-	return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: usd < 0.01 ? 4 : 2 })}`
+	return `$${(usd < 0.01 ? USD_FORMAT_4 : USD_FORMAT_2).format(usd)}`
 }
 
 /** A chat model's per-million-token price, input then output. */
