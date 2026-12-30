@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 
 public enum ChatError: LocalizedError, Equatable {
 	case notConnected
@@ -579,7 +580,7 @@ public final class ChatSession {
 		defer { isLoadingOlder = false }
 		do {
 			let page = try await call("getHistoryPage", [["before": .string(before), "limit": .number(Double(Self.pageSize))]])
-			let decoded = try Self.decode([UIMessage].self, from: page["messages"] ?? [])
+			let decoded = try Self.decodeMessagesStrict(from: page["messages"] ?? [])
 			let known = Set(shown.map(\.id))
 			older = decoded.reversed().filter { !known.contains($0.id) } + older
 			hasOlder = page["nextBefore"]?.string != nil
@@ -771,7 +772,7 @@ public final class ChatSession {
 			asyncTools.apply(frame)
 		case "cf_agent_message_updated":
 			// The agent changed a stored message in place, such as a tool part after an approval.
-			guard let raw = frame["message"], let updated = try? Self.decode(UIMessage.self, from: raw) else { return }
+			guard let raw = frame["message"], let updated = UIMessage(json: raw) else { return }
 			if let index = messages.firstIndex(where: { $0.id == updated.id }) {
 				messages[index] = updated
 			} else {
@@ -935,21 +936,44 @@ public final class ChatSession {
 
 	// MARK: - JSON
 
+	private nonisolated static let sharedEncoder = Mutex(JSONEncoder())
+	private nonisolated static let sharedDecoder = Mutex(JSONDecoder())
+
 	static func encode(_ value: JSONValue) -> String {
 		value.jsonString
 	}
 
 	/// The messages in `list` that decode, so one malformed message doesn't hide the thread.
 	private static func messages(from list: [JSONValue]) -> [UIMessage] {
-		list.compactMap { try? decode(UIMessage.self, from: $0) }
+		list.compactMap(UIMessage.init(json:))
+	}
+
+	private static func decodeMessagesStrict(from value: JSONValue) throws -> [UIMessage] {
+		if case .array(let list) = value {
+			var result: [UIMessage] = []
+			result.reserveCapacity(list.count)
+			var allDecoded = true
+			for item in list {
+				if let message = UIMessage(json: item) {
+					result.append(message)
+				} else {
+					allDecoded = false
+					break
+				}
+			}
+			if allDecoded { return result }
+		}
+		return try decode([UIMessage].self, from: value)
 	}
 
 	nonisolated static func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
-		try JSONDecoder().decode(type, from: JSONEncoder().encode(value))
+		let data = try sharedEncoder.withLock { try $0.encode(value) }
+		return try sharedDecoder.withLock { try $0.decode(type, from: data) }
 	}
 
 	/// Encodes an RPC argument into the `JSONValue` shape `call` sends.
 	private nonisolated static func jsonArgument<T: Encodable>(_ value: T) throws -> JSONValue {
-		try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+		let data = try sharedEncoder.withLock { try $0.encode(value) }
+		return try sharedDecoder.withLock { try $0.decode(JSONValue.self, from: data) }
 	}
 }

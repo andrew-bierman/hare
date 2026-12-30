@@ -239,9 +239,12 @@ public final class SpecSettingsModel {
 		return updated
 	}
 
+	private static let sharedEncoder = JSONEncoder()
+	private static let sharedDecoder = JSONDecoder()
+
 	/// Between HareKit's and json-render's JSON types (and `Spec`), through their shared encoding.
 	static func convert<T: Decodable>(_ value: some Encodable) -> T? {
-		guard let data = try? JSONEncoder().encode(value) else { return nil }
-		return try? JSONDecoder().decode(T.self, from: data)
+		guard let data = try? sharedEncoder.encode(value) else { return nil }
+		return try? sharedDecoder.decode(T.self, from: data)
 	}
 }

@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import Synchronization
 
 /// Where the signed-in user's tokens live.
 public protocol TokenStore: Sendable {
@@ -10,6 +11,9 @@ public protocol TokenStore: Sendable {
 
 /// Tokens in the Keychain as one generic-password item, readable only on this device after first unlock.
 public struct KeychainTokenStore: TokenStore {
+	private static let sharedDecoder = Mutex(JSONDecoder())
+	private static let sharedEncoder = Mutex(JSONEncoder())
+
 	public let service: String
 	public let account: String
 
@@ -34,11 +38,11 @@ public struct KeychainTokenStore: TokenStore {
 		let status = SecItemCopyMatching(query as CFDictionary, &result)
 		if status == errSecItemNotFound { return nil }
 		guard status == errSecSuccess, let data = result as? Data else { throw KeychainError(status: status) }
-		return try JSONDecoder().decode(TokenSet.self, from: data)
+		return try Self.sharedDecoder.withLock { try $0.decode(TokenSet.self, from: data) }
 	}
 
 	public func save(_ tokens: TokenSet) throws {
-		let data = try JSONEncoder().encode(tokens)
+		let data = try Self.sharedEncoder.withLock { try $0.encode(tokens) }
 		let update: [String: Any] = [
 			kSecValueData as String: data,
 			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
