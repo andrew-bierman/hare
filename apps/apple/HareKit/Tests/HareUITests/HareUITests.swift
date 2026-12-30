@@ -58,7 +58,17 @@ struct HareUITests {
 		_ = Text("Glass Capsule").hareGlassCapsule()
 		_ = Text("Glass Capsule Regular").hareGlassCapsule(style: .regular)
 		_ = Text("Haptic").hareSensoryFeedback(.success, trigger: 0)
+		_ = Text("Conditional Haptic").hareSensoryFeedback(.error, trigger: Optional("err")) { _, new in new != nil }
 		_ = Button("Primary") {}.buttonStyle(HarePrimaryButtonStyle())
 		_ = Button("Secondary") {}.buttonStyle(HareSecondaryButtonStyle())
+	}
+
+	@MainActor
+	@Test func badgeAndShimmerEqualityCompareRenderedInputs() {
+		#expect(HareBadge("Active", systemImage: "checkmark", tone: .success) == HareBadge("Active", systemImage: "checkmark", tone: .success))
+		#expect(HareBadge("Active", tone: .success) != HareBadge("Paused", tone: .success))
+		#expect(HareBadge("Active", tone: .success) != HareBadge("Active", tone: .warning))
+		#expect(HareShimmer("Thinking…") == HareShimmer("Thinking…"))
+		#expect(HareShimmer("Thinking…") != HareShimmer("Working…"))
 	}
 }
