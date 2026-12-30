@@ -6,15 +6,14 @@
 
 import { type Db, type ModelKind, offeredModels } from '@hare/data'
 import { member, user } from '@hare/data/auth-schema'
-import { readJwks } from '@hare/data/connect'
 import { type CatalogModel, PUBLISHED_SCHEMAS } from '@hare/definition'
 import { enforceRateLimit, type HareMode, type ModelSearch, type RateLimitEnv } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, eq } from 'drizzle-orm'
-import { createLocalJWKSet, jwtVerify } from 'jose'
 import { type Auth, apiAudience, NATIVE_CLIENT } from './auth'
 import type { OrgRole } from './auth-guards'
 import { ensureCatalogFresh } from './catalog.server'
+import { verifyHareJwt } from './jwks.server'
 import { signConnectToken } from './connect-token'
 
 const CATALOG_KINDS = new Set<ModelKind>(['chat', 'tts', 'stt'])
@@ -53,7 +52,7 @@ export async function requireBearer(ctx: ApiCtx & { request: Request }) {
 	let hasMcpScope = false
 	let hasOrgBinding = false
 	try {
-		const { payload } = await jwtVerify(token, createLocalJWKSet(await readJwks(ctx.db)), {
+		const { payload } = await verifyHareJwt(ctx.db, token, {
 			issuer: authContext.baseURL,
 			audience: apiAudience(baseURL),
 			algorithms: ['EdDSA'],
