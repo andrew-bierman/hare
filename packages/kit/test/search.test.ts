@@ -87,4 +87,22 @@ describe('searchThread', () => {
 			},
 		])
 	})
+
+	it('handles already single-spaced messages and multi-word stemmed queries cleanly', async () => {
+		const session = {
+			search: vi.fn(async () => [
+				{ id: 'm1', role: 'assistant', content: 'Configured deployments are healthy now' },
+			]),
+		}
+		const store = { createdAt: vi.fn(() => 1_700_000_000_500) }
+		const matches = await searchThread(session, store, 'configuring configuring', 5)
+		expect(matches).toEqual([
+			{
+				id: 'm1',
+				role: 'assistant',
+				createdAt: 1_700_000_000_500,
+				snippet: 'Configured deployments are healthy now',
+			},
+		])
+	})
 })

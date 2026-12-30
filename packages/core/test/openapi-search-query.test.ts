@@ -1,6 +1,7 @@
 // `GET /api/v1/openapi/search` reads `includeSchemas` from the query string, where booleans are text.
 import { describe, expect, it } from 'vitest'
 import { createApi } from '../src'
+import { searchOpenApiDocument } from '../src/openapi-search'
 
 const api = createApi({ db: {} as never, principal: async () => null })
 
@@ -36,5 +37,60 @@ describe('openapi search query booleans', () => {
 		}
 		expect(body.endpoints).toHaveLength(3)
 		expect(body.totalMatches).toBeGreaterThan(3)
+	})
+
+	it('scores primary operationId/path hits above schema-only hits and filters multi-token queries', () => {
+		const spec = {
+			openapi: '3.1.0',
+			paths: {
+				'/api/v1/widgets': {
+					get: {
+						operationId: 'listWidgets',
+						summary: 'List widgets',
+						responses: {
+							'200': {
+								content: {
+									'application/json': {
+										schema: {
+											type: 'object',
+											properties: {
+												gizmoToken: { type: 'string' },
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+				'/api/v1/gizmo-tokens': {
+					post: {
+						operationId: 'createGizmoToken',
+						summary: 'Create gizmo token',
+						parameters: [
+							{ name: 'orgId', in: 'query', required: true, schema: { type: 'string' } },
+						],
+					},
+				},
+			},
+		}
+
+		const result = searchOpenApiDocument(spec, {
+			query: 'gizmotoken',
+			includeSchemas: false,
+			limit: 1,
+		})
+		expect(result.totalMatches).toBe(2)
+		expect(result.endpoints).toHaveLength(1)
+		expect(result.endpoints[0]?.operationId).toBe('createGizmoToken')
+		expect(result.endpoints[0]?.parameters[0]?.schema).toBeNull()
+
+		const miss = searchOpenApiDocument(spec, {
+			query: 'gizmotoken nonexistentterm',
+			includeSchemas: false,
+			limit: 10,
+		})
+		expect(miss.totalMatches).toBe(0)
+		expect(miss.endpoints).toEqual([])
 	})
 })

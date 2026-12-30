@@ -75,12 +75,15 @@ function matchOf(entry: OpenApiIndexEntry, includeSchemas: boolean) {
 		operationId: entry.operationId,
 		summary: entry.summary,
 		description: entry.description,
-		parameters: entry.parameters.map((p) => ({
-			name: p.name,
-			in: p.in,
-			required: p.required,
-			schema: includeSchemas ? p.schema : null,
-		})),
+		parameters:
+			entry.parameters.length === 0
+				? []
+				: entry.parameters.map((p) => ({
+						name: p.name,
+						in: p.in,
+						required: p.required,
+						schema: includeSchemas ? p.schema : null,
+					})),
 		requestBodySchema: includeSchemas ? entry.requestBodySchema : null,
 		responseSchema: includeSchemas ? entry.responseSchema : null,
 	}
@@ -112,22 +115,21 @@ export function searchOpenApiDocument(
 
 		let score = 1
 		if (tokens.length > 0) {
+			score = 0
 			let matched = true
 			for (const t of tokens) {
-				if (!entry.haystack.includes(t)) {
+				if (entry.primary.includes(t)) {
+					score += 4
+					if (entry.operationIdLower?.includes(t)) score += 10
+					if (entry.pathLower.includes(t)) score += 8
+				} else if (entry.haystack.includes(t)) {
+					score += 1
+				} else {
 					matched = false
 					break
 				}
 			}
 			if (!matched) continue
-
-			score = 0
-			for (const t of tokens) {
-				if (entry.operationIdLower?.includes(t)) score += 10
-				if (entry.pathLower.includes(t)) score += 8
-				if (entry.primary.includes(t)) score += 4
-				else score += 1
-			}
 		}
 
 		scored.push({ score, entry })
