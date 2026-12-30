@@ -38,9 +38,7 @@ interface StartedRun {
 function startedRuns(frames: Frame[]) {
 	return frames
 		.filter((f) => f.type === 'agent-tool-event')
-		.map(
-			(f) => (f as { event: { kind: string; runId: string; display?: { name?: string } } }).event,
-		)
+		.map((f) => (f as { event: StartedRun }).event)
 		.filter((event) => event.kind === 'started')
 }
 
