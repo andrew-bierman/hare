@@ -1,8 +1,8 @@
 import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import { BotIcon, SearchIcon } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { BotIcon, SearchIcon, XIcon } from 'lucide-react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { ImportAgentDialog } from '@/components/agent-export-import'
 import { LoadError } from '@/components/load-error'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
@@ -20,20 +20,63 @@ import {
 	ItemMedia,
 	ItemTitle,
 } from '@/components/ui/item'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { agentDefinitionQuery } from '@/lib/agent-settings'
+import {
+	type AgentDirectoryRow,
+	type AgentDirectorySort,
+	type AgentDirectoryStatusFilter,
+	collectAgentTemplates,
+	filterAndSortAgents,
+	summarizeAgentDirectory,
+} from '@/lib/agents-directory'
 import { useAgentsLive } from '@/lib/db'
 
-interface AgentRow {
-	id: string
-	name: string
-	templateId: string
-	modelId: string | null
-	status: string
-}
-
-type AgentStatusFilter = 'all' | 'active' | 'paused'
+const AgentDirectoryItem = memo(function AgentDirectoryItem({
+	agent,
+	templateTitle,
+	modelLabel,
+	onPrefetchAgent,
+}: {
+	agent: AgentDirectoryRow
+	templateTitle: string
+	modelLabel: string
+	onPrefetchAgent: (agentId: string) => void
+}) {
+	return (
+		<Item variant="outline" asChild>
+			<Link
+				to="/chat/$agentId"
+				params={{ agentId: agent.id }}
+				onMouseEnter={() => onPrefetchAgent(agent.id)}
+				onFocus={() => onPrefetchAgent(agent.id)}
+			>
+				<ItemMedia variant="icon">
+					<BotIcon />
+				</ItemMedia>
+				<ItemContent>
+					<ItemTitle title={agent.name}>{agent.name}</ItemTitle>
+					<ItemDescription>
+						{templateTitle} · {modelLabel}
+					</ItemDescription>
+				</ItemContent>
+				{agent.status === 'active' ? null : (
+					<ItemActions>
+						<Badge variant="secondary">Paused</Badge>
+					</ItemActions>
+				)}
+			</Link>
+		</Item>
+	)
+})
 
 function AgentsListBody({
 	isPending,
@@ -51,7 +94,7 @@ function AgentsListBody({
 	list: ReturnType<
 		typeof useQuery<Awaited<ReturnType<NonNullable<ReturnType<typeof agentsQuery>['queryFn']>>>>
 	>
-	agents: readonly AgentRow[]
+	agents: readonly AgentDirectoryRow[]
 	orgId: string
 	canCreate: boolean
 	templateTitle: (id: string) => string
@@ -59,21 +102,35 @@ function AgentsListBody({
 	onPrefetchAgent: (agentId: string) => void
 }) {
 	const [search, setSearch] = useState('')
-	const [statusFilter, setStatusFilter] = useState<AgentStatusFilter>('all')
+	const [statusFilter, setStatusFilter] = useState<AgentDirectoryStatusFilter>('all')
+	const [templateFilter, setTemplateFilter] = useState('all')
+	const [sort, setSort] = useState<AgentDirectorySort>('default')
 
-	const filteredAgents = useMemo(() => {
-		const q = search.trim().toLowerCase()
-		return agents.filter((agent) => {
-			if (statusFilter === 'active' && agent.status !== 'active') return false
-			if (statusFilter === 'paused' && agent.status === 'active') return false
-			if (!q) return true
-			return (
-				agent.name.toLowerCase().includes(q) ||
-				templateTitle(agent.templateId).toLowerCase().includes(q) ||
-				modelLabel(agent.modelId).toLowerCase().includes(q)
-			)
-		})
-	}, [agents, search, statusFilter, templateTitle, modelLabel])
+	const counts = useMemo(() => summarizeAgentDirectory(agents), [agents])
+	const templates = useMemo(
+		() => collectAgentTemplates(agents, templateTitle),
+		[agents, templateTitle],
+	)
+	const filteredAgents = useMemo(
+		() =>
+			filterAndSortAgents(agents, {
+				search,
+				status: statusFilter,
+				templateId: templateFilter,
+				sort,
+				templateTitle,
+				modelLabel,
+			}),
+		[agents, search, statusFilter, templateFilter, sort, templateTitle, modelLabel],
+	)
+	const hasActiveFilters =
+		search.trim() !== '' || statusFilter !== 'all' || templateFilter !== 'all'
+
+	const clearFilters = () => {
+		setSearch('')
+		setStatusFilter('all')
+		setTemplateFilter('all')
+	}
 
 	if (isPending) {
 		return (
@@ -93,22 +150,59 @@ function AgentsListBody({
 	return (
 		<div className="flex flex-col gap-3">
 			{agents.length > 1 && (
-				<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-					<div className="relative max-w-xs flex-1">
-						<SearchIcon
-							aria-hidden="true"
-							className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-						/>
-						<Input
-							value={search}
-							onChange={(e) => setSearch(e.target.value)}
-							placeholder="Filter agents by name, template, or model…"
-							aria-label="Filter agents"
-							className="pl-8"
-						/>
+				<div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+					<div className="flex flex-wrap items-center gap-2">
+						<div className="relative w-full min-w-0 sm:w-auto sm:min-w-52 sm:max-w-xs sm:flex-1">
+							<SearchIcon
+								aria-hidden="true"
+								className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+							/>
+							<Input
+								value={search}
+								onChange={(e) => setSearch(e.target.value)}
+								placeholder="Filter agents by name, template, or model…"
+								aria-label="Filter agents"
+								className="pl-8"
+							/>
+						</div>
+						{templates.length > 1 && (
+							<Select value={templateFilter} onValueChange={setTemplateFilter}>
+								<SelectTrigger className="w-40" aria-label="Filter by template">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All templates</SelectItem>
+									{templates.map((tpl) => (
+										<SelectItem key={tpl.id} value={tpl.id}>
+											{tpl.title} ({tpl.count})
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						)}
+						<Select value={sort} onValueChange={(next) => setSort(next as AgentDirectorySort)}>
+							<SelectTrigger className="w-36" aria-label="Sort agents">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="default">Default order</SelectItem>
+								<SelectItem value="name">Name (A–Z)</SelectItem>
+								<SelectItem value="status">Active first</SelectItem>
+							</SelectContent>
+						</Select>
 					</div>
-					<div className="flex items-center gap-1.5" role="group" aria-label="Filter by status">
-						{(['all', 'active', 'paused'] as const).map((status) => (
+					<div
+						className="flex flex-wrap items-center gap-1.5"
+						role="group"
+						aria-label="Filter by status"
+					>
+						{(
+							[
+								['all', `All (${counts.all})`],
+								['active', `Active (${counts.active})`],
+								['paused', `Paused (${counts.paused})`],
+							] as const
+						).map(([status, label]) => (
 							<Button
 								key={status}
 								type="button"
@@ -117,40 +211,37 @@ function AgentsListBody({
 								aria-pressed={statusFilter === status}
 								onClick={() => setStatusFilter(status)}
 							>
-								{status === 'all' ? 'All' : status === 'active' ? 'Active' : 'Paused'}
+								{label}
 							</Button>
 						))}
+						{hasActiveFilters && (
+							<Button type="button" size="sm" variant="ghost" onClick={clearFilters}>
+								<XIcon className="mr-1 size-3.5" />
+								Clear
+							</Button>
+						)}
 					</div>
 				</div>
 			)}
 			{filteredAgents.length === 0 ? (
-				<p className="text-muted-foreground text-sm">No agents match this filter.</p>
+				<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-4 py-5 text-muted-foreground text-sm">
+					<span>No agents match this filter.</span>
+					{hasActiveFilters && (
+						<Button type="button" size="sm" variant="outline" onClick={clearFilters}>
+							Clear filters
+						</Button>
+					)}
+				</div>
 			) : (
 				<ItemGroup>
 					{filteredAgents.map((agent) => (
-						<Item key={agent.id} variant="outline" asChild>
-							<Link
-								to="/chat/$agentId"
-								params={{ agentId: agent.id }}
-								onMouseEnter={() => onPrefetchAgent(agent.id)}
-								onFocus={() => onPrefetchAgent(agent.id)}
-							>
-								<ItemMedia variant="icon">
-									<BotIcon />
-								</ItemMedia>
-								<ItemContent>
-									<ItemTitle title={agent.name}>{agent.name}</ItemTitle>
-									<ItemDescription>
-										{templateTitle(agent.templateId)} · {modelLabel(agent.modelId)}
-									</ItemDescription>
-								</ItemContent>
-								{agent.status === 'active' ? null : (
-									<ItemActions>
-										<Badge variant="secondary">Paused</Badge>
-									</ItemActions>
-								)}
-							</Link>
-						</Item>
+						<AgentDirectoryItem
+							key={agent.id}
+							agent={agent}
+							templateTitle={templateTitle(agent.templateId)}
+							modelLabel={modelLabel(agent.modelId)}
+							onPrefetchAgent={onPrefetchAgent}
+						/>
 					))}
 				</ItemGroup>
 			)}
