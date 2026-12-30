@@ -1,5 +1,5 @@
 // Wire format of the OpenAI Realtime API WebSocket, pure: no sockets, no timers.
-// Supports both `gpt-realtime-*` / `gpt-live-*` and `gpt-4o-realtime-*` models.
+// Supports `gpt-realtime-*` and `gpt-4o-realtime-*` models.
 import { Buffer } from 'node:buffer'
 import { DEFAULT_REALTIME_TRANSCRIPTION_MODEL } from '@hare/kit/browser'
 import { BaseUrlError } from './google-live-protocol'
@@ -30,7 +30,9 @@ export interface OpenAIRealtimeTool {
 export type OpenAILiveEvent =
 	| { type: 'ready' }
 	| { type: 'speech-started' }
-	| { type: 'input-transcript'; text: string }
+	/** The server took the caller's audio as a message; its transcript follows later. */
+	| { type: 'input-committed'; itemId: string }
+	| { type: 'input-transcript'; itemId: string; text: string }
 	| { type: 'audio'; data: ArrayBuffer }
 	| { type: 'output-transcript-delta'; text: string }
 	| { type: 'output-transcript-done'; text: string }
@@ -199,6 +201,11 @@ export function openaiTextMessageFrames(text: string): [string, string] {
 	]
 }
 
+/** Asks the model to speak. */
+export function openaiCreateResponseFrame(): string {
+	return RESPONSE_CREATE_FRAME
+}
+
 /** Cancels the currently streaming OpenAI Realtime response (barge-in). */
 export function openaiCancelResponseFrame(): string {
 	return RESPONSE_CANCEL_FRAME
@@ -234,10 +241,20 @@ export function parseOpenAIServerFrame(data: string | ArrayBuffer): OpenAILiveEv
 			return [{ type: 'ready' }]
 		case 'input_audio_buffer.speech_started':
 			return [{ type: 'speech-started' }]
+		case 'input_audio_buffer.committed':
+			return [
+				{ type: 'input-committed', itemId: typeof frame.item_id === 'string' ? frame.item_id : '' },
+			]
 		case 'conversation.item.input_audio_transcription.completed':
-			return typeof frame.transcript === 'string' && frame.transcript.trim()
-				? [{ type: 'input-transcript', text: frame.transcript }]
-				: []
+		case 'conversation.item.input_audio_transcription.failed':
+			// An empty one still counts: it releases what waits for it.
+			return [
+				{
+					type: 'input-transcript',
+					itemId: typeof frame.item_id === 'string' ? frame.item_id : '',
+					text: typeof frame.transcript === 'string' ? frame.transcript.trim() : '',
+				},
+			]
 		case 'response.audio.delta':
 		case 'response.output_audio.delta': {
 			if (typeof frame.delta !== 'string' || frame.delta.length === 0) return []

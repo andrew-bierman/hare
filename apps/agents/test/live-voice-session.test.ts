@@ -323,4 +323,84 @@ describe('LiveVoiceSession', () => {
 		expect(connOn.json).toContainEqual({ type: 'playback_interrupt' })
 		sessionOn.close()
 	})
+
+	const start = async (api: 'google-live' | 'openai-realtime') => {
+		const upstream = new FakeWebSocket()
+		const { connection, json, binary } = makeConnection()
+		const commits: string[] = []
+		const session = new LiveVoiceSession({
+			api,
+			model: 'm',
+			speaker: 's',
+			instructions: 'Be brief.',
+			leg: { kind: 'byok', provider: 'openai', apiKey: 'sk-secret' },
+			connection,
+			tools: [],
+			onTranscriptCommit: (role, text) => commits.push(`${role}: ${text}`),
+			onToolCall: async () => ({}),
+			connect: async () => upstream as unknown as WebSocket,
+		})
+		await vi.waitFor(() => expect(upstream.sent.length).toBe(1))
+		const send = (frame: unknown) => upstream.emit('message', { data: JSON.stringify(frame) })
+		send(api === 'google-live' ? { setupComplete: {} } : { type: 'session.created' })
+		return { session, upstream, send, json, binary, commits }
+	}
+	const AUDIO = Buffer.from(new Uint8Array([1, 2])).toString('base64')
+
+	it('saves one Gemini message per turn, however many pieces the transcript came in', async () => {
+		const { send, json, commits } = await start('google-live')
+		send({ serverContent: { inputTranscription: { text: 'What is' } } })
+		send({ serverContent: { inputTranscription: { text: ' the weather' } } })
+		send({ serverContent: { outputTranscription: { text: 'Sunny.' } } })
+		send({ serverContent: { inputTranscription: { text: ' today?' } } })
+		send({ serverContent: { turnComplete: true } })
+		expect(commits).toEqual(['user: What is the weather today?', 'assistant: Sunny.'])
+		expect(json.filter((f) => f.type === 'transcript' && f.role === 'user')).toEqual([
+			{ type: 'transcript', role: 'user', text: 'What is the weather' },
+		])
+	})
+
+	it('saves an OpenAI question before its answer when the transcript arrives last', async () => {
+		const { send, json, commits } = await start('openai-realtime')
+		send({ type: 'input_audio_buffer.committed', item_id: 'i1' })
+		send({ type: 'response.output_audio.delta', delta: AUDIO })
+		send({ type: 'response.output_audio_transcript.delta', delta: 'Sunny.' })
+		send({ type: 'response.done', response: { status: 'completed' } })
+		expect(commits).toEqual([])
+		send({
+			type: 'conversation.item.input_audio_transcription.completed',
+			item_id: 'i1',
+			transcript: 'Weather?',
+		})
+		expect(commits).toEqual(['user: Weather?', 'assistant: Sunny.'])
+		expect(json).toContainEqual({ type: 'transcript', role: 'user', text: 'Weather?', late: true })
+	})
+
+	it('keeps an OpenAI call through cancel races, and asks again for a refused response', async () => {
+		const { session, upstream, send, json } = await start('openai-realtime')
+		session.interrupt()
+		send({ type: 'error', error: { code: 'response_cancel_not_active', message: 'no' } })
+		send({ type: 'error', error: { code: 'conversation_already_has_active_response' } })
+		expect(session.ended).toBe(false)
+		expect(json.some((f) => f.type === 'error')).toBe(false)
+		const before = upstream.sent.length
+		send({ type: 'response.done', response: { status: 'completed' } })
+		expect(upstream.sent.slice(before)).toEqual(['{"type":"response.create"}'])
+	})
+
+	it('drops the rest of a reply the caller interrupted, and plays the next one', async () => {
+		const { session, send, binary } = await start('google-live')
+		const audio = {
+			serverContent: {
+				modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data: AUDIO } }] },
+			},
+		}
+		send(audio)
+		session.interrupt()
+		send(audio)
+		expect(binary).toHaveLength(1)
+		send({ serverContent: { turnComplete: true } })
+		send(audio)
+		expect(binary).toHaveLength(2)
+	})
 })

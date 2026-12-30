@@ -168,6 +168,12 @@ public final class VoiceSession: Identifiable {
 			interim = nil
 			if role == .user, allowBargeIn, audio?.isPlaying == true { audio?.stopPlayback() }
 			append(role, text)
+		case .lateTranscript(let text):
+			interim = nil
+			append(.user, text)
+			// It was said before the reply that is showing, and the reply's deltas go to the last line.
+			let count = transcript.count
+			if count > 1, transcript[count - 2].role == .assistant { transcript.swapAt(count - 2, count - 1) }
 		case .transcriptStart(let role):
 			append(role, "")
 		case .transcriptDelta(let text):

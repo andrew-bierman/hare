@@ -365,6 +365,21 @@ struct VoiceSessionTests {
 		await task.value
 	}
 
+	/// A transcript that arrives after its reply began goes above it, and the reply keeps streaming.
+	@MainActor
+	@Test func lateTranscriptGoesAboveTheReply() throws {
+		let session = VoiceSession(connector: { FakeVoiceSocket() })
+		for json in [
+			#"{"type":"transcript_start","role":"assistant"}"#,
+			#"{"type":"transcript","role":"user","text":"hello","late":true}"#,
+			#"{"type":"transcript_delta","text":"Hi."}"#,
+		] {
+			session.handle(try #require(VoiceServerMessage(json)))
+		}
+		#expect(session.transcript.map(\.role) == [.user, .assistant])
+		#expect(session.transcript.map(\.text) == ["hello", "Hi."])
+	}
+
 	@Test func droppedCallSaysSo() async {
 		let (session, task) = await inCall()
 		socket.close()
