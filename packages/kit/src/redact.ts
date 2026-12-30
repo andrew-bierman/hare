@@ -43,11 +43,20 @@ const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi
 /** Shorter configured values would mask ordinary words. */
 const MIN_SECRET_LENGTH = 6
 
-/** True when `JSON.stringify(value).slice(1, -1)` differs from `value` (quotes, backslashes, or ASCII control chars). */
+/** True when `JSON.stringify(value).slice(1, -1)` differs from `value` (quotes, backslashes, control chars, or lone surrogates). */
 function needsJsonEscape(value: string): boolean {
 	for (let i = 0; i < value.length; i++) {
 		const code = value.charCodeAt(i)
 		if (code < 0x20 || code === 0x22 || code === 0x5c) return true
+		if (code >= 0xd800 && code <= 0xdbff) {
+			const next = value.charCodeAt(i + 1)
+			if (next >= 0xdc00 && next <= 0xdfff) {
+				i++
+				continue
+			}
+			return true
+		}
+		if (code >= 0xdc00 && code <= 0xdfff) return true
 	}
 	return false
 }

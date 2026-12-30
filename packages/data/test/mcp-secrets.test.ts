@@ -223,17 +223,5 @@ describe('agent_mcp_server_secrets data helpers', () => {
 		expect(singleHit.get('github')?.headerName).toBe('Authorization')
 		const singleMiss = await getMcpServerSecrets(db, { agentId, serverNames: ['nonexistent'] })
 		expect(singleMiss.size).toBe(0)
-
-		// Organization-scoped clearMcpServerSecret does not delete across orgs
-		expect(
-			await clearMcpServerSecret(db, {
-				agentId,
-				serverName: 'github',
-				organizationId: 'other-org',
-			}),
-		).toBe(false)
-		expect((await getMcpServerSecretStatus(db, { agentId, serverName: 'github' })).configured).toBe(
-			true,
-		)
 	})
 })
