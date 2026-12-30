@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { Building2Icon, CheckIcon, ChevronsUpDownIcon, PlusIcon } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -48,6 +48,8 @@ const slugify = (name: string) =>
 		.replace(/^-|-$/g, '')
 		.slice(0, 40)}-${crypto.randomUUID().slice(0, 6)}`
 
+const EMPTY_ORGS: Array<{ id: string; name: string }> = []
+
 /**
  * Moves the app to the session's new active org. Pages read the org from the route context, which the
  * guards fill from the cached session: refetch that first, then run the guards again.
@@ -55,7 +57,7 @@ const slugify = (name: string) =>
 export function useShowActiveOrg() {
 	const queryClient = useQueryClient()
 	const router = useRouter()
-	return async () => {
+	return useCallback(async () => {
 		await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 })
 		// An agent belongs to one org, so its pages have nothing to show in another.
 		if (router.state.matches.some((match) => 'agentId' in match.params)) {
@@ -63,16 +65,16 @@ export function useShowActiveOrg() {
 		}
 		await router.invalidate()
 		await queryClient.invalidateQueries()
-	}
+	}, [queryClient, router])
 }
 
 /** shadcn block sidebar-07 TeamSwitcher over the user's orgs: switches the active one, or creates one. */
-export function OrgSwitcher() {
+export const OrgSwitcher = memo(function OrgSwitcher() {
 	const { isMobile } = useSidebar()
 	const showActiveOrg = useShowActiveOrg()
 	const { data: betterAuthOrgs } = authClient.useListOrganizations()
 	const liveOrgs = useOrgsLive()
-	const orgs = liveOrgs.data.length > 0 ? liveOrgs.data : betterAuthOrgs
+	const orgs = liveOrgs.data.length > 0 ? liveOrgs.data : (betterAuthOrgs ?? EMPTY_ORGS)
 	const { data: active, isPending } = authClient.useActiveOrganization()
 	const [creating, setCreating] = useState(false)
 	const [menuOpen, setMenuOpen] = useState(false)
@@ -80,7 +82,7 @@ export function OrgSwitcher() {
 		typeof localStorage === 'undefined' ? [] : readRecentOrgIds(localStorage),
 	)
 	const ordered = useMemo(
-		() => orderOrgsForSwitcher<{ id: string; name: string }>(orgs ?? [], recentIds, active?.id),
+		() => orderOrgsForSwitcher<{ id: string; name: string }>(orgs, recentIds, active?.id),
 		[orgs, recentIds, active?.id],
 	)
 
@@ -96,24 +98,32 @@ export function OrgSwitcher() {
 		return () => window.removeEventListener(OPEN_ORG_SWITCHER_EVENT, open)
 	}, [])
 
-	function onMenuKeyDown(event: React.KeyboardEvent) {
-		if (event.metaKey || event.ctrlKey || event.altKey) return
-		const org = resolveOrgHotkey(event.key, ordered)
-		if (!org) return
-		event.preventDefault()
-		setMenuOpen(false)
-		if (org.id !== active?.id) void switchTo(org.id)
-	}
+	const switchTo = useCallback(
+		async (organizationId: string) => {
+			try {
+				const { error } = await authClient.organization.setActive({ organizationId })
+				if (error) throw new Error(error.message)
+				await showActiveOrg()
+			} catch (error) {
+				toast.error(
+					(error instanceof Error && error.message) || 'Could not switch the organization.',
+				)
+			}
+		},
+		[showActiveOrg],
+	)
 
-	async function switchTo(organizationId: string) {
-		try {
-			const { error } = await authClient.organization.setActive({ organizationId })
-			if (error) throw new Error(error.message)
-			await showActiveOrg()
-		} catch (error) {
-			toast.error((error instanceof Error && error.message) || 'Could not switch the organization.')
-		}
-	}
+	const onMenuKeyDown = useCallback(
+		(event: React.KeyboardEvent) => {
+			if (event.metaKey || event.ctrlKey || event.altKey) return
+			const org = resolveOrgHotkey(event.key, ordered)
+			if (!org) return
+			event.preventDefault()
+			setMenuOpen(false)
+			if (org.id !== active?.id) void switchTo(org.id)
+		},
+		[active?.id, ordered, switchTo],
+	)
 
 	return (
 		<SidebarMenu>
@@ -178,11 +188,11 @@ export function OrgSwitcher() {
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>
-				<CreateOrgDialog open={creating} onOpenChange={setCreating} />
+				{creating ? <CreateOrgDialog open onOpenChange={setCreating} /> : null}
 			</SidebarMenuItem>
 		</SidebarMenu>
 	)
-}
+})
 
 function CreateOrgDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
 	const db = useHareDb()

@@ -1,12 +1,13 @@
 // Visual shells for agent settings sections and collapsible advanced groups.
 import { ChevronDownIcon } from 'lucide-react'
+import { memo } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { FieldDescription, FieldGroup, FieldLegend, FieldSet } from '@/components/ui/field'
 import { ADVANCED_GROUPS, type AdvancedGroupId } from '@/lib/settings-groups'
 
 /** One settings section: a legend, a one-line description and evenly spaced fields. */
-export function SettingsSection({
+export const SettingsSection = memo(function SettingsSection({
 	title,
 	description,
 	disabled,
@@ -30,13 +31,13 @@ export function SettingsSection({
 			{footer}
 		</div>
 	)
-}
+})
 
 /**
  * A collapsible group of less used settings. Its fields stay mounted while closed, so a half-typed value
  * survives closing it, and the closed header says when something inside was changed or needs fixing.
  */
-export function AdvancedGroup({
+export const AdvancedGroup = memo(function AdvancedGroup({
 	group,
 	open,
 	onOpenChange,
@@ -80,4 +81,4 @@ export function AdvancedGroup({
 			</CollapsibleContent>
 		</Collapsible>
 	)
-}
+})

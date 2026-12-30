@@ -14,6 +14,8 @@ export function customModelCandidate(
 	return models.some((m) => m.id === trimmed) ? null : trimmed
 }
 
+const EMPTY_PROVIDER_KEYS: readonly OrgProviderKeyMetadata[] = []
+
 /**
  * What a typed model would be called on each of the organization's Cloudflare AI Gateways, when it names a
  * provider the organization has no key for: `anthropic/<model>` becomes `cfgateway/anthropic/<model>`.
@@ -22,14 +24,20 @@ export function gatewayModelCandidates(
 	input: string,
 	options: ByokProviders & { models: ReadonlyArray<{ id: string }> },
 ): string[] {
+	if (options.unifiedGateways.size === 0) return []
 	const typed = input.trim()
 	if (!isModelId(typed)) return []
 	const provider = byokProviderOf(typed)
 	if (provider && options.activeProviders.has(provider)) return []
 	const upstream = provider ? typed : `workers-ai/${typed}`
-	return [...options.unifiedGateways]
-		.map((gateway) => `${gateway}/${upstream}`)
-		.filter((id) => isModelId(id) && !options.models.some((m) => m.id === id))
+	const existingIds = new Set<string>()
+	for (const model of options.models) existingIds.add(model.id)
+	const candidates: string[] = []
+	for (const gateway of options.unifiedGateways) {
+		const id = `${gateway}/${upstream}`
+		if (isModelId(id) && !existingIds.has(id)) candidates.push(id)
+	}
+	return candidates
 }
 
 /** The organization's own keys, as a model picker needs them. */
@@ -40,7 +48,7 @@ export interface OrgByok extends ByokProviders {
 export const orgByok = (
 	orgId: string,
 	keys: readonly OrgProviderKeyMetadata[] | undefined,
-): OrgByok => ({ orgId, ...byokProvidersOf(keys ?? []) })
+): OrgByok => ({ orgId, ...byokProvidersOf(keys ?? EMPTY_PROVIDER_KEYS) })
 
 export type OrgProviderKeyMetadata = {
 	id: string

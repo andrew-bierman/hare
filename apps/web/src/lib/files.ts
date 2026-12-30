@@ -55,24 +55,16 @@ export async function uploadChatFile(options: {
 	form.append('filename', filename)
 	form.append('mediaType', mediaType)
 
-	const endpoint = `/api/v1/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agentId)}/files`
-	const response = await fetcher(endpoint, {
+	const response = await fetcher(agentFilesEndpoint(orgId, agentId), {
 		method: 'POST',
 		body: form,
 		credentials: 'same-origin',
 	})
 
 	if (!response.ok) {
-		let message = `Could not upload "${filename}" (HTTP ${response.status}).`
-		try {
-			const payload = (await response.json()) as { message?: unknown }
-			if (typeof payload.message === 'string' && payload.message.trim()) {
-				message = payload.message
-			}
-		} catch {
-			// Fall back to HTTP status message.
-		}
-		throw new Error(message)
+		throw new Error(
+			await readErrorMessage(response, `Could not upload "${filename}" (HTTP ${response.status}).`),
+		)
 	}
 
 	return (await response.json()) as UploadedChatFile
@@ -117,6 +109,10 @@ export async function uploadFilePart(options: {
 /** Returns a direct download URL (`?download=1` for Hare-stored attachments). */
 export function fileDownloadUrl(rawUrl: string): string {
 	if (!parseAgentFileUrl(rawUrl)) return rawUrl
+	// Fast path for canonical file URLs without query or fragment avoids `new URL()` allocations.
+	if (!rawUrl.includes('?') && !rawUrl.includes('#')) {
+		return `${rawUrl}?download=1`
+	}
 	try {
 		const isRelative = rawUrl.startsWith('/')
 		const url = new URL(rawUrl, 'https://hare.local')
@@ -196,7 +192,10 @@ export function agentFilesQuery(orgId: string, agentId: string) {
 
 /** Returns files sorted newest-first by ISO `createdAt` timestamp without mutating input. */
 export function sortAgentFilesNewestFirst(files: readonly UploadedChatFile[]): UploadedChatFile[] {
-	return [...files].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+	if (files.length <= 1) return files.length === 0 ? [] : [files[0]!]
+	const keyed = files.map((file) => ({ file, ts: Date.parse(file.createdAt) }))
+	keyed.sort((a, b) => b.ts - a.ts)
+	return keyed.map((entry) => entry.file)
 }
 
 /** Sums total stored bytes across uploaded files. */

@@ -43,6 +43,12 @@ describe('web chat file helpers', () => {
 		const hareUrl =
 			'https://hare.test/api/v1/orgs/org-1/agents/agent-1/files/file_11111111-1111-1111-1111-111111111111'
 		expect(fileDownloadUrl(hareUrl)).toBe(`${hareUrl}?download=1`)
+		const relativeHareUrl =
+			'/api/v1/orgs/org-1/agents/agent-1/files/file_11111111-1111-1111-1111-111111111111'
+		expect(fileDownloadUrl(relativeHareUrl)).toBe(`${relativeHareUrl}?download=1`)
+		expect(fileDownloadUrl(`${relativeHareUrl}?foo=bar`)).toBe(
+			`${relativeHareUrl}?foo=bar&download=1`,
+		)
 		expect(fileDownloadUrl('data:text/plain;base64,aGk=')).toBe('data:text/plain;base64,aGk=')
 	})
 

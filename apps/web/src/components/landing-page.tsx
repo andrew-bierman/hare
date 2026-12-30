@@ -11,6 +11,7 @@ import {
 	UsersIcon,
 	WorkflowIcon,
 } from 'lucide-react'
+import { memo, useMemo } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -80,7 +81,9 @@ const OVERVIEW_ROWS = [
 	{ label: 'Roles', value: 'Owner, Manager, Member' },
 ] as const
 
-export function LandingPage({ data }: { data: LandingData }) {
+const LANDING_TEMPLATES = agentTemplates()
+
+export const LandingPage = memo(function LandingPage({ data }: { data: LandingData }) {
 	const ctaLabel = data.launched ? 'Get started with GitHub' : 'Sign in'
 
 	return (
@@ -174,7 +177,7 @@ export function LandingPage({ data }: { data: LandingData }) {
 						</p>
 					</div>
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						{agentTemplates().map((template) => (
+						{LANDING_TEMPLATES.map((template) => (
 							<Card key={template.id}>
 								<CardHeader>
 									<div className="flex flex-wrap items-center justify-between gap-2">
@@ -213,10 +216,15 @@ export function LandingPage({ data }: { data: LandingData }) {
 			</footer>
 		</div>
 	)
-}
+})
 
-function PricingSection({ data }: { data: Extract<LandingData, { launched: true }> }) {
+const PricingSection = memo(function PricingSection({
+	data,
+}: {
+	data: Extract<LandingData, { launched: true }>
+}) {
 	const hasModels = data.chat.length > 0 || data.tts.length > 0 || data.stt.length > 0
+	const voiceModels = useMemo(() => [...data.stt, ...data.tts], [data.stt, data.tts])
 	const markupPercent = ((data.markupBps - 10_000) / 100).toLocaleString('en-US', {
 		maximumFractionDigits: 2,
 	})
@@ -276,7 +284,7 @@ function PricingSection({ data }: { data: Extract<LandingData, { launched: true 
 								<CardDescription>Billed per unit reported by the catalog</CardDescription>
 							</CardHeader>
 							<CardContent className="flex flex-col gap-3">
-								{[...data.stt, ...data.tts].map((model, index) => (
+								{voiceModels.map((model, index) => (
 									<div key={model.id} className="flex flex-col gap-3">
 										{index > 0 ? <Separator /> : null}
 										<div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center">
@@ -302,4 +310,4 @@ function PricingSection({ data }: { data: Extract<LandingData, { launched: true 
 			)}
 		</section>
 	)
-}
+})

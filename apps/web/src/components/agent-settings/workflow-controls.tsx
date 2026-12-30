@@ -1,7 +1,7 @@
 // Controls shared by the workflow, step and condition fields.
 import { useStore } from '@tanstack/react-form'
 import { ChevronDownIcon } from 'lucide-react'
-import { useId, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -21,7 +21,7 @@ export const useProblem = (form: SettingsForm, name: string) =>
 	useStore(form.store, (s) => problemMessage({ fieldMeta: s.fieldMeta, name }))
 
 /** A text box for a value the form does not hold as plain text. */
-export function TextControl({
+export const TextControl = memo(function TextControl({
 	label,
 	hint,
 	value,
@@ -37,6 +37,7 @@ export function TextControl({
 	onBlur?: () => void
 }) {
 	const id = useId()
+	const errors = useMemo(() => (problem ? [{ message: problem }] : undefined), [problem])
 	return (
 		<Field data-invalid={!!problem}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -53,10 +54,10 @@ export function TextControl({
 				onBlur={onBlur}
 			/>
 			{hint && <FieldDescription>{hint}</FieldDescription>}
-			{problem && <FieldError id={`${id}-error`} errors={[{ message: problem }]} />}
+			{errors && <FieldError id={`${id}-error`} errors={errors} />}
 		</Field>
 	)
-}
+})
 
 /** Open state of a group that a problem inside opens. It stays open once fixed, so the field being typed in stays. */
 export function useOpenWithProblem(options: { startOpen: boolean; hasProblem: boolean }) {
@@ -66,7 +67,7 @@ export function useOpenWithProblem(options: { startOpen: boolean; hasProblem: bo
 }
 
 /** Less used options, opened when one of them needs fixing. */
-export function MoreOptions({
+export const MoreOptions = memo(function MoreOptions({
 	label,
 	hasProblem,
 	children,
@@ -95,4 +96,4 @@ export function MoreOptions({
 			</CollapsibleContent>
 		</Collapsible>
 	)
-}
+})
