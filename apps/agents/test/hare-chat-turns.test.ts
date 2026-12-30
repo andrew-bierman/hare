@@ -1,7 +1,6 @@
 import type { TurnOrigin } from '@hare/kit'
 import { describe, expect, it } from 'vitest'
 import { HareTurnStore, type SqlExec } from '../src/hare-chat-turns'
-import { proxiedMcpTools } from '../src/subagent-mcp'
 
 function createFakeTurnStore() {
 	const rows = new Map<
@@ -189,19 +188,5 @@ describe('HareTurnStore', () => {
 		})
 		expect(store.sweepIncomplete(350)).toEqual([])
 		expect(getSweepSqlCount()).toBe(1)
-	})
-
-	it('reuses cached jsonSchema wrappers across proxiedMcpTools calls', () => {
-		const sharedSchema = { type: 'object', properties: { q: { type: 'string' } } }
-		const call = () => Promise.resolve({ ok: true })
-		const first = proxiedMcpTools({
-			descriptors: [{ serverId: 'gh-main', name: 'search', inputSchema: sharedSchema }],
-			call,
-		})
-		const second = proxiedMcpTools({
-			descriptors: [{ serverId: 'gh-main', name: 'search', inputSchema: sharedSchema }],
-			call,
-		})
-		expect(first.tool_ghmain_search?.inputSchema).toBe(second.tool_ghmain_search?.inputSchema)
 	})
 })

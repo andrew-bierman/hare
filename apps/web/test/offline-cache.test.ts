@@ -121,6 +121,8 @@ describe('Web offline cache (IndexedDB / TanStack DB persistence)', () => {
 		expect(agents.get('agent-1')?.name).toBe('Helper')
 
 		detachCold()
+		await agents.cleanup()
+		coldQc.clear()
 	})
 
 	it('does not overwrite fresher SSR data already present in QueryClient', async () => {

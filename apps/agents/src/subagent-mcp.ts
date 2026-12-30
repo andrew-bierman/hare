@@ -28,17 +28,24 @@ export interface McpOwner {
 }
 
 const EMPTY_OBJECT_SCHEMA = jsonSchema<Record<string, unknown>>({ type: 'object' })
-const compiledInputSchemas = new WeakMap<
-	Record<string, unknown>,
+const MAX_COMPILED_INPUT_SCHEMAS = 512
+// Keyed by content, not object identity: Durable Object RPC clones descriptors on every turn.
+const compiledInputSchemas = new Map<
+	string,
 	ReturnType<typeof jsonSchema<Record<string, unknown>>>
 >()
 
 function resolveInputSchema(raw: Record<string, unknown> | undefined) {
 	if (!raw) return EMPTY_OBJECT_SCHEMA
-	let cached = compiledInputSchemas.get(raw)
+	const key = JSON.stringify(raw)
+	let cached = compiledInputSchemas.get(key)
 	if (!cached) {
+		if (compiledInputSchemas.size >= MAX_COMPILED_INPUT_SCHEMAS) {
+			const oldest = compiledInputSchemas.keys().next().value
+			if (oldest !== undefined) compiledInputSchemas.delete(oldest)
+		}
 		cached = jsonSchema<Record<string, unknown>>(raw)
-		compiledInputSchemas.set(raw, cached)
+		compiledInputSchemas.set(key, cached)
 	}
 	return cached
 }
