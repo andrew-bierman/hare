@@ -84,7 +84,7 @@ struct ContractTests {
 			id: "r", agentId: "a", agentName: "n", trigger: .subAgent, status: .interrupted, model: "m",
 			startedAt: 1, endedAt: 2, durationMs: 1, tokens: 3, toolCalls: 1, toolFailures: 1)
 		try Self.check(Activity.self, "activity", sample: Activity(
-			live: [run], recent: [run],
+			live: [run], recent: [run], failures: [run],
 			totals: .init(runs: 1, completed: 1, medianDurationMs: 1),
 			topAgents: [.init(agentId: "a", agentName: "n", runs: 1, failed: 0, tokens: 3, lastRunAt: 1)],
 			tools: [.init(tool: "t", server: "s", calls: 1, failures: 0)],

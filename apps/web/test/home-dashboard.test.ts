@@ -8,6 +8,7 @@ import {
 	filterAndSortHomeAgents,
 	filterRecentRuns,
 	filterToolUse,
+	mergeFailedRuns,
 } from '../src/lib/home-dashboard'
 
 const makeRun = (overrides: Partial<ActivityRun> = {}): ActivityRun => ({
@@ -84,6 +85,22 @@ describe('RecentRuns status and trigger filters', () => {
 		expect(filterRecentRuns(runs, { status: 'stopped', trigger: 'chat' }).map((r) => r.id)).toEqual(
 			['r4'],
 		)
+	})
+})
+
+describe('mergeFailedRuns', () => {
+	it('lists window failures newest first, once each, and keeps an older one from the latest runs', () => {
+		const shared = makeRun({ id: 'shared', status: 'error', startedAt: 9_000 })
+		const merged = mergeFailedRuns({
+			recent: [
+				makeRun({ id: 'ok', startedAt: 10_000 }),
+				shared,
+				makeRun({ id: 'stopped', status: 'aborted', startedAt: 8_000 }),
+				makeRun({ id: 'before-window', status: 'interrupted', startedAt: 1_000 }),
+			],
+			failures: [shared, makeRun({ id: 'buried', status: 'error', startedAt: 5_000 })],
+		})
+		expect(merged.map((run) => run.id)).toEqual(['shared', 'buried', 'before-window'])
 	})
 })
 

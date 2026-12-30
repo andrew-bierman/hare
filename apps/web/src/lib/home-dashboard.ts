@@ -89,6 +89,21 @@ export function isFailedRunStatus(status: ActivityRun['status']): boolean {
 	return status === 'error' || status === 'interrupted'
 }
 
+/**
+ * Failed runs to list, newest first: the window's failures, plus any older one still among the latest runs
+ * (`recent` reaches back past the window when little has run since).
+ */
+export function mergeFailedRuns(input: {
+	recent: readonly ActivityRun[]
+	failures: readonly ActivityRun[]
+}): ActivityRun[] {
+	const byId = new Map(input.failures.map((run) => [run.id, run]))
+	for (const run of input.recent) {
+		if (isFailedRunStatus(run.status) && !byId.has(run.id)) byId.set(run.id, run)
+	}
+	return [...byId.values()].sort((a, b) => b.startedAt - a.startedAt)
+}
+
 /** Single-pass status breakdown for RecentRuns filter pills. */
 export function countRecentRunsByStatus(runs: readonly ActivityRun[]): RecentRunStatusCounts {
 	let completed = 0

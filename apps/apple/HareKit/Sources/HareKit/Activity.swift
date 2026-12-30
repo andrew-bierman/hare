@@ -265,6 +265,8 @@ public struct Activity: Codable, Hashable, Sendable {
 	public let live: [ActivityRun]
 	/// The latest finished runs, newest first.
 	public let recent: [ActivityRun]
+	/// The latest failed runs in the window, newest first; `totals.failed` counts them all.
+	public let failures: [ActivityRun]
 	public let totals: Totals
 	/// Busiest first.
 	public let topAgents: [TopAgent]
@@ -277,6 +279,7 @@ public struct Activity: Codable, Hashable, Sendable {
 
 	public init(
 		timeZone: String = "UTC", days: Int = 7, live: [ActivityRun] = [], recent: [ActivityRun] = [],
+		failures: [ActivityRun] = [],
 		totals: Totals = Totals(), topAgents: [TopAgent] = [], tools: [Tool] = [], triggers: [Trigger] = [],
 		daily: [Day] = []
 	) {
@@ -284,6 +287,7 @@ public struct Activity: Codable, Hashable, Sendable {
 		self.days = days
 		self.live = live
 		self.recent = recent
+		self.failures = failures
 		self.totals = totals
 		self.topAgents = topAgents
 		self.tools = tools

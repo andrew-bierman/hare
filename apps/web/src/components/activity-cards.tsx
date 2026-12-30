@@ -45,6 +45,7 @@ import {
 	filterRecentRuns,
 	filterToolUse,
 	type HomeAgentSort,
+	mergeFailedRuns,
 	type RecentRunStatusFilter,
 	type RecentRunTriggerFilter,
 } from '@/lib/home-dashboard'
@@ -132,26 +133,44 @@ const RecentRunRow = memo(function RecentRunRow({ run }: { run: ActivityRun }) {
 	)
 })
 
-export const RecentRuns = memo(function RecentRuns({ runs }: { runs: ActivityRun[] }) {
+export const RecentRuns = memo(function RecentRuns({
+	runs,
+	failures,
+	failedTotal,
+}: {
+	runs: ActivityRun[]
+	/** The latest failures in the window, which reach further back than `runs`. */
+	failures: ActivityRun[]
+	/** Every failure in the window, listed or not. */
+	failedTotal: number
+}) {
 	const [status, setStatus] = useState<RecentRunStatusFilter>('all')
 	const [trigger, setTrigger] = useState<RecentRunTriggerFilter>('all')
 	const counts = useMemo(() => countRecentRunsByStatus(runs), [runs])
-	const triggers = useMemo(() => extractRecentRunTriggers(runs), [runs])
-	const filtered = useMemo(
-		() => filterRecentRuns(runs, { status, trigger }),
-		[runs, status, trigger],
+	const failedRuns = useMemo(() => mergeFailedRuns({ recent: runs, failures }), [runs, failures])
+	const failedCount = failedTotal + failedRuns.length - failures.length
+	const triggers = useMemo(
+		() => extractRecentRunTriggers([...runs, ...failedRuns]),
+		[runs, failedRuns],
 	)
-	const showFilters = counts.failed > 0 || counts.stopped > 0 || triggers.length > 1
+	const filtered = useMemo(
+		() => filterRecentRuns(status === 'failed' ? failedRuns : runs, { status, trigger }),
+		[runs, failedRuns, status, trigger],
+	)
+	const showFilters = failedCount > 0 || counts.stopped > 0 || triggers.length > 1
 	const hasActiveFilter = status !== 'all' || trigger !== 'all'
 	const statusOptions: Array<readonly [RecentRunStatusFilter, string]> = [
-		['all', `All (${counts.all})`],
+		['all', `Latest (${counts.all})`],
 		['completed', `Completed (${counts.completed})`],
 	]
-	if (counts.failed > 0) statusOptions.push(['failed', `Failed (${counts.failed})`])
+	if (failedCount > 0) statusOptions.push(['failed', `Failed (${failedCount})`])
 	if (counts.stopped > 0) statusOptions.push(['stopped', `Stopped (${counts.stopped})`])
 
 	return (
-		<Section title="Recent runs" description="How the latest runs ended">
+		<Section
+			title="Recent runs"
+			description={status === 'failed' ? 'The latest failures' : 'How the latest runs ended'}
+		>
 			{runs.length === 0 ? (
 				<Quiet>No finished runs yet.</Quiet>
 			) : (
@@ -214,6 +233,11 @@ export const RecentRuns = memo(function RecentRuns({ runs }: { runs: ActivityRun
 							))}
 						</Rows>
 					)}
+					{status === 'failed' && failedCount > failedRuns.length ? (
+						<p className="text-sm text-muted-foreground">
+							Covers the latest {failedRuns.length} of {failedCount} failures.
+						</p>
+					) : null}
 				</div>
 			)}
 		</Section>

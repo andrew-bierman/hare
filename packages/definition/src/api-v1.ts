@@ -150,6 +150,8 @@ export const apiV1Activity = z.object({
 	live: z.array(activityRun),
 	/** The latest finished runs, newest first. */
 	recent: z.array(activityRun),
+	/** The latest failed runs (`error` and `interrupted`) in the window, newest first; `totals.failed` counts them all. */
+	failures: z.array(activityRun),
 	/** Finished runs in the window, apart from `inputTokens`, `outputTokens` and tool counts, which cover all. */
 	totals: z.object({
 		runs: z.number().int(),
