@@ -23,8 +23,23 @@ function scratchParent(): string {
 	return dir
 }
 
+// Under a git hook GIT_DIR points at this repository, so every git call below, and in the script
+// under test, would act on it instead of the fixture. `git config user.name` then wrote "Test User"
+// into its shared config, and real commits from every worktree carried that name.
+for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) {
+	delete process.env[key]
+}
+// Fixture commits take their identity from the environment, never from git config.
+const gitEnv: NodeJS.ProcessEnv = {
+	...process.env,
+	GIT_AUTHOR_NAME: 'fixture',
+	GIT_AUTHOR_EMAIL: 'fixture@fixture.local',
+	GIT_COMMITTER_NAME: 'fixture',
+	GIT_COMMITTER_EMAIL: 'fixture@fixture.local',
+}
+
 function git(cwd: string, ...args: string[]): void {
-	const res = spawnSync('git', args, { cwd, encoding: 'utf8' })
+	const res = spawnSync('git', args, { cwd, encoding: 'utf8', env: gitEnv })
 	if (res.status !== 0) {
 		throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`)
 	}
@@ -34,8 +49,6 @@ function createTempMigrationRepo(): string {
 	const dir = mkdtempSync(path.join(scratchParent(), 'pr-mig-test-'))
 	tempDirs.push(dir)
 	git(dir, 'init', '-b', 'main')
-	git(dir, 'config', 'user.email', 'test@example.com')
-	git(dir, 'config', 'user.name', 'Test User')
 
 	mkdirSync(path.join(dir, 'packages', 'data'), { recursive: true })
 	cpSync(
