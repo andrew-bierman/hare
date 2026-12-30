@@ -128,4 +128,36 @@ describe('ToolOutputViewerView', () => {
 		)
 		expect(renderViewer({ slice: null })).toContain('no longer in the thread vault')
 	})
+
+	it('upgrades diff and JSON slices with rich artifact rendering and search highlights', () => {
+		const diffHtml = renderViewer({
+			activeQuery: 'world',
+			searchDraft: 'world',
+			slice: {
+				...baseSlice,
+				content: [
+					'diff --git a/a.ts b/a.ts',
+					'--- a/a.ts',
+					'+++ b/a.ts',
+					'@@ -1,2 +1,2 @@',
+					'-const x = "old"',
+					'+const x = "world"',
+				].join('\n'),
+			},
+		})
+		expect(diffHtml).toContain('data-artifact-mode="diff"')
+		expect(diffHtml).toContain('+1')
+		expect(diffHtml).toContain('-1')
+		expect(diffHtml).toContain('<mark')
+
+		const jsonHtml = renderViewer({
+			slice: {
+				...baseSlice,
+				contentType: 'json',
+				content: '{"ok":true,"items":[1,2,3]}',
+			},
+		})
+		expect(jsonHtml).toContain('data-artifact-mode="json"')
+		expect(jsonHtml).toContain('2 keys')
+	})
 })
