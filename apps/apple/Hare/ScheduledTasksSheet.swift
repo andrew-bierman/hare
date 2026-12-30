@@ -200,7 +200,7 @@ struct ScheduledTasksSheet: View {
 					Text("Scheduled Tasks")
 				} footer: {
 					Text(
-						"Recurring prompts that run as metered turns in the agent's timezone. Only the organization owner can add, edit, or remove them."
+						"Recurring prompts that run as metered turns in the agent's time zone (\(defaultTimezone)). Only the organization owner can add, edit, or remove them."
 					)
 				}
 			}

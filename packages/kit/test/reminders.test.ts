@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
 	checkReminderLimit,
+	localizeLegacyUtcCron,
 	minCronMinuteGap,
 	nextCronOccurrence,
 	REMINDER_MAX_COUNT,
@@ -175,5 +176,42 @@ describe('reminders', () => {
 				after: new Date('2026-03-05T20:00:00Z'),
 			}),
 		).toThrow('Not a cron expression: not a cron')
+	})
+
+	it('localizes legacy UTC cron reminders to their intended local wall clock', () => {
+		expect(
+			localizeLegacyUtcCron({
+				cron: '0 16 * * 1-5',
+				timeZone: 'America/Phoenix',
+				after: new Date('2026-01-05T00:00:00Z'),
+			}),
+		).toEqual({ cron: '0 9 * * 1,2,3,4,5', timeZone: 'America/Phoenix' })
+
+		// An early UTC weekday belongs to the previous local day.
+		expect(
+			localizeLegacyUtcCron({
+				cron: '0 2 * * 1',
+				timeZone: 'America/Phoenix',
+				after: new Date('2026-01-05T00:00:00Z'),
+			}),
+		).toEqual({ cron: '0 19 * * 0', timeZone: 'America/Phoenix' })
+
+		// Interval expressions do not anchor a wall clock and only move to the agent zone.
+		expect(
+			localizeLegacyUtcCron({
+				cron: '*/15 * * * *',
+				timeZone: 'America/Phoenix',
+				after: new Date('2026-01-05T00:00:00Z'),
+			}),
+		).toEqual({ cron: '*/15 * * * *', timeZone: 'America/Phoenix' })
+
+		// A date-restricted expression that crosses midnight keeps its UTC instant.
+		expect(
+			localizeLegacyUtcCron({
+				cron: '0 2 1 * *',
+				timeZone: 'America/Phoenix',
+				after: new Date('2026-01-05T00:00:00Z'),
+			}),
+		).toEqual({ cron: '0 2 1 * *', timeZone: 'UTC' })
 	})
 })

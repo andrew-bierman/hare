@@ -186,7 +186,7 @@ export const SpendingSection = memo(function SpendingSection({
 				{(f) => (
 					<f.TextField
 						label="Agent's timezone"
-						hint="Used for reminders and what 'today' means to the agent. IANA name, e.g. America/New_York. Recurring cron schedules run in UTC."
+						hint="Used for reminders and what 'today' means to the agent. IANA name, e.g. America/New_York. Recurring reminders and scheduled tasks run in this timezone."
 						autoCapitalize="none"
 						autoCorrect="off"
 						spellCheck={false}

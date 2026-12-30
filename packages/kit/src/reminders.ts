@@ -201,3 +201,59 @@ export function nextCronOccurrence(options: {
 	}
 	throw new Error(`Could not compute next occurrence for cron expression: ${options.cron}`)
 }
+
+/**
+ * Rewrites a legacy reminder's cron from UTC to the agent's timezone. For a fixed time of day it
+ * keeps the legacy next fire instant, expressed as the local wall clock (and weekday if midnight
+ * shifts it) so later daylight-saving changes follow the agent's zone. Interval-like expressions
+ * have no wall-clock anchor and stay as they are. A monthly/date-restricted expression whose day
+ * would roll over cannot be expressed as a local cron, so it keeps its UTC instant.
+ */
+export function localizeLegacyUtcCron(options: { cron: string; timeZone: string; after?: Date }): {
+	cron: string
+	timeZone: string
+} {
+	const cron = options.cron.trim().replace(/\s+/g, ' ')
+	if (options.timeZone === 'UTC') return { cron, timeZone: 'UTC' }
+	const fields = cron.split(' ')
+	if (fields.length !== 5) return { cron, timeZone: options.timeZone }
+	let parsed: ReturnType<typeof parseCronExpression>
+	try {
+		parsed = parseCronExpression(cron)
+	} catch {
+		return { cron, timeZone: options.timeZone }
+	}
+	// Wildcards and steps are cadences rather than a time of day; they read the same in any zone.
+	if (parsed.minutes.length !== 1 || parsed.hours.length !== 1) {
+		return { cron, timeZone: options.timeZone }
+	}
+	const [, , dayField, monthField, weekdayField] = fields as [
+		string,
+		string,
+		string,
+		string,
+		string,
+	]
+	const after = options.after ?? new Date()
+	const utcNext = nextCronOccurrence({ cron, timeZone: 'UTC', after })
+	const local = wallClockFields(utcNext, options.timeZone)
+	const utc = wallClockFields(utcNext, 'UTC')
+	const deltaDays = Math.round(
+		(Date.UTC(local.year, local.month - 1, local.day) -
+			Date.UTC(utc.year, utc.month - 1, utc.day)) /
+			86_400_000,
+	)
+	if (deltaDays !== 0 && (dayField !== '*' || monthField !== '*')) {
+		return { cron, timeZone: 'UTC' }
+	}
+	const weekday =
+		weekdayField === '*'
+			? '*'
+			: [...new Set(parsed.weekdays.map((day) => ((day === 7 ? 0 : day) + deltaDays + 7) % 7))]
+					.sort((a, b) => a - b)
+					.join(',')
+	return {
+		cron: `${local.minute} ${local.hour} ${dayField} ${monthField} ${weekday}`,
+		timeZone: options.timeZone,
+	}
+}

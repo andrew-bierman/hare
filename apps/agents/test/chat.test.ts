@@ -902,6 +902,49 @@ describe('HareChat', () => {
 		expect(armed[0]!.time).toBeGreaterThan(fired.time)
 	})
 
+	it('converts a legacy UTC cron reminder to the agent timezone on start', async () => {
+		const agentId = await seedAgent(
+			definition({ timezone: 'America/Phoenix', tools: { reminders: true } }),
+		)
+		const stub = await agent(agentId)
+		const legacy = await runInDurableObject(stub, (instance) =>
+			(instance as unknown as TestHareChat).schedule('0 16 * * *', 'runReminder', {
+				description: 'Legacy brief',
+			}),
+		)
+		expect(legacy).toMatchObject({ type: 'cron', cron: '0 16 * * *' })
+		// A fresh instance runs onStart before serving the call.
+		await evictDurableObject(stub)
+
+		const listed = JSON.parse(
+			await ask(
+				agentId,
+				`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({ name: 'list_reminders', input: {} })}`,
+			),
+		) as { reminders: Array<Record<string, unknown>> }
+		expect(listed.reminders).toHaveLength(1)
+		expect(listed.reminders[0]).toMatchObject({
+			description: 'Legacy brief',
+			type: 'cron',
+			cron: '0 9 * * *',
+			timezone: 'America/Phoenix',
+		})
+
+		const rows = (await reminderRows(stub)).filter((s) => s.callback === 'runReminder')
+		expect(rows).toHaveLength(1)
+		expect(rows[0]).toMatchObject({
+			type: 'scheduled',
+			payload: {
+				description: 'Legacy brief',
+				cron: '0 9 * * *',
+				timezone: 'America/Phoenix',
+			},
+		})
+		expect(rows[0]!.id).not.toBe(legacy.id)
+		expect(rows[0]!.time).toBeGreaterThan(Math.floor(Date.now() / 1000))
+		expect(wallClock(rows[0]!.time, 'America/Phoenix')).toBe('09:00')
+	})
+
 	it('holds no events for a call hung up while it was being set up', async () => {
 		const agentId = await seedAgent(definition({ voice: { enabled: true } }))
 		await env.DB.prepare('update org_billing set voice_enabled = 1 where organization_id = ?')

@@ -87,6 +87,7 @@ import {
 	buildStructuredOutput,
 	chargeMicroUsd,
 	checkReminderLimit,
+	localizeLegacyUtcCron,
 	nextCronOccurrence,
 	createSubrequestBudget,
 	createToolSearchTools,
@@ -2518,7 +2519,11 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		// onStart is the input gate: a throw here drops the frame or alarm that woke the agent, so the
 		// schedule reconcile reports its own failures instead of raising them.
-		await Promise.all([this.#reconcileSchedulesOnStart(), this.#reconcileAsyncToolsOnStart()])
+		await Promise.all([
+			this.#reconcileSchedulesOnStart(),
+			this.#convertLegacyRemindersOnStart(),
+			this.#reconcileAsyncToolsOnStart(),
+		])
 	}
 
 	/**
@@ -3932,6 +3937,55 @@ export class HareChat extends VoiceThink<Env> {
 	 */
 	async #reconcileSchedulesOnStart() {
 		await this.#schedules.reconcileOnStart(DEFAULTS.timezone)
+	}
+
+	/**
+	 * Converts reminders armed by versions before #1111, whose Agents SDK cron rows fire in UTC, into
+	 * one-off occurrences armed in the agent timezone like current recurring reminders. The new row is
+	 * scheduled before the old one is cancelled, and its stable payload makes a retry idempotent.
+	 */
+	async #convertLegacyRemindersOnStart() {
+		try {
+			const legacy = this.getSchedules<ReminderPayload>().filter(
+				(s) => s.callback === REMINDER_CALLBACK && s.type === 'cron',
+			)
+			if (legacy.length === 0) return
+			// A paused agent cannot load its definition; leave legacy rows untouched until it wakes active.
+			const def = await this.#peek()
+			if (!def) return
+			const now = new Date()
+			for (const schedule of legacy) {
+				if (schedule.type !== 'cron') continue
+				try {
+					const localized = localizeLegacyUtcCron({
+						cron: schedule.cron,
+						timeZone: def.timezone,
+						after: now,
+					})
+					const next = nextCronOccurrence({
+						cron: localized.cron,
+						timeZone: localized.timeZone,
+						after: now,
+					})
+					await this.schedule<ReminderPayload>(
+						next,
+						REMINDER_CALLBACK,
+						{
+							description: schedule.payload.description,
+							cron: localized.cron,
+							timezone: localized.timeZone,
+							series: `legacy:${schedule.id}`,
+						},
+						{ idempotent: true },
+					)
+					await this.cancelSchedule(schedule.id).catch(() => false)
+				} catch (error) {
+					console.error(`Legacy reminder ${schedule.id} could not be converted`, error)
+				}
+			}
+		} catch (error) {
+			console.error('Converting legacy reminders on start failed', error)
+		}
 	}
 
 	@callable()
