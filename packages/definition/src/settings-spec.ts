@@ -575,6 +575,7 @@ export function buildSettingsSpec(input: {
 	byokProviders?: ByokProviders
 	/** Sibling agents in the same organization that this agent may delegate to. */
 	availableSubAgents?: ReadonlyArray<{ id: string; name: string }>
+	subrequestBudget?: LayoutContext['subrequestBudget']
 }): SettingsSpec {
 	const schema = agentDefinitionJsonSchema('input') as JsonSchemaNode
 	const elements: Record<string, SettingsElement> = {}
@@ -585,6 +586,7 @@ export function buildSettingsSpec(input: {
 		sent: input.sent,
 		orgTimezone: input.orgTimezone,
 		availableSubAgents: input.availableSubAgents,
+		subrequestBudget: input.subrequestBudget,
 	}
 	const byokProviders = input.byokProviders ?? byokProvidersOf([])
 	const recommendationsByModel: Record<string, ModelRecommendations> = {}

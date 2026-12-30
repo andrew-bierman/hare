@@ -253,6 +253,7 @@ function VersionForm({
 				advancedGroup={advancedGroup}
 				discards={discards}
 				chatModels={options.chat}
+				subrequestBudget={settings.subrequestBudget}
 			/>
 		),
 		blocks: <BlocksSection form={form} disabled={disabled} compact={compact} />,

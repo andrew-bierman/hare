@@ -1,20 +1,25 @@
 /**
  * Per-turn / per-invocation outbound subrequest budget guard with reserved headroom.
  *
- * Cloudflare Workers limits outbound subrequests per invocation (50 on Free, 1,000 on Paid).
+ * Cloudflare Workers limits subrequests per invocation: 10,000 by default on Workers Paid, configurable to
+ * 10,000,000 with `limits.subrequests` (https://developers.cloudflare.com/workers/platform/limits/#subrequests).
  * Multi-tool, web-search, web-fetch, browser, and MCP turns consume subrequests against a bounded
  * budget while keeping `reserve` slots strictly for final LLM synthesis and turn accounting, so
  * runaway turns wind down gracefully instead of crashing with `Too many subrequests`.
  */
 
-/** Default total subrequest budget per turn (safe even under Cloudflare's 50-subrequest tier). */
-export const DEFAULT_SUBREQUEST_LIMIT = 50
+/**
+ * Default total subrequest budget per turn: the Workers Paid default, which hare-agents needs anyway for
+ * the Dynamic Workers its `worker_loaders` binding runs. Keep a lowered or raised `limits.subrequests` in
+ * step with `HARE_SUBREQUEST_LIMIT`.
+ */
+export const DEFAULT_SUBREQUEST_LIMIT = 10_000
 
 /** Default headroom reserved exclusively for turn finalization / final reply synthesis. */
 export const DEFAULT_SUBREQUEST_RESERVE = 8
 
-/** Maximum allowed configured subrequest limit (leaving headroom below the 1,000 Paid limit). */
-export const MAX_SUBREQUEST_LIMIT = 900
+/** The most `limits.subrequests` can be set to. */
+export const MAX_SUBREQUEST_LIMIT = 10_000_000
 
 export type SubrequestKind =
 	| 'llm'
