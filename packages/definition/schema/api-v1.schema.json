@@ -1039,6 +1039,11 @@
 									"default": true,
 									"type": "boolean"
 								},
+								"replySpeech": {
+									"default": "sentence",
+									"type": "string",
+									"enum": ["sentence", "reply"]
+								},
 								"turnInstructions": {
 									"default": "This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead.",
 									"type": "string",
@@ -1054,6 +1059,7 @@
 								"keyterms",
 								"minTranscriptChars",
 								"plainSpeech",
+								"replySpeech",
 								"turnInstructions"
 							],
 							"additionalProperties": false
@@ -1132,6 +1138,36 @@
 										"required": ["agentId", "mode"],
 										"additionalProperties": false
 									}
+								},
+								"ephemeral": {
+									"type": "object",
+									"properties": {
+										"enabled": {
+											"default": true,
+											"type": "boolean"
+										},
+										"model": {
+											"default": "inherit",
+											"anyOf": [
+												{
+													"type": "string",
+													"const": "inherit"
+												},
+												{
+													"type": "string",
+													"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/(?:@(?:cf|hf)\\/)?[A-Za-z0-9][\\w.:@-]*){1,4})$"
+												}
+											]
+										},
+										"maxDepth": {
+											"default": 1,
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 2
+										}
+									},
+									"required": ["enabled", "model", "maxDepth"],
+									"additionalProperties": false
 								},
 								"workers": {
 									"default": [],
@@ -1234,6 +1270,7 @@
 							},
 							"required": [
 								"agents",
+								"ephemeral",
 								"workers",
 								"maxBudgetMs",
 								"noProgressBudgetMs",
@@ -2555,6 +2592,11 @@
 													"default": true,
 													"type": "boolean"
 												},
+												"replySpeech": {
+													"default": "sentence",
+													"type": "string",
+													"enum": ["sentence", "reply"]
+												},
 												"turnInstructions": {
 													"default": "This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead.",
 													"type": "string",
@@ -2570,6 +2612,7 @@
 												"keyterms",
 												"minTranscriptChars",
 												"plainSpeech",
+												"replySpeech",
 												"turnInstructions"
 											],
 											"additionalProperties": false
@@ -2648,6 +2691,36 @@
 														"required": ["agentId", "mode"],
 														"additionalProperties": false
 													}
+												},
+												"ephemeral": {
+													"type": "object",
+													"properties": {
+														"enabled": {
+															"default": true,
+															"type": "boolean"
+														},
+														"model": {
+															"default": "inherit",
+															"anyOf": [
+																{
+																	"type": "string",
+																	"const": "inherit"
+																},
+																{
+																	"type": "string",
+																	"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/(?:@(?:cf|hf)\\/)?[A-Za-z0-9][\\w.:@-]*){1,4})$"
+																}
+															]
+														},
+														"maxDepth": {
+															"default": 1,
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 2
+														}
+													},
+													"required": ["enabled", "model", "maxDepth"],
+													"additionalProperties": false
 												},
 												"workers": {
 													"default": [],
@@ -2756,6 +2829,7 @@
 											},
 											"required": [
 												"agents",
+												"ephemeral",
 												"workers",
 												"maxBudgetMs",
 												"noProgressBudgetMs",

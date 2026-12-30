@@ -224,7 +224,7 @@
 				"type": "Picker",
 				"props": {
 					"label": "Fallback model",
-					"hint": "Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: Low. A chat model on your own key (BYOK) falls back only to a model that is also on your own key, never to Hare credits.",
+					"hint": "Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: Low. Compaction summary effort: Low. A chat model on your own key (BYOK) falls back only to a model that is also on your own key, never to Hare credits.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/fallbackId"
@@ -1393,11 +1393,166 @@
 				},
 				"children": ["schedules.enabled", "schedules.maxPerAgent", "schedules.minIntervalMinutes"]
 			},
+			"subAgents.ephemeral.enabled": {
+				"type": "Toggle",
+				"props": {
+					"label": "Subagents",
+					"hint": "Let this agent start copies of itself for a task, with the same model, tools, connections and limits. Tasks run in the background from a chat, and inside the turn on calls and API runs.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/subAgents/ephemeral/enabled"
+					}
+				}
+			},
+			"subAgents.ephemeral.model": {
+				"type": "Picker",
+				"props": {
+					"label": "Subagent model",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/subAgents/ephemeral/model"
+					},
+					"options": [
+						{
+							"value": "inherit",
+							"label": "Same as this agent",
+							"detail": "Gemma 4 26B"
+						},
+						{
+							"value": "@cf/google/gemma-4-26b-a4b-it",
+							"label": "Gemma 4 26B",
+							"detail": "$0.50 in · $1.20 out per M tokens · 128K context"
+						},
+						{
+							"value": "@cf/meta/llama-4-scout-17b-16e-instruct",
+							"label": "llama-4-scout-17b-16e-instruct",
+							"detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens · 200K context"
+						},
+						{
+							"value": "anthropic/claude-opus-5-6",
+							"label": "claude-opus-5-6",
+							"detail": "Needs an active Anthropic key for this organization"
+						},
+						{
+							"value": "anthropic/claude-fable-5-2",
+							"label": "claude-fable-5-2",
+							"detail": "Needs an active Anthropic key for this organization"
+						},
+						{
+							"value": "anthropic/claude-sonnet-5-6",
+							"label": "claude-sonnet-5-6",
+							"detail": "Needs an active Anthropic key for this organization"
+						},
+						{
+							"value": "anthropic/claude-haiku-5-5",
+							"label": "claude-haiku-5-5",
+							"detail": "Needs an active Anthropic key for this organization"
+						},
+						{
+							"value": "openai/gpt-6.3-astra",
+							"label": "gpt-6.3-astra",
+							"detail": "Needs an active OpenAI key for this organization"
+						},
+						{
+							"value": "openai/gpt-6.2-sol",
+							"label": "gpt-6.2-sol",
+							"detail": "Needs an active OpenAI key for this organization"
+						},
+						{
+							"value": "openai/gpt-6.1-terra",
+							"label": "gpt-6.1-terra",
+							"detail": "Needs an active OpenAI key for this organization"
+						},
+						{
+							"value": "openai/gpt-6-luna",
+							"label": "gpt-6-luna",
+							"detail": "Needs an active OpenAI key for this organization"
+						},
+						{
+							"value": "google/gemini-4-argon",
+							"label": "gemini-4-argon",
+							"detail": "Needs an active Google key for this organization"
+						},
+						{
+							"value": "google/gemini-4-carbon",
+							"label": "gemini-4-carbon",
+							"detail": "Needs an active Google key for this organization"
+						},
+						{
+							"value": "google/gemini-4-hydrogen",
+							"label": "gemini-4-hydrogen",
+							"detail": "Needs an active Google key for this organization"
+						},
+						{
+							"value": "google/gemini-4-neon",
+							"label": "gemini-4-neon",
+							"detail": "Needs an active Google key for this organization"
+						},
+						{
+							"value": "google/gemini-3.8-flash",
+							"label": "gemini-3.8-flash",
+							"detail": "Needs an active Google key for this organization"
+						},
+						{
+							"value": "google/gemini-3.5-flash-lite",
+							"label": "gemini-3.5-flash-lite",
+							"detail": "Needs an active Google key for this organization"
+						},
+						{
+							"value": "minimax/MiniMax-M4",
+							"label": "MiniMax-M4",
+							"detail": "Needs an active MiniMax key for this organization"
+						},
+						{
+							"value": "minimax/MiniMax-M4-Highspeed",
+							"label": "MiniMax-M4-Highspeed",
+							"detail": "Needs an active MiniMax key for this organization"
+						},
+						{
+							"value": "minimax/MiniMax-M3.1-Flash",
+							"label": "MiniMax-M3.1-Flash",
+							"detail": "Needs an active MiniMax key for this organization"
+						},
+						{
+							"value": "minimax/MiniMax-M3",
+							"label": "MiniMax-M3",
+							"detail": "Needs an active MiniMax key for this organization"
+						},
+						{
+							"value": "minimax/MiniMax-M2.5",
+							"label": "MiniMax-M2.5",
+							"detail": "Needs an active MiniMax key for this organization"
+						}
+					],
+					"custom": {
+						"label": "Custom Model",
+						"placeholder": "provider/model",
+						"hint": "Enter any model ID as <provider>/<model>. It runs on the key your organization saved for that provider."
+					}
+				}
+			},
+			"subAgents.ephemeral.maxDepth": {
+				"type": "Stepper",
+				"props": {
+					"label": "Subagent depth",
+					"hint": "1: subagents cannot start their own. 2: they can, one level further, within the same per-request limit.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/subAgents/ephemeral/maxDepth"
+					},
+					"min": 1,
+					"max": 2,
+					"step": 1,
+					"scale": 1,
+					"integer": true
+				}
+			},
 			"subAgents.agents": {
 				"type": "ListEditor",
 				"props": {
-					"label": "Sub-agents",
-					"hint": "Sibling agents this agent may delegate to (up to 20). Tasks run in the background from a chat, and inside the turn on calls and API runs.",
+					"label": "Specialist agents",
+					"hint": "Optional: other agents in this organization to delegate to, each with its own settings (up to 20).",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/subAgents/agents"
@@ -1538,9 +1693,12 @@
 				"type": "Section",
 				"props": {
 					"title": "Sub-agents",
-					"footer": "Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1). Create another agent in this organization to delegate to it."
+					"footer": "This agent starts subagents, copies of itself, whenever a task calls for one. No other agent is needed; specialists are optional."
 				},
 				"children": [
+					"subAgents.ephemeral.enabled",
+					"subAgents.ephemeral.model",
+					"subAgents.ephemeral.maxDepth",
 					"subAgents.agents",
 					"subAgents.workers",
 					"subAgents.maxConcurrent",
@@ -3899,6 +4057,29 @@
 					}
 				}
 			},
+			"voice.replySpeech": {
+				"type": "Picker",
+				"props": {
+					"label": "Reply speech",
+					"hint": "Speak each sentence as it is written, or wait until the whole reply is written before speaking.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/voice/replySpeech"
+					},
+					"options": [
+						{
+							"value": "sentence",
+							"label": "Sentence by sentence",
+							"detail": null
+						},
+						{
+							"value": "reply",
+							"label": "Whole reply",
+							"detail": null
+						}
+					]
+				}
+			},
 			"voice.minTranscriptChars": {
 				"type": "Stepper",
 				"props": {
@@ -3927,6 +4108,7 @@
 					"voice.stt.model",
 					"voice.keyterms",
 					"voice.plainSpeech",
+					"voice.replySpeech",
 					"voice.minTranscriptChars"
 				]
 			},
@@ -4279,6 +4461,7 @@
 					"keyterms": [],
 					"minTranscriptChars": 2,
 					"plainSpeech": true,
+					"replySpeech": "sentence",
 					"turnInstructions": "This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead."
 				},
 				"limits": {
@@ -4288,6 +4471,11 @@
 				},
 				"subAgents": {
 					"agents": [],
+					"ephemeral": {
+						"enabled": true,
+						"model": "inherit",
+						"maxDepth": 1
+					},
 					"workers": [],
 					"maxBudgetMs": 1800000,
 					"noProgressBudgetMs": 600000,

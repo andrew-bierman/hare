@@ -33,6 +33,7 @@ import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elemen
 import { MessageFileAttachments } from '@/components/chat-attachments'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { apiClient, unwrap } from '@/lib/api-client'
 import { contentReportPayload, groupMessageParts, messageText } from '@/lib/chat-view'
@@ -45,6 +46,7 @@ import {
 	useBrowserTimeZone,
 	useHydrated,
 } from '@/lib/local-time'
+import { plainError } from '@/lib/plain-error'
 import { type AgentToolRun, ChatActivityBlock, ChatToolPartCard } from './chat-activity'
 import { useCancelQueuedMessage } from './chat-hooks'
 
@@ -192,9 +194,25 @@ export function TaskResultCard({
 		>
 			<TaskTrigger title={`${task.name} ${outcome}`} />
 			<TaskContent className="mt-2">
-				<TaskItem className={failed ? 'break-words text-destructive' : 'break-words'}>
-					<MessageResponse>{body || text}</MessageResponse>
-				</TaskItem>
+				{failed ? (
+					<TaskItem className="flex flex-col items-start gap-1">
+						<span className="text-destructive">{plainError(body || text)}</span>
+						<Collapsible className="w-full">
+							<CollapsibleTrigger asChild>
+								<Button size="xs" variant="link" className="h-auto px-0">
+									Details
+								</Button>
+							</CollapsibleTrigger>
+							<CollapsibleContent className="mt-1 text-xs wrap-anywhere">
+								<MessageResponse>{body || text}</MessageResponse>
+							</CollapsibleContent>
+						</Collapsible>
+					</TaskItem>
+				) : (
+					<TaskItem className="break-words">
+						<MessageResponse>{body || text}</MessageResponse>
+					</TaskItem>
+				)}
 			</TaskContent>
 		</Task>
 	)
@@ -267,7 +285,8 @@ export const ChatMessage = memo(function ChatMessage({
 
 	return (
 		<Message from={message.role} data-message-id={message.id}>
-			<MessageContent>
+			{/* Upstream sizes content to fit, which squeezes tables and code into a narrow box. */}
+			<MessageContent className="group-[.is-assistant]:w-full">
 				{displayBlocks.map((block) => (
 					<ChatMessageBlock
 						key={block.kind === 'part' ? `${message.id}-${block.entry.index}` : block.id}

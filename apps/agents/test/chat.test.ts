@@ -253,7 +253,8 @@ describe('HareChat', () => {
 			if (isDone) break
 			parts.push(value as { type: string; delta?: string })
 		}
-		expect(parts.some((p) => p.type === 'reasoning-delta')).toBe(false)
+		expect(parts.some((p) => p.type === 'reasoning-delta')).toBe(true)
+		expect(parts.some((p) => p.type === 'reasoning-end')).toBe(true)
 		expect(parts.find((p) => p.type === 'text-delta')?.delta).toBe('from fallback')
 	})
 
@@ -391,6 +392,36 @@ describe('HareChat', () => {
 		ws.close()
 	})
 
+	it('writes a compaction summary with reasoning off or at its lowest level, whatever the agent runs at', async () => {
+		// The fallback writes the summary, so its catalog efforts decide the summary effort, not the primary's:
+		// a model that can turn reasoning off, one that always reasons, and one that lists no efforts.
+		for (const [id, fallbackId, summaryEffort, turnEffort] of [
+			['@cf/test/deep', '@cf/test/thinker', null, 'high'],
+			['@cf/test/thinker', '@cf/test/deep', 'low', 'high'],
+			['@cf/test/thinker', '@cf/test/fallback', undefined, 'high'],
+		] as const) {
+			const agentId = await seedAgent(
+				definition({
+					model: { id, fallbackId, reasoningEffort: 'high' },
+					session: { compactAfterTokens: 140_000 },
+				}),
+			)
+			const stub = await agent(agentId)
+			const { ws } = await connect(agentId)
+			await stub.seedThreadForTest(30)
+			const [first] = await stub.compactTwiceAtOnceForTest()
+			expect(first).toEqual(expect.any(String))
+			// A summary's small output cap must not go to reasoning, so it never runs at the agent's own level.
+			const efforts = await stub.summaryEffortsForTest()
+			expect(efforts).toHaveLength(1)
+			expect(efforts[0]).toBe(summaryEffort)
+			// The agent's own turns still run at the effort it was given.
+			const settings = await call<HareSettingsResponse>(ws, 'getSettings')
+			expect(settings.agent?.effort).toBe(turnEffort)
+			ws.close()
+		}
+	})
+
 	it('does not block finalizing the reply on a slow post-turn compaction', async () => {
 		const agentId = await seedAgent(
 			definition({ session: { compactAfterTokens: 4_000, keepRecentTokens: 1_000 } }),
@@ -490,6 +521,10 @@ describe('HareChat', () => {
 				},
 				{ timeout: 5_000 },
 			)
+			await call(ws, 'dismissPostTurnErrors', [Date.now(), 'push'])
+			expect(await call<unknown[]>(ws, 'getPostTurnErrors', [10])).not.toHaveLength(0)
+			await call(ws, 'dismissPostTurnErrors', [Date.now()])
+			expect(await call<unknown[]>(ws, 'getPostTurnErrors', [10])).toEqual([])
 		} finally {
 			await stub.configureCompactionStubForTest(null)
 			ws.close()

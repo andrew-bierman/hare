@@ -149,9 +149,30 @@ describe('SubAgentRunRow, BackgroundRunRow, and PausedCodeRunView markup', () =>
 		expect(html).toContain('data-subagent-milestones')
 		expect(html).toContain('search-complete')
 		expect(html).toContain('draft-ready')
-		expect(html).toContain('1 tool call')
+		expect(html).toContain('1 step')
 		expect(html).toContain('Synthesizing benchmark notes')
 		expect(html).toContain('query: cloudflare agents')
+	})
+
+	it('shows only the task of a run stored with the whole envelope as its preview', () => {
+		const run = {
+			runId: 'run-old',
+			agentType: 'hare-chat',
+			order: 0,
+			status: 'running',
+			parts: [],
+			inputPreview: {
+				__hareSubAgent: true,
+				task: 'count the ships',
+				userId: 'user-secret',
+				orgId: 'org-secret',
+				parentAgentId: 'agent-secret',
+			},
+		} as unknown as AgentToolRun
+
+		const html = renderToStaticMarkup(createElement(SubAgentRunRowView, { run }))
+		expect(html).toContain('count the ships')
+		expect(html).not.toContain('secret')
 	})
 
 	it('renders copy and rich inspect controls for completed BackgroundRunRow outputs', () => {
@@ -167,7 +188,7 @@ describe('SubAgentRunRow, BackgroundRunRow, and PausedCodeRunView markup', () =>
 		const html = renderToStaticMarkup(
 			createElement(BackgroundRunRow, { run, onCancel: () => Promise.resolve(undefined) }),
 		)
-		expect(html).toContain('git_diff')
+		expect(html).toContain('git diff')
 		expect(html).toContain('4s')
 	})
 

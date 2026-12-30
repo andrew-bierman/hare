@@ -1,19 +1,26 @@
 import { Link, useMatchRoute } from '@tanstack/react-router'
-import { ArrowLeftIcon, HandIcon, MicIcon, MicOffIcon, PhoneIcon, PhoneOffIcon } from 'lucide-react'
-import { useSyncExternalStore } from 'react'
 import {
-	MicSelector,
-	MicSelectorContent,
-	MicSelectorEmpty,
-	MicSelectorInput,
-	MicSelectorItem,
-	MicSelectorLabel,
-	MicSelectorList,
-	MicSelectorTrigger,
-} from '@/components/ai-elements/mic-selector'
+	ArrowLeftIcon,
+	EllipsisIcon,
+	HandIcon,
+	MicIcon,
+	MicOffIcon,
+	PhoneIcon,
+	PhoneOffIcon,
+} from 'lucide-react'
+import { useSyncExternalStore } from 'react'
+import { MicSelectorLabel, useAudioDevices } from '@/components/ai-elements/mic-selector'
 import { Persona } from '@/components/ai-elements/persona'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuLabel,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useHareSettings } from '@/lib/hare-chat'
 import { getSecondTickerSnapshot, subscribeSecondTicker } from '@/lib/tool-call-summary'
 import {
@@ -128,8 +135,6 @@ export function CallDock({ agentId, agentName }: { agentId: string; agentName: s
 	const elapsed = useCallElapsed(isThisCall ? state.startedAt : null)
 	if (!isThisCall) return null
 	const inCall = state.phase === 'in-call'
-	// Named by the track itself, so it is the device in use even when the list has no match for it.
-	const micLabel = voice.activeMic?.label || 'Default microphone'
 	const label = callStatusLabel({
 		phase: state.phase,
 		status: voice.status,
@@ -181,43 +186,50 @@ export function CallDock({ agentId, agentName }: { agentId: string; agentName: s
 							{voice.isMuted ? <MicOffIcon /> : <MicIcon />}
 						</Button>
 					)}
+					{inCall && (
+						<CallMoreMenu value={voice.activeMic?.deviceId} onValueChange={setMicDeviceId} />
+					)}
 					<Button variant="destructive" size="sm" onClick={endCall}>
 						<PhoneOffIcon data-icon="inline-start" />
 						End
 					</Button>
 				</div>
 			</div>
-			{/* Mounted once capture runs: before permission the browser lists devices without names. */}
-			{inCall && (
-				<MicSelector value={voice.activeMic?.deviceId} onValueChange={setMicDeviceId}>
-					<MicSelectorTrigger
-						size="sm"
-						variant="ghost"
-						aria-label={`Select microphone: ${micLabel}`}
-						className="max-w-full self-start text-muted-foreground"
-					>
-						<MicIcon className="size-3.5 shrink-0" />
-						<span className="truncate">{micLabel}</span>
-					</MicSelectorTrigger>
-					<MicSelectorContent className="min-w-64">
-						<MicSelectorInput />
-						<MicSelectorList>
-							{(devices) =>
-								devices.length === 0 ? (
-									<MicSelectorEmpty />
-								) : (
-									devices.map((device) => (
-										<MicSelectorItem key={device.deviceId} value={device.deviceId}>
-											<MicSelectorLabel device={device} />
-										</MicSelectorItem>
-									))
-								)
-							}
-						</MicSelectorList>
-					</MicSelectorContent>
-				</MicSelector>
-			)}
 		</div>
+	)
+}
+
+/** Call options, the microphone among them. Mounted once capture runs: before then devices have no names. */
+function CallMoreMenu({
+	value,
+	onValueChange,
+}: {
+	value: string | undefined
+	onValueChange: (deviceId: string) => void
+}) {
+	const { devices } = useAudioDevices()
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<Button variant="outline" size="icon-sm" title="More" aria-label="More">
+					<EllipsisIcon />
+				</Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" side="top" className="w-72 max-w-[calc(100vw-2rem)]">
+				<DropdownMenuLabel>Microphone</DropdownMenuLabel>
+				<DropdownMenuRadioGroup value={value} onValueChange={onValueChange}>
+					{devices.map((device) => (
+						<DropdownMenuRadioItem
+							key={device.deviceId}
+							value={device.deviceId}
+							className="whitespace-normal wrap-anywhere"
+						>
+							<MicSelectorLabel device={device} />
+						</DropdownMenuRadioItem>
+					))}
+				</DropdownMenuRadioGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
 	)
 }
 

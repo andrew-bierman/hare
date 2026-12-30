@@ -37,7 +37,7 @@ Every setting shows the value that is actually used, and every turn shows what i
 - **Live model catalog.** Models, reasoning effort and prices come from Cloudflare's catalog, not a hardcoded list.
 - **Tools and MCP.** Built-in web search, web fetch, reminders and history search, plus any remote MCP server with OAuth. Choose per tool whether the agent asks first.
 - **Voice.** Talk to an agent in a live call on web or native.
-- **Sub-agents.** An agent can hand work to other agents in your org, in the background, with progress streamed back.
+- **Sub-agents.** An agent starts copies of itself for parallel tasks, in the background, with progress streamed back. Other agents in your org can be added as specialists.
 - **Spend you can see.** Per-turn cost in the chat, daily caps per agent and per org, and an append-only ledger behind it.
 - **Command line.** Run agents and workflows from scripts with the [`hare` CLI](docs/cli.md).
 - **Teams.** Organizations with Owner, Manager and Member roles, and invite links.

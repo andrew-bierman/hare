@@ -1,7 +1,7 @@
 // The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
 // (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
 import { base64UrlEncode, type SubrequestBudgetOptions } from '@hare/kit'
-import type { BrowserEngine } from '@hare/definition'
+import { type BrowserEngine, PROVIDER_DEFAULT } from '@hare/definition'
 import type { ThinkSession } from '@cloudflare/think'
 import type { Connection } from 'agents'
 import { type Transcriber, WorkersAINova3STT } from 'agents/voice'
@@ -12,6 +12,7 @@ import { GeminiLiveSTT } from '../src/google-live'
 import { FakeGptLiveServer } from './gptlive-fake-server'
 import { UtteranceSTT } from '../src/speech'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
+import { creditsReasoningEffort } from '../src/hare-chat-model-helpers'
 import {
 	BIG_INPUT_WORD,
 	BIG_JSON_WORD,
@@ -22,6 +23,7 @@ import {
 	HUNG_MODEL,
 	PRIMARY_DOWN,
 	REASONING_WORD,
+	SENTENCES_WORD,
 	SLOW_WORD,
 	STUB_REPLY,
 	STUB_SUMMARY,
@@ -66,6 +68,9 @@ const summaryStub = { delayMs: 0, msPerTargetToken: 0, fail: false }
 
 /** Every compaction summary call, by agent instance: the output size its prompt asked for. */
 const summaryTargets = new Map<string, number[]>()
+
+/** Every compaction summary call, by agent instance: the reasoning effort option its model was created with. */
+const summaryEfforts = new Map<string, Array<ReturnType<typeof creditsReasoningEffort>>>()
 
 /** The AI Gateway log id the stub models report, set per test through the stub agent. */
 const gatewayLogStub = { logId: '' }
@@ -215,6 +220,7 @@ function stubModel(
 	spec: ModelSpec,
 	instanceName: string,
 	legId: string,
+	reasoningEffort: ReturnType<typeof creditsReasoningEffort>,
 ): Exclude<LanguageModel, string> {
 	const isFallback = legId !== spec.id
 	const finishMetadata = () => ({
@@ -233,6 +239,10 @@ function stubModel(
 			recordProviderOptions(instanceName, 'generate', legId, options?.providerOptions)
 			recordSampling({ instanceName, call: 'generate', modelId: legId, settings: { ...options } })
 			stubCalls.summaries++
+			summaryEfforts.set(instanceName, [
+				...(summaryEfforts.get(instanceName) ?? []),
+				reasoningEffort,
+			])
 			const target = Number(/Target ~(\d+) tokens/.exec(JSON.stringify(options.prompt))?.[1] ?? 0)
 			if (target) {
 				summaryTargets.set(instanceName, [...(summaryTargets.get(instanceName) ?? []), target])
@@ -400,15 +410,24 @@ function stubModel(
 				return Promise.reject(new Error('stub model failure: primary is down'))
 			const answeredBy = legId
 			const slow = text.includes(SLOW_WORD)
-			const deltas = slow
-				? Array.from({ length: 30 }, () => 'word ')
-				: text.includes(WHICH_MODEL) || down
-					? [`model:${answeredBy}`]
-					: text.startsWith(ECHO_PREFIX)
-						? [text.slice(ECHO_PREFIX.length)]
-						: text.includes(BIG_JSON_WORD)
-							? [JSON.stringify({ city: 'x'.repeat(140_000) })]
-							: STUB_REPLY
+			const sentences = text.includes(SENTENCES_WORD)
+			const deltas = sentences
+				? [
+						'First sentence. ',
+						'Second sentence. ',
+						'Third sentence. ',
+						'Fourth sentence. ',
+						'Fifth sentence.',
+					]
+				: slow
+					? Array.from({ length: 30 }, () => 'word ')
+					: text.includes(WHICH_MODEL) || down
+						? [`model:${answeredBy}`]
+						: text.startsWith(ECHO_PREFIX)
+							? [text.slice(ECHO_PREFIX.length)]
+							: text.includes(BIG_JSON_WORD)
+								? [JSON.stringify({ city: 'x'.repeat(140_000) })]
+								: STUB_REPLY
 			const stream = new ReadableStream({
 				async start(controller) {
 					if (streamHold) await streamHold.promise
@@ -421,7 +440,8 @@ function stubModel(
 					}
 					controller.enqueue({ type: 'text-start', id: 't' })
 					for (const delta of deltas) {
-						if (slow) await new Promise((r) => setTimeout(r, 50))
+						if (sentences) await new Promise((r) => setTimeout(r, 400))
+						else if (slow) await new Promise((r) => setTimeout(r, 50))
 						if (options.abortSignal?.aborted) return
 						controller.enqueue({ type: 'text-delta', id: 't', delta })
 					}
@@ -540,6 +560,8 @@ function fakeAiBinding(runs: AiRun[]) {
 			}
 			if (model.includes('aura')) {
 				runs.push({ model, speaker: inputs.speaker as string | undefined })
+				// The last sentence of `SENTENCES_WORD` synthesizes late, so speech lags the written reply.
+				if (String(inputs.text).includes('Fifth')) await new Promise((r) => setTimeout(r, 2_000))
 				return new Response(new Uint8Array([1, 2, 3]), {
 					headers: { 'content-type': 'audio/mpeg' },
 				})
@@ -688,6 +710,11 @@ export class HareChat extends ProductionHareChat {
 		return [...(summaryTargets.get(this.name) ?? [])]
 	}
 
+	/** The reasoning effort each compaction summary call's model was given, oldest first. */
+	summaryEffortsForTest() {
+		return [...(summaryEfforts.get(this.name) ?? [])]
+	}
+
 	/** Every stub stream call this instance made, with the tool choice passed to the provider. */
 	streamRequestsForTest(): StreamRequest[] {
 		return [...(streamRequests.get(this.name) ?? [])]
@@ -708,6 +735,7 @@ export class HareChat extends ProductionHareChat {
 		return {
 			maxSteps: this.maxSteps,
 			stallTimeoutMs: this.chatStreamStallTimeoutMs,
+			recoveryNoProgressTimeoutMs: this.chatRecovery.noProgressTimeoutMs,
 			messageConcurrency: this.messageConcurrency,
 			contextOverflow: this.contextOverflow ?? null,
 		}
@@ -849,8 +877,10 @@ export class HareChat extends ProductionHareChat {
 
 	protected override createModel(spec: ModelSpec, id: string): Exclude<LanguageModel, string> {
 		if (this.#production) return super.createModel(spec, id)
+		// Same option the production credits leg is created with, recorded as the provider receives it.
+		const reasoningEffort = creditsReasoningEffort(spec.efforts[id] ?? PROVIDER_DEFAULT)
 		return wrapLanguageModel({
-			model: stubModel(spec, this.name, id),
+			model: stubModel(spec, this.name, id, reasoningEffort),
 			middleware: defaultSettingsMiddleware({ settings: {} }),
 		})
 	}

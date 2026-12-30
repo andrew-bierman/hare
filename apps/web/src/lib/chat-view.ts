@@ -236,15 +236,15 @@ export function chatErrorText(message: string | undefined): string {
 			break
 		}
 		case 'connection':
-			return 'The connection to the agent closed mid-reply. Click Retry to try again.'
+			return 'The connection dropped before the reply finished. Click Retry to try again.'
 		case 'timeout':
-			return 'The model timed out before answering. Try again, or increase the request timeout in settings.'
+			return "The reply took too long. Try again, or allow more time in this agent's settings."
 		case 'rate-limit':
-			return 'The model provider rate-limited this request. Try again in a moment.'
+			return 'Too many requests right now. Try again in a moment.'
 		case 'provider':
-			return 'The upstream model provider returned an error. Try again in a moment.'
+			return 'The AI service had a problem. Try again in a moment.'
 		case 'model-unavailable':
-			return "This agent's model is not available. Choose another model in the agent's settings, or save a provider key (BYOK) for it on the Usage page."
+			return "This agent's model is not available. Choose another model in the agent's settings, or add your own provider key for it on the Usage page."
 		case 'unknown':
 			break
 	}

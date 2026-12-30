@@ -1,6 +1,7 @@
 // The hosted chat agent (plan §5). Hook bodies follow Tern `src/agent/tern.ts`; every setting comes from the
 // agent's active definition version in D1, read each turn, so a saved version applies from the next turn.
 import {
+	type ChatRecoveryConfig,
 	type ChatResponseResult,
 	defaultContextOverflowClassifier,
 	type PrepareStepContext,
@@ -72,6 +73,7 @@ import {
 	otlpEndpointProblem,
 	PROVIDER_DEFAULT,
 	parseDefinition,
+	summaryEffort,
 } from '@hare/definition'
 import { connectInstanceName } from '@hare/data/connect'
 import {
@@ -264,6 +266,7 @@ import {
 	turnOriginFor,
 } from './hare-chat-errors'
 import {
+	creditsReasoningEffort,
 	type FallbackModel,
 	formatModelChatError,
 	type ModelSpec,
@@ -280,6 +283,7 @@ import {
 	subAgentDetachedConfig,
 	type SubAgentIdentity,
 	type SubAgentInput,
+	type SubAgentScope,
 	subAgentSlug,
 } from './hare-chat-subagent-helpers'
 
@@ -453,6 +457,8 @@ interface Loaded {
 	def: AgentDefinition
 	/** The effort each of the definition's models is sent (L1, L2). */
 	efforts: Record<string, EffortSetting>
+	/** The efforts `model_catalog` lists for each of the definition's models; empty for one it does not know. */
+	listedEfforts: Record<string, ReasoningEffort[]>
 	/** Context windows from `model_catalog` for clamping `maxOutputTokens` per leg. */
 	contextWindows: Record<string, number | null>
 }
@@ -481,24 +487,46 @@ function taskName(run: AgentToolRunInfo) {
 	return typeof name === 'string' ? name : 'sub-agent'
 }
 
+/** What a copy of the agent is called on its card: the start of its task. */
+function taskTitle(task: string) {
+	const line = task.trim().split('\n', 1)[0] ?? ''
+	return line.length > TASK_TITLE_CHARS ? `${line.slice(0, TASK_TITLE_CHARS - 1).trimEnd()}…` : line
+}
+
+const TASK_TITLE_CHARS = 60
+
 export class HareChat extends VoiceThink<Env> {
 	// A provider's context-window rejection compacts the thread and retries the turn.
 	override classifyChatError = defaultContextOverflowClassifier
-	// An interrupted turn (deploy, eviction) is retried within Think's default budget.
-	override chatRecovery = true as const
+	// An interrupted turn (deploy, eviction) is retried within Think's recovery budget.
+	// Keep the same object reference and mutate `noProgressTimeoutMs` in `#applyRuntimeSettings` so
+	// Think never warns about replacing `chatRecovery` during `onStart()`. Wake-time recovery
+	// evaluation before settings load uses the schema default `loop.stallTimeoutMs`.
+	override chatRecovery: Exclude<ChatRecoveryConfig, true> = {
+		noProgressTimeoutMs: DEFAULTS.loop.stallTimeoutMs,
+	}
 
 	// Built per spoken reply, so a definition change applies from the next reply.
 	override tts: TTSProvider = {
 		synthesize: async (text, signal) => {
-			const loaded = this.#loaded ?? (await this.#load())
-			const { model, speaker } = loaded.def.voice.tts
-			const leg = await this.#byokLeg(loaded.row.organizationId, model)
-			const tts =
-				leg.kind === 'byok'
-					? new ByokTTS({ modelId: model, speaker, leg, fetch: this.speechFetch() })
-					: new WorkersAITTS(this.getAIBinding(), { model, speaker })
-			return tts.synthesize(text, signal)
+			this.#speaking++
+			try {
+				return await this.#synthesize(text, signal)
+			} finally {
+				this.#speaking--
+			}
 		},
+	}
+
+	async #synthesize(text: string, signal?: AbortSignal) {
+		const loaded = this.#loaded ?? (await this.#load())
+		const { model, speaker } = loaded.def.voice.tts
+		const leg = await this.#byokLeg(loaded.row.organizationId, model)
+		const tts =
+			leg.kind === 'byok'
+				? new ByokTTS({ modelId: model, speaker, leg, fetch: this.speechFetch() })
+				: new WorkersAITTS(this.getAIBinding(), { model, speaker })
+		return tts.synthesize(text, signal)
 	}
 
 	readonly #browser = this.#installBrowser()
@@ -520,6 +548,10 @@ export class HareChat extends VoiceThink<Env> {
 	#calls = new Map<string, CallMeter>()
 	/** Counts what each caller has said or cut off, so a reply that was talked over knows if it is stale. */
 	#spokenTurns = new Map<string, number>()
+	/** Spoken turns still writing their reply, plus sentences being synthesized: an announcement waits for zero. */
+	#speaking = 0
+	/** Announcements queued per connection, so they speak in order and never cut each other off. */
+	#announcements = new Map<string, Promise<void>>()
 	/** Active full-duplex Live Agent voice sessions, keyed by connection id. */
 	#liveCalls = new Map<string, LiveCall>()
 	/** In-flight `start_call` setups, keyed by connection id, buffering early audio/controls until ready. */
@@ -724,6 +756,7 @@ export class HareChat extends VoiceThink<Env> {
 		parentAgentId?: string
 		orgId?: string
 		inlineWorker?: InlineWorkerConfig
+		scope?: SubAgentScope
 	} {
 		const sub = this.#readSubAgentIdentity()
 		if (sub) {
@@ -733,6 +766,7 @@ export class HareChat extends VoiceThink<Env> {
 				parentAgentId: sub.parentAgentId,
 				orgId: sub.orgId,
 				inlineWorker: sub.inlineWorker,
+				scope: sub.scope,
 			}
 		}
 		// A facet's name comes from its caller, so identity is only what `startAgentToolRun` saved.
@@ -864,7 +898,7 @@ export class HareChat extends VoiceThink<Env> {
 				? this.#loaded.def
 				: parseDefinition(row.definition)
 		const def = identity.parentAgentId
-			? asSubAgentDefinition(baseDef, identity.inlineWorker)
+			? asSubAgentDefinition(baseDef, { worker: identity.inlineWorker, scope: identity.scope })
 			: baseDef
 		const { id, fallbackId } = def.model
 		const wantSubAgents = !identity.parentAgentId && def.subAgents.agents.length > 0
@@ -897,10 +931,12 @@ export class HareChat extends VoiceThink<Env> {
 						catalog,
 					)
 		const windowOf = (model: string) => catalog.find((c) => c.id === model)?.contextWindow ?? null
+		const effortsOf = (model: string) => catalog.find((c) => c.id === model)?.efforts ?? []
 		const loaded: Loaded = {
 			row: { ...row, versionId: row.versionId, versionNumber: row.versionNumber },
 			def,
 			efforts: { [fallbackId]: fallbackEffort, [id]: primaryEffort },
+			listedEfforts: { [fallbackId]: effortsOf(fallbackId), [id]: effortsOf(id) },
 			contextWindows: { [fallbackId]: windowOf(fallbackId), [id]: windowOf(id) },
 		}
 		if (summaries) {
@@ -931,6 +967,7 @@ export class HareChat extends VoiceThink<Env> {
 		this.sendReasoning = def.loop.sendReasoning
 		this.mediaEviction = def.session.mediaEviction
 		this.chatStreamStallTimeoutMs = def.loop.stallTimeoutMs
+		this.chatRecovery.noProgressTimeoutMs = def.loop.stallTimeoutMs
 		this.maxConcurrentAgentTools = def.subAgents.maxConcurrent
 		// Both overflow layers compact through the session's compaction function, so the kill switch
 		// leaves them unset and a thread can then overflow the model.
@@ -1190,13 +1227,13 @@ export class HareChat extends VoiceThink<Env> {
 				...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
 			})
 		}
-		const effort = spec.efforts[id] ?? PROVIDER_DEFAULT
+		const reasoningEffort = creditsReasoningEffort(spec.efforts[id] ?? PROVIDER_DEFAULT)
 		return ai(id as CloudflareLanguageModelId, {
 			headers: DEFAULT_GATEWAY_HEADERS,
 			...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
 			// The option's type lists low, medium and high, but any level is sent as `reasoning_effort`.
-			...(effort !== PROVIDER_DEFAULT && {
-				reasoningEffort: (effort === 'none' ? null : effort) as ModelOptions['reasoningEffort'],
+			...(reasoningEffort !== undefined && {
+				reasoningEffort: reasoningEffort as ModelOptions['reasoningEffort'],
 			}),
 		})
 	}
@@ -1801,6 +1838,7 @@ export class HareChat extends VoiceThink<Env> {
 		this.#startingCalls.delete(connectionId)
 		const call = this.#calls.get(connectionId)
 		this.#calls.delete(connectionId)
+		this.#announcements.delete(connectionId)
 		this.#callSetups.delete(connectionId)
 		if (call?.idleTimer !== undefined) {
 			clearTimeout(call.idleTimer)
@@ -1971,6 +2009,15 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
+	 * Waits out the reply the caller is hearing. It sleeps before looking: the voice library starts synthesizing
+	 * the last sentence a few microtasks after the reply is written.
+	 */
+	async #speechIdle(connectionId: string) {
+		do await new Promise((resolve) => setTimeout(resolve, 50))
+		while (this.#speaking > 0 && this.#calls.has(connectionId))
+	}
+
+	/**
 	 * Speaks replies without markdown or emoji when `voice.plainSpeech` is on. Characters are metered here, not in
 	 * `tts.synthesize`, because only the hooks know which call is speaking; the library synthesizes every
 	 * non-empty result, so speech that then fails or is cut off counts too.
@@ -1995,7 +2042,8 @@ export class HareChat extends VoiceThink<Env> {
 
 	/**
 	 * Says a reply the voice pipeline is not streaming, or gives it to a live call to say. Long ones stop at
-	 * a sentence: the whole text is in the thread.
+	 * a sentence: the whole text is in the thread. Waits for any reply still being generated or synthesized
+	 * first, so `speak`'s pipeline abort never cuts one off; announcements queue in order.
 	 */
 	#announce(connectionId: string, text: string) {
 		const call = this.#calls.get(connectionId)
@@ -2008,7 +2056,18 @@ export class HareChat extends VoiceThink<Env> {
 			)
 			return
 		}
-		void this.speak(call.connection, briefly(spoken)).catch((error: unknown) =>
+		const previous = this.#announcements.get(connectionId) ?? Promise.resolve()
+		this.#announcements.set(
+			connectionId,
+			previous.then(() => this.#speakAnnouncement(connectionId, briefly(spoken))),
+		)
+	}
+
+	async #speakAnnouncement(connectionId: string, text: string) {
+		await this.#speechIdle(connectionId)
+		const call = this.#calls.get(connectionId)
+		if (!call?.connection) return
+		await this.speak(call.connection, text).catch((error: unknown) =>
 			console.error('Speaking a finished task failed', error),
 		)
 	}
@@ -2022,8 +2081,9 @@ export class HareChat extends VoiceThink<Env> {
 		const call = this.#calls.get(context.connection.id)
 		if (call) this.#touchCall(call)
 		// The turn gate refuses the reply, but speech-to-text is charged until the call ends.
+		let loaded: Loaded
 		try {
-			await this.#load()
+			loaded = await this.#load()
 		} catch (error) {
 			if (error instanceof AgentUnavailableError) this.forceEndCall(context.connection)
 			throw error
@@ -2040,26 +2100,39 @@ export class HareChat extends VoiceThink<Env> {
 			},
 			{ once: true },
 		)
-		return streamTurnText(async (callback) => {
-			await this.runTurn({
-				mode: 'stream',
-				input: transcript,
-				channel: VOICE_CHANNEL,
-				signal: turn.signal,
-				callback: {
-					...callback,
-					onEvent: (json) => {
-						const chunk = JSON.parse(json) as { type?: string; delta?: unknown }
-						if (chunk.type === 'text-delta' && typeof chunk.delta === 'string') reply += chunk.delta
-						else if (chunk.type?.startsWith('tool-')) usedTool = true
-						return callback.onEvent(json)
+		this.#speaking++
+		const streamed = streamTurnText(async (callback) => {
+			try {
+				await this.runTurn({
+					mode: 'stream',
+					input: transcript,
+					channel: VOICE_CHANNEL,
+					signal: turn.signal,
+					callback: {
+						...callback,
+						onEvent: (json) => {
+							const chunk = JSON.parse(json) as { type?: string; delta?: unknown }
+							if (chunk.type === 'text-delta' && typeof chunk.delta === 'string')
+								reply += chunk.delta
+							else if (chunk.type?.startsWith('tool-')) usedTool = true
+							return callback.onEvent(json)
+						},
 					},
-				},
-			})
+				})
+			} finally {
+				this.#speaking--
+			}
 			// Its speech was cut off but it ran to the end. Small talk the caller has moved past stays unsaid.
 			const stale = !usedTool && this.#spokenTurns.get(connection.id) !== heard
 			if (signal.aborted && !turn.signal.aborted && !stale) this.#announce(connection.id, reply)
 		})
+		if (loaded.def.voice.replySpeech === 'reply') {
+			// Wait for the whole reply, then speak it once: the pipeline synthesizes a string as one unit.
+			let text = ''
+			for await (const chunk of streamed) text += chunk
+			return text
+		}
+		return streamed
 	}
 
 	override afterTranscribe(transcript: string, connection: Connection) {
@@ -2094,7 +2167,11 @@ export class HareChat extends VoiceThink<Env> {
 		]
 		// An isolated run's thread is new each time, so it reads the member's memory from the main thread. It
 		// cannot write there: the blocks have no `set`.
-		const snapshot = this.parentPath.length === 0 && this.#isIsolatedRun()
+		// A copy of the agent reads the same way, from the thread it was started for.
+		const snapshot =
+			this.parentPath.length === 0
+				? this.#isIsolatedRun()
+				: !!this.#readSubAgentIdentity()?.scope.ephemeral
 		if (def.memory.enabled) {
 			blocks.push({
 				label: 'memory',
@@ -2254,10 +2331,16 @@ export class HareChat extends VoiceThink<Env> {
 		// Registered before the call, so the compaction function finds its timeout however soon it runs.
 		const run = { timeoutMs: options.timeoutMs } as CompactionRun
 		control.running = run
-		run.result = control.rawCompact(options.leafId).finally(() => {
-			control.allowed.delete(token)
-			if (control.running === run) control.running = undefined
-		})
+		run.result = control
+			.rawCompact(options.leafId)
+			.then((result) => {
+				if (result) this.#postTurnErrors.resolve('compaction')
+				return result
+			})
+			.finally(() => {
+				control.allowed.delete(token)
+				if (control.running === run) control.running = undefined
+			})
 		return run.result
 	}
 
@@ -2385,6 +2468,13 @@ export class HareChat extends VoiceThink<Env> {
 					undefined,
 					fallbackByok?.kind === 'byok' ? fallbackByok : undefined,
 				),
+				// The summary has its own small output cap, which reasoning can use up before any text is written.
+				efforts: {
+					[fallback]: summaryEffort({
+						id: fallback,
+						efforts: loaded?.listedEfforts[fallback] ?? [],
+					}),
+				},
 				sampling: undefined,
 				// The summary has its own limit; the chat request timeout must not cut it short.
 				requestTimeoutMs: timeoutMs,
@@ -2784,7 +2874,11 @@ export class HareChat extends VoiceThink<Env> {
 		try {
 			const stub = await this.#memberInstance({ agentId: sub.subAgentId, userId: sub.userId })
 			const owner = stub as unknown as McpOwner
-			const descriptors = await owner.listMcpToolDescriptors(sub.orgId)
+			// A copy of the agent gets only the servers its parent had, not all the member instance has.
+			const allowed = new Set(def.mcp.servers.map((s) => s.name))
+			const descriptors = (await owner.listMcpToolDescriptors(sub.orgId)).filter((d) =>
+				allowed.has(d.serverId),
+			)
 			const tools = proxiedMcpTools({
 				descriptors,
 				call: (input) => owner.callMcpTool(sub.orgId, input),
@@ -3407,12 +3501,7 @@ export class HareChat extends VoiceThink<Env> {
 	/** Switchable tools built per turn according to the agent definition, and its sub-agents. */
 	#definitionTools(def: AgentDefinition): ToolSet {
 		const tools = this.#builtinTools(def)
-		if (
-			!this.#readSubAgentIdentity() &&
-			(def.subAgents.agents.length > 0 || def.subAgents.workers.length > 0)
-		) {
-			Object.assign(tools, this.#subAgentTools(def))
-		}
+		Object.assign(tools, this.#subAgentTools(def))
 		return tools
 	}
 
@@ -3468,17 +3557,19 @@ export class HareChat extends VoiceThink<Env> {
 	 * back with `count < 0` the ones that never ran. A task result's follow-up turn is part of the request
 	 * that started the task, so results cannot chain new runs past the cap.
 	 */
-	#countSpawns(count: number, maxSpawns: number) {
-		const request =
-			this.messages
-				.filter(
-					(m) =>
-						m.role === 'user' &&
-						(m.metadata as { source?: unknown } | undefined)?.source !== TASK_MESSAGE_SOURCE,
-				)
-				.at(-1)?.id ?? ''
+	#countSpawns(count: number, maxSpawns: number | null) {
+		// A sub-agent's allowance is for its whole run, however many messages reach it.
+		const request = this.#readSubAgentIdentity()
+			? ''
+			: (this.messages
+					.filter(
+						(m) =>
+							m.role === 'user' &&
+							(m.metadata as { source?: unknown } | undefined)?.source !== TASK_MESSAGE_SOURCE,
+					)
+					.at(-1)?.id ?? '')
 		if (this.#spawns.request !== request) this.#spawns = { request, used: 0 }
-		if (maxSpawns > 0 && this.#spawns.used + count > maxSpawns)
+		if (maxSpawns !== null && this.#spawns.used + count > maxSpawns)
 			throw new Error(
 				`Sub-agent limit reached for this request (${this.#spawns.used}/${maxSpawns}). Answer with what you have.`,
 			)
@@ -3498,8 +3589,18 @@ export class HareChat extends VoiceThink<Env> {
 		signal: AbortSignal | undefined
 	}) {
 		const { def, tasks, batch, detached, toolCallId, signal } = options
-		const maxSpawns = def.subAgents.threadMaxSpawns
+		const maxSpawns = this.#spawnLimit(def)
 		this.#countSpawns(tasks.length, maxSpawns)
+		// A run that may start its own takes them out of this request's limit, split between the tasks,
+		// so depth cannot multiply it.
+		const [first] = tasks
+		if (first && first.input.scope.depth < first.input.scope.maxDepth) {
+			// One share is kept for this instance.
+			const share =
+				maxSpawns === null ? null : Math.floor((maxSpawns - this.#spawns.used) / (tasks.length + 1))
+			this.#spawns.used += (share ?? 0) * tasks.length
+			for (const { input } of tasks) input.scope = { ...input.scope, spawnAllowance: share }
+		}
 		const ChildClass = this.constructor as ChatCapableAgentClass
 		const results = await Promise.all(
 			tasks.map(async ({ input, name }, index) => {
@@ -3510,6 +3611,8 @@ export class HareChat extends VoiceThink<Env> {
 					error?: string
 				} = await this.runAgentTool(ChildClass, {
 					input,
+					// Clients are shown the preview, which defaults to the whole input, identity and all.
+					inputPreview: input.task,
 					runId: toolCallId ? `agent-tool:${toolCallId}${batch ? `:${index}` : ''}` : undefined,
 					parentToolCallId: toolCallId,
 					display: { name },
@@ -3545,9 +3648,10 @@ export class HareChat extends VoiceThink<Env> {
 
 	/**
 	 * Whether the turn can end before its sub-agents do: a member is in the chat, or on a call, to get the
-	 * result when it arrives. The API, a schedule and a webhook need the answer inside the turn.
+	 * result when it arrives. The API, a schedule, a webhook and a sub-agent need the answer inside the turn.
 	 */
 	#canRunInBackground() {
+		if (this.#readSubAgentIdentity()) return false
 		const channel = this.activeTurn?.channel
 		if (channel === API_CHANNEL || channel === API_EVENT_CHANNEL) return false
 		const metadata = this.messages.filter((m) => m.role === 'user').at(-1)?.metadata as
@@ -3555,16 +3659,31 @@ export class HareChat extends VoiceThink<Env> {
 		return metadata?.source !== 'schedule' && !metadata?.webhookId
 	}
 
+	/** Runs this instance may start for one request; null is no cap. */
+	#spawnLimit(def: AgentDefinition): number | null {
+		const scope = this.#readSubAgentIdentity()?.scope
+		if (scope) return scope.spawnAllowance
+		return def.subAgents.threadMaxSpawns || null
+	}
+
+	/** The MCP servers this instance has connected, which is all a copy of it may use. */
+	#connectedMcpServers(def: AgentDefinition) {
+		const connected = new Set(this.#mcpEntries().map((entry) => entry.serverId))
+		return def.mcp.servers.map((s) => s.name).filter((name) => connected.has(name))
+	}
+
 	/**
-	 * Who this agent may hand work to, keyed by the name the model uses (depth 1). The target id, parent
-	 * id, user id and org id are bound from the loaded definition and identity, never taken from the model.
+	 * Who this agent may hand work to. `self` is a copy of the agent, and `workers` are the declared
+	 * agents and inline workers, keyed by the name the model uses. The target id, parent id, user id, org
+	 * id and depth are bound from the loaded definition and identity, never taken from the model.
 	 */
 	#delegates(def: AgentDefinition, loaded: Loaded) {
+		type Wrap = (task: string) => SubAgentInput
 		const identity = this.#identity()
-		const workers = new Map<
-			string,
-			{ name: string; description: string; wrap: (task: string) => SubAgentInput }
-		>()
+		const depth = (identity.scope?.depth ?? 0) + 1
+		const maxDepth = identity.scope?.maxDepth ?? def.subAgents.ephemeral.maxDepth
+		const workers = new Map<string, { name: string; description: string; wrap: Wrap }>()
+		if (depth > maxDepth) return { self: undefined, workers }
 		const add = (slug: string, worker: NonNullable<ReturnType<typeof workers.get>>) => {
 			let key = slug
 			for (let n = 2; workers.has(key); n++) key = `${slug}_${n}`
@@ -3572,15 +3691,17 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		const bound = {
 			__hareSubAgent: true as const,
-			parentAgentId: loaded.row.agentId,
+			// Always the agent in the member's thread, so its caps cover every level.
+			parentAgentId: identity.parentAgentId ?? loaded.row.agentId,
 			userId: identity.userId,
 			orgId: loaded.row.organizationId,
 		}
+		const scope = { depth, maxDepth, spawnAllowance: 0 }
 		for (const { summary } of this.#usableSubAgents(loaded)) {
 			add(subAgentSlug(summary.name, summary.agentId), {
 				name: summary.name,
 				description: summary.description ?? '',
-				wrap: (task) => ({ ...bound, task, subAgentId: summary.agentId }),
+				wrap: (task) => ({ ...bound, task, scope, subAgentId: summary.agentId }),
 			})
 		}
 		for (const worker of def.subAgents.workers) {
@@ -3595,42 +3716,78 @@ export class HareChat extends VoiceThink<Env> {
 			add(subAgentSlug(worker.name, 'worker'), {
 				name: worker.name,
 				description: worker.description,
-				wrap: (task) => ({ ...bound, task, subAgentId: loaded.row.agentId, inlineWorker }),
+				wrap: (task) => ({
+					...bound,
+					task,
+					scope,
+					subAgentId: loaded.row.agentId,
+					inlineWorker,
+				}),
 			})
 		}
-		return workers
+		if (!def.subAgents.ephemeral.enabled) return { self: undefined, workers }
+		const self: Wrap = (task) => ({
+			...bound,
+			task,
+			subAgentId: loaded.row.agentId,
+			scope: { ...scope, ephemeral: { mcpServers: this.#connectedMcpServers(def) } },
+		})
+		return { self, workers }
 	}
 
-	/** `delegate` and `stop_task`, when there is anyone to delegate to. */
+	/** `delegate`, and `stop_task` where runs can outlive the turn, when there is anyone to delegate to. */
 	#subAgentTools(def: AgentDefinition): ToolSet {
 		const loaded = this.#loaded
 		if (!loaded) return {}
-		const workers = this.#delegates(def, loaded)
+		const { self, workers } = this.#delegates(def, loaded)
 		const [first, ...rest] = workers.keys()
-		if (first === undefined) return {}
+		if (!self && first === undefined) return {}
 		const max = def.subAgents.maxConcurrent
 		const roster = [...workers]
 			.map(([key, w]) => `- ${key}: ${[w.name, w.description].filter(Boolean).join('. ')}`)
 			.join('\n')
+		const description = [
+			self
+				? 'Start subagents. Each is a fresh copy of you, with your tools and connections but none of this conversation, so its task must say everything it needs. Use it for independent or parallel work, or work whose intermediate steps you do not need to see.'
+				: 'Hand tasks to a worker. Each task runs on its own, so give it everything it needs.',
+			'In a chat the tasks run in the background: say what you started, and you will be given each result when it arrives.',
+			roster &&
+				(self
+					? `Set worker only when one of these specialists fits better than a copy of you:\n${roster}`
+					: `Workers:\n${roster}`),
+		]
+			.filter(Boolean)
+			.join(' ')
+		const tasks = z
+			.array(z.string().min(1))
+			.min(1)
+			.max(max)
+			.describe(`Up to ${max} independent tasks to run in parallel`)
+		const inputSchema: z.ZodType<{ worker?: string; tasks: string[] }> =
+			first === undefined
+				? z.object({ tasks })
+				: z.object({
+						worker: self ? z.enum([first, ...rest]).optional() : z.enum([first, ...rest]),
+						tasks,
+					})
 		return {
 			delegate: tool({
-				description: `Hand tasks to a worker. Each task runs on its own, so give it everything it needs. In a chat the tasks run in the background: say what you started, and you will be given each result when it arrives. Workers:\n${roster}`,
-				inputSchema: z.object({
-					worker: z.enum([first, ...rest]),
-					tasks: z
-						.array(z.string().min(1))
-						.min(1)
-						.max(max)
-						.describe(`Up to ${max} independent tasks to run in parallel`),
-				}),
+				description,
+				inputSchema,
 				execute: async (input, execOptions) => {
-					const worker = workers.get(input.worker)!
+					const worker = input.worker === undefined ? undefined : workers.get(input.worker)
+					const wrap = worker?.wrap ?? self
+					if (!wrap) throw new Error('Name a worker to delegate to')
 					const batch = input.tasks.length > 1
 					return this.#delegate({
 						def,
 						tasks: input.tasks.map((task, index) => ({
-							input: worker.wrap(task),
-							name: batch ? `${worker.name} #${index + 1}` : worker.name,
+							input: wrap(task),
+							name: worker
+								? batch
+									? `${worker.name} #${index + 1}`
+									: worker.name
+								: taskTitle(task),
 						})),
 						batch,
 						detached: this.#canRunInBackground() ? subAgentDetachedConfig(def) : undefined,
@@ -3639,13 +3796,15 @@ export class HareChat extends VoiceThink<Env> {
 					})
 				},
 			}),
-			stop_task: tool({
-				description: 'Stop a background task that is still running, by its runId.',
-				inputSchema: z.object({ runId: z.string().min(1) }),
-				execute: async ({ runId }) => {
-					await this.cancelTask(runId)
-					return { runId, status: 'stopped' }
-				},
+			...(!this.#readSubAgentIdentity() && {
+				stop_task: tool({
+					description: 'Stop a background task that is still running, by its runId.',
+					inputSchema: z.object({ runId: z.string().min(1) }),
+					execute: async ({ runId }) => {
+						await this.cancelTask(runId)
+						return { runId, status: 'stopped' }
+					},
+				}),
 			}),
 		}
 	}
@@ -4454,15 +4613,20 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	override async onChatResponse(result: ChatResponseResult) {
+		let hookFailed = false
+		const reportHookFailure = (error: unknown) => {
+			hookFailed = true
+			this.#reportPostTurnFailure('hook', error)
+		}
 		try {
 			await super.onChatResponse(result)
 		} catch (error) {
-			this.#reportPostTurnFailure('hook', error)
+			reportHookFailure(error)
 		}
 		try {
 			this.#updateRun(result.requestId, { status: result.status })
 		} catch (error) {
-			this.#reportPostTurnFailure('hook', error)
+			reportHookFailure(error)
 		}
 		try {
 			this.#billing.delete(result.requestId)
@@ -4485,8 +4649,9 @@ export class HareChat extends VoiceThink<Env> {
 				structuredJson,
 			})
 		} catch (error) {
-			this.#reportPostTurnFailure('hook', error)
+			reportHookFailure(error)
 		}
+		if (!hookFailed) this.#postTurnErrors.resolve('hook')
 		// A background task's reply is not the answer to anything said, so a call hears it only from here.
 		const asked = this.messages.filter((m) => m.role === 'user').at(-1)?.metadata as
 			{ source?: unknown } | undefined
@@ -4538,6 +4703,7 @@ export class HareChat extends VoiceThink<Env> {
 		const hareHosts = [this.env.HARE_WEB_ORIGIN, this.env.HARE_AGENTS_ORIGIN].filter(
 			(v): v is string => Boolean(v?.trim()),
 		)
+		let failed = false
 		await deliverBoundedPush({
 			db: this.env.DB,
 			userId: this.#identity().userId,
@@ -4545,8 +4711,12 @@ export class HareChat extends VoiceThink<Env> {
 			vapid,
 			hareHosts,
 			pushFetch: (input, init) => this.pushFetch(input, init),
-			onFailure: (failure) => this.#reportPostTurnFailure('push', failure),
+			onFailure: (failure) => {
+				failed = true
+				this.#reportPostTurnFailure('push', failure)
+			},
 		})
+		if (!failed) this.#postTurnErrors.resolve('push')
 	}
 
 	/** Runs post-turn work on waitUntil so it never delays the reply or a following turn. */
@@ -4574,6 +4744,12 @@ export class HareChat extends VoiceThink<Env> {
 	@callable()
 	getPostTurnErrors(limit = 20) {
 		return this.#postTurnErrors.list(limit)
+	}
+
+	/** Clears the member's background-failure notice: one kind, or all of them, up to what they saw. */
+	@callable()
+	dismissPostTurnErrors(upTo: number, kind?: PostTurnErrorKind) {
+		this.#postTurnErrors.dismiss(upTo, kind)
 	}
 
 	/** VAPID configuration from Worker env; no-op when unconfigured. */

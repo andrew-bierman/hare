@@ -1,6 +1,5 @@
 // Sign-in by emailed link (Better Auth's magic link plugin). It never opens sign-up on its own: a link
 // goes only to an address that may already sign in, as `canSignInWithEmail` decides.
-import { waitUntil } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
 import { invitation, user } from '@hare/data/auth-schema'
 import { isSelfHosted, takeRateLimitKey } from '@hare/kit'
@@ -93,17 +92,19 @@ export async function canSignInWithEmail(options: {
 	return Boolean(invite)
 }
 
-function inBackground(work: Promise<unknown>) {
-	try {
-		waitUntil(work)
-	} catch {
-		// Outside a request there is nothing to outlive; the work is already running.
-	}
-}
+/**
+ * Keeps work alive past the response. The Worker passes its own `waitUntil`: this module is also loaded
+ * by the E2E seed under Node, which cannot import `cloudflare:workers`.
+ */
+export type WaitUntil = (work: Promise<unknown>) => void
 
 /** The Better Auth plugin: `POST /sign-in/magic-link` and `GET /magic-link/verify`. */
-export function emailSignIn(options: { env: EmailSignInEnv; launched: boolean }) {
-	const { env, launched } = options
+export function emailSignIn(options: {
+	env: EmailSignInEnv
+	launched: boolean
+	waitUntil?: WaitUntil
+}) {
+	const { env, launched, waitUntil } = options
 	const expiresIn = emailLinkTtlSeconds(env)
 	const minutes = Math.round(expiresIn / 60)
 	return magicLink({
@@ -120,22 +121,22 @@ export function emailSignIn(options: { env: EmailSignInEnv; launched: boolean })
 					message: 'Too many tries for this address. Wait a minute and try again.',
 				})
 			// Checked and sent after the response, which is the same whether or not a link goes out.
-			inBackground(
-				(async () => {
-					if (!(await canSignInWithEmail({ env, launched, email: to }))) return
-					await sendMail({
-						env,
-						mail: linkMail({
-							to,
-							subject: 'Your Hare sign-in link',
-							intro: 'Use this link to sign in to Hare.',
-							linkLabel: 'Sign in to Hare',
-							url,
-							outro: `It works once and stops working after ${minutes} minutes. If you did not ask for it, you can ignore this email.`,
-						}),
-					})
-				})().catch((error) => console.error('Could not send a sign-in link', error)),
-			)
+			const delivery = (async () => {
+				if (!(await canSignInWithEmail({ env, launched, email: to }))) return
+				await sendMail({
+					env,
+					mail: linkMail({
+						to,
+						subject: 'Your Hare sign-in link',
+						intro: 'Use this link to sign in to Hare.',
+						linkLabel: 'Sign in to Hare',
+						url,
+						outro: `It works once and stops working after ${minutes} minutes. If you did not ask for it, you can ignore this email.`,
+					}),
+				})
+			})().catch((error) => console.error('Could not send a sign-in link', error))
+			// Without one there is no response to outlive; the work is already running.
+			waitUntil?.(delivery)
 		},
 	})
 }

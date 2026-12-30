@@ -65,9 +65,11 @@ describe('sub-agent definitions', () => {
 
 	it('gives an inline worker no MCP servers, background tools or reminders', () => {
 		const child = asSubAgentDefinition(parent, {
-			name: 'researcher',
-			instructions: 'Search.',
-			toolsAllowlist: ['toolSearch', 'reminders'],
+			worker: {
+				name: 'researcher',
+				instructions: 'Search.',
+				toolsAllowlist: ['toolSearch', 'reminders'],
+			},
 		})
 		expect(child.mcp.servers).toEqual([])
 		expect(child.tools.async).toMatchObject({ enabled: false, tools: [] })
@@ -75,7 +77,7 @@ describe('sub-agent definitions', () => {
 	})
 
 	it('keeps a declared sub-agent its own MCP servers but nothing that reports after it ends', () => {
-		const child = asSubAgentDefinition(parent, undefined)
+		const child = asSubAgentDefinition(parent)
 		expect(child.mcp.servers).toHaveLength(1)
 		expect(child.tools.async.enabled).toBe(false)
 		expect(child.tools.reminders).toBe(false)

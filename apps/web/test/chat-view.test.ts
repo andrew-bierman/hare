@@ -74,13 +74,13 @@ describe('chat view', () => {
 	})
 
 	it('surfaces timeout, rate-limit, and gateway errors clearly instead of collapsing them', () => {
-		expect(chatErrorText('WebSocket closed mid-stream')).toContain('closed mid-reply')
-		expect(chatErrorText('cf-aig-request-timeout: 408 Request Timeout')).toContain('timed out')
+		expect(chatErrorText('WebSocket closed mid-stream')).toContain('connection dropped')
+		expect(chatErrorText('cf-aig-request-timeout: 408 Request Timeout')).toContain('took too long')
 		expect(chatErrorText('The model timed out before answering (504 Gateway Timeout)')).toContain(
-			'timed out',
+			'took too long',
 		)
-		expect(chatErrorText('429 Too Many Requests')).toContain('rate-limited')
-		expect(chatErrorText('502 Bad Gateway from AI Gateway')).toContain('upstream model provider')
+		expect(chatErrorText('429 Too Many Requests')).toContain('Too many requests')
+		expect(chatErrorText('502 Bad Gateway from AI Gateway')).toContain('AI service')
 		expect(chatErrorText('unexpected internal bug')).toBe(
 			'Something went wrong on our side. Try again in a moment.',
 		)

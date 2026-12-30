@@ -269,11 +269,15 @@ export async function catalogProblem(options: {
 	const tts = isLiveMode ? undefined : catalog.tts.find((m) => m.id === def.voice.tts.model)
 	const stt = isLiveMode ? undefined : catalog.stt.find((m) => m.id === def.voice.stt.model)
 	// A model the catalog does not list can only run on the organization's own key for its provider.
+	const subModel = def.subAgents.ephemeral.model
+	const unlistedSubModel =
+		subModel !== 'inherit' && !catalog.chat.some((m) => m.id === subModel) ? subModel : null
 	const byokProviders =
-		chat && fallback && (!isLiveMode ? tts && stt : false)
+		chat && fallback && !unlistedSubModel && (!isLiveMode ? tts && stt : false)
 			? byokProvidersOf([])
 			: (options.byokProviders ?? (await byokProvidersForOrg(options.db, options.organizationId)))
 	const unlisted = [
+		unlistedSubModel && ({ kind: 'chat', modelId: unlistedSubModel, name: 'subagent' } as const),
 		!chat && ({ kind: 'chat', modelId: def.model.id } as const),
 		!fallback && ({ kind: 'chat', modelId: def.model.fallbackId, name: 'fallback' } as const),
 		...(isLiveMode

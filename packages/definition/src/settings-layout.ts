@@ -1,7 +1,7 @@
 import type { CatalogModel } from './api-v1'
 import { compactionSummary, effectiveCompaction } from './compaction'
 import { subrequestBudgetSummary, type TurnSubrequestBudget } from './turn-budget'
-import { effortLabel } from './effort'
+import { effortLabel, summaryEffort } from './effort'
 import { maskEndpointCredentials } from './mcp-url'
 import {
 	type NumericRecommendation,
@@ -45,7 +45,8 @@ export type CatalogKind = 'chat' | 'tts' | 'stt' | 'live'
 
 type FieldSource =
 	| { kind: 'schema' }
-	| { kind: 'catalog'; catalog: CatalogKind }
+	/** `inherit` adds the option of the agent's own model, stored as the string `inherit`. */
+	| { kind: 'catalog'; catalog: CatalogKind; inherit?: true }
 	| { kind: 'speaker'; catalog?: 'tts' | 'live' }
 	| { kind: 'effort' }
 	/** A read-only line: the value is not editable in this client, so it is stated, not bound. */
@@ -144,11 +145,15 @@ export function modelFieldWarning(
  * fallback is the chat model). The chat model's own effort is shown on the reasoning-effort field.
  */
 function fallbackHint(context: LayoutContext): string {
-	const { definition, sent } = context
+	const { definition, sent, catalog } = context
 	const same = definition.model.fallbackId === definition.model.id
+	const fallbackEfforts =
+		catalog.chat.find((m) => m.id === definition.model.fallbackId)?.efforts ?? []
+	const summary = summaryEffort({ id: definition.model.fallbackId, efforts: fallbackEfforts })
 	return (
 		'Answers when the chat model fails or times out, and writes compaction summaries.' +
 		` Reasoning effort sent: ${effortLabel(sent.fallback)}.` +
+		` Compaction summary effort: ${effortLabel(summary)}.` +
 		(same
 			? ' Same as the chat model, so no fallback leg runs.'
 			: ' A chat model on your own key (BYOK) falls back only to a model that is also on your own key, never to Hare credits.')
@@ -261,14 +266,14 @@ function voiceKeytermsHint(context: LayoutContext): string {
 	return `Names or jargon that bias speech-to-text recognition. Up to 100 terms, 1–50 characters each. Changes apply from the next call after saving. Effective: ${effective}.`
 }
 
-/** Lists sibling agents in the org by name and ID so native pickers map IDs to names cleanly. */
+/** States whether copies are on, and names the agents offered as specialists so pickers can map IDs. */
 function subAgentsFooter(context: LayoutContext): string {
-	const base =
-		'Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1).'
+	const { ephemeral } = context.definition.subAgents
+	const base = ephemeral.enabled
+		? 'This agent starts subagents, copies of itself, whenever a task calls for one. No other agent is needed; specialists are optional.'
+		: 'Copies are off: this agent can only hand work to the specialists and inline workers listed here.'
 	const siblings = context.availableSubAgents ?? []
-	if (siblings.length === 0) {
-		return `${base} Create another agent in this organization to delegate to it.`
-	}
+	if (siblings.length === 0) return base
 	const roster = siblings.map((agent) => `${agent.name} (${agent.id})`).join(', ')
 	return `${base} Available agents: ${roster}.`
 }
@@ -641,9 +646,24 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 				footer: subAgentsFooter,
 				fields: [
 					{
+						path: 'subAgents.ephemeral.enabled',
+						label: 'Subagents',
+						hint: 'Let this agent start copies of itself for a task, with the same model, tools, connections and limits. Tasks run in the background from a chat, and inside the turn on calls and API runs.',
+					},
+					{
+						path: 'subAgents.ephemeral.model',
+						label: 'Subagent model',
+						source: { kind: 'catalog', catalog: 'chat', inherit: true },
+					},
+					{
+						path: 'subAgents.ephemeral.maxDepth',
+						label: 'Subagent depth',
+						hint: '1: subagents cannot start their own. 2: they can, one level further, within the same per-request limit.',
+					},
+					{
 						path: 'subAgents.agents',
-						label: 'Sub-agents',
-						hint: 'Sibling agents this agent may delegate to (up to 20). Tasks run in the background from a chat, and inside the turn on calls and API runs.',
+						label: 'Specialist agents',
+						hint: 'Optional: other agents in this organization to delegate to, each with its own settings (up to 20).',
 					},
 					{
 						path: 'subAgents.workers',
@@ -821,6 +841,15 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						path: 'voice.plainSpeech',
 						label: 'Plain speech',
 						hint: 'Strip markdown and emoji before speaking.',
+					},
+					{
+						path: 'voice.replySpeech',
+						label: 'Reply speech',
+						hint: 'Speak each sentence as it is written, or wait until the whole reply is written before speaking.',
+						options: {
+							sentence: 'Sentence by sentence',
+							reply: 'Whole reply',
+						},
 					},
 					{
 						path: 'voice.minTranscriptChars',

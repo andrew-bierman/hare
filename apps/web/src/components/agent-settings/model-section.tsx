@@ -7,16 +7,19 @@ import {
 	effectivePromptCaching,
 	effectiveSampling,
 	effortLabel,
+	modelProviderOf,
 	hasRecommendationDiff,
 	overflowWarningForField,
 	promptCachingLabel,
 	recommendationForField,
 	recommendationHint,
 	recommendModelSettings,
+	summaryEffort,
 } from '@hare/definition'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { SettingsSection } from '@/components/settings-groups'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
 	Field,
@@ -27,6 +30,13 @@ import {
 	FieldTitle,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import {
+	countCustomizedSamplingFields,
+	matchingSamplingPreset,
+	SAMPLING_PRESETS,
+	samplingPresetValues,
+	type SamplingPreset,
+} from '@/lib/authoring-ux'
 import type { OrgByok } from '@/lib/byok'
 import { EffortField, ModelPicker } from './model-pickers'
 import { ProviderOptionsFieldView, StopSequencesFieldView } from './sampling-fields'
@@ -141,6 +151,14 @@ export const ModelSection = memo(function ModelSection({
 		form.setFieldValue('model.sampling.frequencyPenalty', null)
 		form.setFieldValue('model.sampling.seed', null)
 	}, [form])
+	const applySamplingPreset = useCallback(
+		(preset: SamplingPreset) => {
+			const values = samplingPresetValues(preset, form.getFieldValue('model.id'))
+			form.setFieldValue('model.sampling.temperature', values.temperature)
+			form.setFieldValue('model.sampling.topP', values.topP)
+		},
+		[form],
+	)
 	return (
 		<SettingsSection
 			title="Model"
@@ -168,6 +186,12 @@ export const ModelSection = memo(function ModelSection({
 														},
 														options.chat,
 													),
+												)}. Compaction summary effort: ${effortLabel(
+													summaryEffort({
+														id: model.fallbackId,
+														efforts:
+															options.chat.find((m) => m.id === model.fallbackId)?.efforts ?? [],
+													}),
 												)}.${model.fallbackId === model.id ? ' Same as the chat model, so no fallback leg runs.' : ''}`}
 												value={field.state.value}
 												models={options.chat}
@@ -229,26 +253,59 @@ export const ModelSection = memo(function ModelSection({
 										contextWindow: fallbackModel?.contextWindow ?? null,
 										sampling,
 									}).effective
-									const hasCustomSampling = SAMPLING_FIELDS.some(
-										(item) => sampling[item.key] !== null,
-									)
+									const customSamplingCount = countCustomizedSamplingFields(sampling)
+									const activePresetId = matchingSamplingPreset(sampling, modelId)
 									return (
 										<>
 											<FieldSeparator />
 											<div className="flex flex-col gap-3">
 												<div className="flex flex-wrap items-start justify-between gap-2">
 													<div>
-														<FieldTitle>Sampling</FieldTitle>
+														<div className="flex flex-wrap items-center gap-1.5">
+															<FieldTitle>Sampling</FieldTitle>
+															{customSamplingCount > 0 && (
+																<Badge variant="secondary" className="text-[10px] tabular-nums">
+																	{customSamplingCount} customized
+																</Badge>
+															)}
+														</div>
 														<FieldDescription>
 															Leave blank for the provider's default. Applies to the chat and
 															fallback models.
 														</FieldDescription>
 													</div>
-													{!disabled && hasCustomSampling && (
+													{!disabled && customSamplingCount > 0 && (
 														<Button type="button" variant="ghost" size="sm" onClick={resetSampling}>
 															Reset defaults
 														</Button>
 													)}
+												</div>
+												<div
+													className="flex flex-wrap items-center gap-1.5"
+													role="group"
+													aria-label="Sampling presets"
+												>
+													{SAMPLING_PRESETS.map((preset) => {
+														const active = activePresetId === preset.id
+														return (
+															<Button
+																key={preset.id}
+																type="button"
+																size="xs"
+																variant={active ? 'secondary' : 'outline'}
+																aria-pressed={active}
+																title={
+																	modelProviderOf(modelId) === 'anthropic'
+																		? `${preset.description} (Anthropic uses temperature only, up to 1)`
+																		: preset.description
+																}
+																disabled={disabled}
+																onClick={() => applySamplingPreset(preset)}
+															>
+																{preset.label}
+															</Button>
+														)
+													})}
 												</div>
 												<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
 													{SAMPLING_FIELDS.map((item) => {
