@@ -262,10 +262,10 @@ function subAgentsFooter(context: LayoutContext): string {
 		'Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1).'
 	const siblings = context.availableSubAgents ?? []
 	if (siblings.length === 0) {
-		return `${base} Create another agent in this organization to delegate to it. Milestones are configured on the web.`
+		return `${base} Create another agent in this organization to delegate to it.`
 	}
 	const roster = siblings.map((agent) => `${agent.name} (${agent.id})`).join(', ')
-	return `${base} Available agents: ${roster}. Milestones are configured on the web.`
+	return `${base} Available agents: ${roster}.`
 }
 
 /** OTLP tracing section footer: states the effective tracing target and payload mode. */
@@ -639,14 +639,8 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					},
 					{
 						path: 'subAgents.threadMaxSpawns',
-						label: 'Max spawns per thread',
-						hint: 'Maximum total sub-agent spawns allowed per parent thread (0 disables; 1–200).',
-					},
-					{
-						path: 'subAgents.threadBudgetUsd',
-						label: 'Thread sub-agent budget (USD)',
-						hint: 'Optional per-thread USD ceiling for sub-agent fan-out. Leave empty for no separate cap.',
-						step: 0.5,
+						label: 'Max sub-agent runs per turn',
+						hint: 'How many sub-agent runs one turn may start (0 means no limit; 1–200).',
 					},
 					{
 						path: 'subAgents.maxBudgetMs',

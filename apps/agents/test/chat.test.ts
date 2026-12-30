@@ -2222,6 +2222,43 @@ describe('Sub-agents', () => {
 		expect(parentCharges[0].parentAgentId).toBeNull()
 	})
 
+	const worker = (overrides: Record<string, unknown> = {}) => ({
+		subAgents: {
+			workers: [{ name: 'scout', description: 'Looks things up', ...overrides }],
+			maxConcurrent: 2,
+			threadMaxSpawns: 2,
+		},
+	})
+
+	const spawn = (tasks: string[]) => `${TOOL_CALL_PREFIX}spawn_scout:${JSON.stringify({ tasks })}`
+
+	it('files every run of a batch under its tool call, and counts the limit per turn', async () => {
+		const parentId = await seedNamed('Lead', worker())
+		const { ws, frames } = await connect(parentId)
+
+		for (let turn = 0; turn < 2; turn++) {
+			frames.length = 0
+			await done(frames, sendChat(ws, spawn(['one', 'two'])).request)
+			const started = frames
+				.filter((f) => f.type === 'agent-tool-event')
+				.map((f) => f as { parentToolCallId?: string; event: { kind: string; runId: string } })
+				.filter((f) => f.event.kind === 'started')
+			expect(started).toHaveLength(2)
+			const [call] = new Set(started.map((f) => f.parentToolCallId))
+			expect(started.map((f) => f.event.runId).sort()).toEqual([
+				`agent-tool:${call}:0`,
+				`agent-tool:${call}:1`,
+			])
+		}
+		ws.close()
+	})
+
+	it('refuses a batch larger than the concurrency limit', async () => {
+		const parentId = await seedNamed('Lead', worker({ maxConcurrent: 5 }))
+		const reply = await ask(parentId, spawn(['one', 'two', 'three']))
+		expect(reply).not.toContain('"status":"completed"')
+	})
+
 	it('dispatches a background sub-agent, finishes parent turn first, and posts completion once', async () => {
 		const childId = await seedNamed('Worker')
 		const parentId = await seedNamed('Boss', {
@@ -2406,7 +2443,7 @@ describe('Sub-agents', () => {
 			parentId,
 			`${TOOL_CALL_PREFIX}ask_capped:${JSON.stringify({ task: 'should be refused' })}`,
 		)
-		expect(reply).toContain('"ok":false')
+		expect(reply).toMatch(/^Error: /)
 		expect(reply.toLowerCase()).toMatch(/daily spend cap/)
 		expect(await chargesOf(childId)).toEqual([])
 	})
