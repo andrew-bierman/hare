@@ -4,7 +4,7 @@ import type { AgentDefinition } from '@hare/definition'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
 import { ExternalLinkIcon, PlusIcon, Trash2Icon } from 'lucide-react'
-import { type ReactNode, useMemo, useState } from 'react'
+import { memo, type ReactNode, useCallback, useMemo, useState } from 'react'
 import { SettingsSection } from '@/components/settings-groups'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -124,10 +124,95 @@ export function SubAgentsSettings({
 	)
 }
 
+const SubAgentRow = memo(function SubAgentRow({
+	agentId,
+	target,
+	agentsLoaded,
+	disabled,
+	onRemove,
+}: {
+	agentId: string
+	target: DelegatedAgentInfo | undefined
+	agentsLoaded: boolean
+	disabled: boolean
+	onRemove: (agentId: string) => void
+}) {
+	const displayName = target?.name ?? agentId
+	const isPaused = Boolean(target && target.status !== 'active')
+	const isMissing = Boolean(agentsLoaded && !target)
+
+	return (
+		<Item variant="outline" size="sm">
+			<ItemContent className="min-w-0">
+				<ItemTitle className="flex flex-wrap items-center gap-1.5">
+					<span
+						className={cn(
+							'size-2 shrink-0 rounded-full',
+							isMissing ? 'bg-destructive' : isPaused ? 'bg-amber-500' : 'bg-emerald-500',
+						)}
+						aria-hidden="true"
+					/>
+					<span>{displayName}</span>
+					{isPaused && (
+						<Badge
+							variant="outline"
+							className="border-amber-500/50 text-[10px] text-amber-700 dark:text-amber-300"
+						>
+							Paused
+						</Badge>
+					)}
+					{isMissing && (
+						<Badge variant="destructive" className="text-[10px]">
+							Unavailable
+						</Badge>
+					)}
+					{target?.modelId && (
+						<Badge variant="outline" className="max-w-48 truncate font-mono text-[10px]">
+							{target.modelId}
+						</Badge>
+					)}
+				</ItemTitle>
+				<ItemDescription>
+					{isPaused
+						? 'This sub-agent is paused and cannot accept delegated work until resumed.'
+						: isMissing
+							? 'This agent is no longer available in this organization.'
+							: 'Works in the background from the chat, and answers inside calls and API runs.'}
+				</ItemDescription>
+			</ItemContent>
+			<ItemActions>
+				{target && (
+					<Button
+						asChild
+						variant="ghost"
+						size="icon-sm"
+						aria-label={`Open chat with ${displayName}`}
+						title={`Open chat with ${displayName}`}
+					>
+						<Link to="/chat/$agentId" params={{ agentId }}>
+							<ExternalLinkIcon className="size-3.5" />
+						</Link>
+					</Button>
+				)}
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					disabled={disabled}
+					aria-label={`Remove ${displayName}`}
+					onClick={() => onRemove(agentId)}
+				>
+					<Trash2Icon />
+				</Button>
+			</ItemActions>
+		</Item>
+	)
+})
+
 /**
  * Sub-agents settings: pick other org agents to delegate to (up to 20).
  */
-function SubAgentsSection({
+const SubAgentsSection = memo(function SubAgentsSection({
 	currentAgentId,
 	disabled,
 	value,
@@ -159,6 +244,7 @@ function SubAgentsSection({
 		[allOrgAgents],
 	)
 	const entries = value.agents
+	const agentsLoaded = Boolean(orgAgentsQuery.data)
 	const taken = useMemo(() => new Set(entries.map((e) => e.agentId)), [entries])
 	const available = useMemo(() => agentsList.filter((a) => !taken.has(a.id)), [agentsList, taken])
 	const summary = useMemo(
@@ -166,9 +252,18 @@ function SubAgentsSection({
 			summarizeDelegationFleet({
 				entries,
 				agentsById,
-				agentsLoaded: Boolean(orgAgentsQuery.data),
+				agentsLoaded,
 			}),
-		[entries, agentsById, orgAgentsQuery.data],
+		[entries, agentsById, agentsLoaded],
+	)
+	const handleRemove = useCallback(
+		(agentId: string) => {
+			onChange({
+				...value,
+				agents: value.agents.filter((e) => e.agentId !== agentId),
+			})
+		},
+		[onChange, value],
 	)
 	const add = () => {
 		if (!selectedId || taken.has(selectedId) || entries.length >= MAX_SUB_AGENTS) return
@@ -191,90 +286,16 @@ function SubAgentsSection({
 				/>
 				{entries.length > 0 && (
 					<ItemGroup className="gap-2.5">
-						{entries.map((entry) => {
-							const target = agentsById.get(entry.agentId)
-							const displayName = target?.name ?? entry.agentId
-							const isPaused = Boolean(target && target.status !== 'active')
-							const isMissing = Boolean(orgAgentsQuery.data && !target)
-							return (
-								<Item key={entry.agentId} variant="outline" size="sm">
-									<ItemContent className="min-w-0">
-										<ItemTitle className="flex flex-wrap items-center gap-1.5">
-											<span
-												className={cn(
-													'size-2 shrink-0 rounded-full',
-													isMissing
-														? 'bg-destructive'
-														: isPaused
-															? 'bg-amber-500'
-															: 'bg-emerald-500',
-												)}
-												aria-hidden="true"
-											/>
-											<span>{displayName}</span>
-											{isPaused && (
-												<Badge
-													variant="outline"
-													className="border-amber-500/50 text-[10px] text-amber-700 dark:text-amber-300"
-												>
-													Paused
-												</Badge>
-											)}
-											{isMissing && (
-												<Badge variant="destructive" className="text-[10px]">
-													Unavailable
-												</Badge>
-											)}
-											{target?.modelId && (
-												<Badge
-													variant="outline"
-													className="max-w-48 truncate font-mono text-[10px]"
-												>
-													{target.modelId}
-												</Badge>
-											)}
-										</ItemTitle>
-										<ItemDescription>
-											{isPaused
-												? 'This sub-agent is paused and cannot accept delegated work until resumed.'
-												: isMissing
-													? 'This agent is no longer available in this organization.'
-													: 'Works in the background from the chat, and answers inside calls and API runs.'}
-										</ItemDescription>
-									</ItemContent>
-									<ItemActions>
-										{target && (
-											<Button
-												asChild
-												variant="ghost"
-												size="icon-sm"
-												aria-label={`Open chat with ${displayName}`}
-												title={`Open chat with ${displayName}`}
-											>
-												<Link to="/chat/$agentId" params={{ agentId: entry.agentId }}>
-													<ExternalLinkIcon className="size-3.5" />
-												</Link>
-											</Button>
-										)}
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-sm"
-											disabled={disabled}
-											aria-label={`Remove ${displayName}`}
-											onClick={() =>
-												onChange({
-													...value,
-													agents: entries.filter((e) => e.agentId !== entry.agentId),
-												})
-											}
-										>
-											<Trash2Icon />
-										</Button>
-									</ItemActions>
-								</Item>
-							)
-						})}
+						{entries.map((entry) => (
+							<SubAgentRow
+								key={entry.agentId}
+								agentId={entry.agentId}
+								target={agentsById.get(entry.agentId)}
+								agentsLoaded={agentsLoaded}
+								disabled={disabled}
+								onRemove={handleRemove}
+							/>
+						))}
 					</ItemGroup>
 				)}
 				{entries.length < MAX_SUB_AGENTS && (
@@ -317,4 +338,4 @@ function SubAgentsSection({
 			{problem && <FieldError>{problem}</FieldError>}
 		</SettingsSection>
 	)
-}
+})

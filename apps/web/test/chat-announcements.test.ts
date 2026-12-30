@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
+	countWords,
 	deriveNextChatAnnouncement,
 	formatCompletedReplyAnnouncement,
 } from '../src/lib/chat-announcements'
+
+describe('countWords', () => {
+	it('counts ASCII and Unicode whitespace-delimited words without splitting', () => {
+		expect(countWords('')).toBe(0)
+		expect(countWords('   \t\r\n\u00a0  ')).toBe(0)
+		expect(countWords('Done')).toBe(1)
+		expect(countWords('  Hello\t\tworld\n\nagain\u00a0today  ')).toBe(4)
+	})
+})
 
 describe('formatCompletedReplyAnnouncement', () => {
 	it('announces the agent name and word count without duplicating message text', () => {

@@ -13,7 +13,7 @@ import {
 	SearchIcon,
 	SparklesIcon,
 } from 'lucide-react'
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { SkillEditorCard } from '@/components/agent-skill-editor'
 import { LoadError } from '@/components/load-error'
@@ -39,7 +39,9 @@ import {
 } from '@/lib/skills-webhooks-ux'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
-export function AgentSkills({
+const EMPTY_SKILLS: AgentSkillDto[] = []
+
+export const AgentSkills = memo(function AgentSkills({
 	orgId,
 	agentId,
 	canEdit,
@@ -55,13 +57,15 @@ export function AgentSkills({
 	const [editingSlug, setEditingSlug] = useState<string | null>(null)
 	const queryClient = useQueryClient()
 	const query = useQuery(agentSkillsQuery(orgId, agentId, filter))
-	const invalidate = () =>
-		queryClient.invalidateQueries({ queryKey: ['agents', orgId, agentId, 'skills'] })
+	const invalidate = useCallback(
+		() => queryClient.invalidateQueries({ queryKey: ['agents', orgId, agentId, 'skills'] }),
+		[agentId, orgId, queryClient],
+	)
 
 	const archive = useMutation({
 		mutationFn: (slug: string) => archiveAgentSkillRequest({ orgId, agentId, slug }),
 		onSuccess: async ({ slug }) => {
-			if (editingSlug === slug) setEditingSlug(null)
+			setEditingSlug((cur) => (cur === slug ? null : cur))
 			toast.success(`Archived /${slug}`)
 			await invalidate()
 		},
@@ -83,7 +87,19 @@ export function AgentSkills({
 		onError: (error) => toast.error(error.message),
 	})
 
-	const skills = useMemo(() => query.data?.skills ?? [], [query.data?.skills])
+	const { mutate: archiveSkill } = archive
+	const { mutate: restoreSkill } = restore
+	const handleEditSkill = useCallback((slug: string) => {
+		setCreating(false)
+		setEditingSlug(slug)
+	}, [])
+	const handleArchiveSkill = useCallback((slug: string) => archiveSkill(slug), [archiveSkill])
+	const handleRestoreSkill = useCallback(
+		(skill: AgentSkillDto) => restoreSkill(skill),
+		[restoreSkill],
+	)
+
+	const skills = query.data?.skills ?? EMPTY_SKILLS
 	const authorCounts = useMemo(() => countSkillsByAuthor(skills), [skills])
 	const visibleSkills = useMemo(
 		() => filterSkills(skills, { query: searchQuery, author: authorFilter }),
@@ -246,12 +262,9 @@ export function AgentSkills({
 								canEdit={canEdit}
 								archiving={archive.isPending && archive.variables === skill.slug}
 								restoring={restore.isPending && restore.variables?.slug === skill.slug}
-								onEdit={() => {
-									setCreating(false)
-									setEditingSlug(skill.slug)
-								}}
-								onArchive={() => archive.mutate(skill.slug)}
-								onRestore={() => restore.mutate(skill)}
+								onEdit={handleEditSkill}
+								onArchive={handleArchiveSkill}
+								onRestore={handleRestoreSkill}
 							/>
 						),
 					)}
@@ -259,7 +272,7 @@ export function AgentSkills({
 			)}
 		</FieldSet>
 	)
-}
+})
 
 const SkillRowCard = memo(function SkillRowCard({
 	skill,
@@ -274,14 +287,17 @@ const SkillRowCard = memo(function SkillRowCard({
 	canEdit: boolean
 	archiving: boolean
 	restoring: boolean
-	onEdit: () => void
-	onArchive: () => void
-	onRestore: () => void
+	onEdit: (slug: string) => void
+	onArchive: (slug: string) => void
+	onRestore: (skill: AgentSkillDto) => void
 }) {
 	const [open, setOpen] = useState(false)
 	const { copied, copy } = useCopyFeedback<'cmd' | 'body'>()
-	const lastUsed = skill.lastUsedAt ? formatLocalDate(new Date(skill.lastUsedAt)) : 'Never used'
-	const stats = useMemo(() => skillBodyStats(skill.body), [skill.body])
+	const lastUsed = useMemo(
+		() => (skill.lastUsedAt ? formatLocalDate(new Date(skill.lastUsedAt)) : 'Never used'),
+		[skill.lastUsedAt],
+	)
+	const stats = useMemo(() => (open ? skillBodyStats(skill.body) : null), [open, skill.body])
 
 	return (
 		<Card size="sm">
@@ -315,7 +331,7 @@ const SkillRowCard = memo(function SkillRowCard({
 								<span className="hidden sm:inline">{copied === 'cmd' ? 'Copied' : 'Copy'}</span>
 							</Button>
 							{canEdit && skill.status === 'active' && (
-								<Button type="button" size="xs" variant="ghost" onClick={onEdit}>
+								<Button type="button" size="xs" variant="ghost" onClick={() => onEdit(skill.slug)}>
 									<PencilIcon />
 									<span className="hidden sm:inline">Edit</span>
 								</Button>
@@ -327,7 +343,7 @@ const SkillRowCard = memo(function SkillRowCard({
 										size="xs"
 										variant="ghost"
 										disabled={archiving}
-										onClick={onArchive}
+										onClick={() => onArchive(skill.slug)}
 									>
 										{archiving ? <Spinner /> : <ArchiveIcon />}
 										Archive
@@ -338,7 +354,7 @@ const SkillRowCard = memo(function SkillRowCard({
 										size="xs"
 										variant="outline"
 										disabled={restoring}
-										onClick={onRestore}
+										onClick={() => onRestore(skill)}
 									>
 										{restoring ? <Spinner /> : <RotateCcwIcon />}
 										Restore
@@ -357,9 +373,11 @@ const SkillRowCard = memo(function SkillRowCard({
 				<CollapsibleContent>
 					<CardContent className="space-y-2 pt-2">
 						<div className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
-							<span className="tabular-nums">
-								{stats.lines} {stats.lines === 1 ? 'line' : 'lines'} · {stats.chars} chars
-							</span>
+							{stats && (
+								<span className="tabular-nums">
+									{stats.lines} {stats.lines === 1 ? 'line' : 'lines'} · {stats.chars} chars
+								</span>
+							)}
 							<Button
 								type="button"
 								size="xs"

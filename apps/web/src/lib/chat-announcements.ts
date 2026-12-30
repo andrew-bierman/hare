@@ -10,10 +10,39 @@ export interface ChatAnnouncementSnapshot {
 	agentName: string
 }
 
+function isWhitespaceCode(code: number): boolean {
+	return (
+		code === 32 ||
+		(code >= 9 && code <= 13) ||
+		code === 0xa0 ||
+		code === 0xfeff ||
+		(code >= 0x2000 && code <= 0x200b) ||
+		code === 0x2028 ||
+		code === 0x2029 ||
+		code === 0x3000
+	)
+}
+
+/** Counts whitespace-delimited words in a single allocation-free pass. */
+export function countWords(text: string): number {
+	let words = 0
+	let inWord = false
+	for (let i = 0; i < text.length; i++) {
+		const ws = isWhitespaceCode(text.charCodeAt(i))
+		if (ws) {
+			inWord = false
+		} else if (!inWord) {
+			words += 1
+			inWord = true
+		}
+	}
+	return words
+}
+
 /** Formats a completed assistant reply into a concise screen-reader status without duplicating message text in the DOM. */
 export function formatCompletedReplyAnnouncement(agentName: string, text: string): string {
 	const name = agentName.trim() || 'Agent'
-	const words = text.trim() ? text.trim().split(/\s+/).length : 0
+	const words = countWords(text)
 	return words > 0
 		? `${name} replied (${words} ${words === 1 ? 'word' : 'words'}).`
 		: `${name} replied.`

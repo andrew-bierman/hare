@@ -12,7 +12,7 @@ import {
 	PaperclipIcon,
 	UploadIcon,
 } from 'lucide-react'
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import {
 	Attachment,
 	AttachmentInfo,
@@ -125,7 +125,53 @@ export function ChatDropOverlay({ visible }: { visible: boolean }) {
 	)
 }
 
-function ImageAttachmentCard({
+export interface FilePartEntry {
+	part: FileUIPart
+	index: number
+}
+
+export interface PartitionedFileEntries {
+	images: FilePartEntry[]
+	audio: FilePartEntry[]
+	files: Array<FilePartEntry & { kind: ReturnType<typeof attachmentDisplayKind> }>
+}
+
+/** Partitions file message parts into images, audio, and downloadable files in a single pass. */
+export function partitionFileEntries(entries: readonly MessagePartEntry[]): PartitionedFileEntries {
+	const images: FilePartEntry[] = []
+	const audio: FilePartEntry[] = []
+	const files: Array<FilePartEntry & { kind: ReturnType<typeof attachmentDisplayKind> }> = []
+	for (const entry of entries) {
+		if (entry.part.type !== 'file') continue
+		const part = entry.part
+		const kind = attachmentDisplayKind(part.mediaType, part.filename)
+		if (kind === 'image') {
+			images.push({ part, index: entry.index })
+		} else if (kind === 'audio') {
+			audio.push({ part, index: entry.index })
+		} else {
+			files.push({ part, index: entry.index, kind })
+		}
+	}
+	return { images, audio, files }
+}
+
+function areMessageFileAttachmentPropsEqual(
+	prev: { messageId: string; entries: readonly MessagePartEntry[]; alignEnd: boolean },
+	next: { messageId: string; entries: readonly MessagePartEntry[]; alignEnd: boolean },
+): boolean {
+	if (prev.messageId !== next.messageId || prev.alignEnd !== next.alignEnd) return false
+	if (prev.entries === next.entries) return true
+	if (prev.entries.length !== next.entries.length) return false
+	for (let i = 0; i < prev.entries.length; i++) {
+		const a = prev.entries[i]
+		const b = next.entries[i]
+		if (!a || !b || a.index !== b.index || a.part !== b.part) return false
+	}
+	return true
+}
+
+const ImageAttachmentCard = memo(function ImageAttachmentCard({
 	part,
 	onPreview,
 }: {
@@ -174,10 +220,10 @@ function ImageAttachmentCard({
 			</div>
 		</div>
 	)
-}
+})
 
 /** Renders a contiguous group of `file` parts in a chat message (thumbnails, audio, file cards). */
-export function MessageFileAttachments({
+export const MessageFileAttachments = memo(function MessageFileAttachments({
 	messageId,
 	entries,
 	alignEnd,
@@ -188,19 +234,7 @@ export function MessageFileAttachments({
 }) {
 	const [previewImage, setPreviewImage] = useState<FileUIPart | null>(null)
 	const [previewTextFile, setPreviewTextFile] = useState<FileUIPart | null>(null)
-	const fileEntries = entries.filter(
-		(entry): entry is { part: FileUIPart; index: number } => entry.part.type === 'file',
-	)
-	const images = fileEntries.filter(
-		({ part }) => attachmentDisplayKind(part.mediaType, part.filename) === 'image',
-	)
-	const audio = fileEntries.filter(
-		({ part }) => attachmentDisplayKind(part.mediaType, part.filename) === 'audio',
-	)
-	const files = fileEntries.filter(({ part }) => {
-		const kind = attachmentDisplayKind(part.mediaType, part.filename)
-		return kind !== 'image' && kind !== 'audio'
-	})
+	const { images, audio, files } = useMemo(() => partitionFileEntries(entries), [entries])
 
 	return (
 		<div className={cn('flex flex-col gap-2', alignEnd && 'items-end')}>
@@ -233,11 +267,10 @@ export function MessageFileAttachments({
 
 			{files.length > 0 && (
 				<Attachments variant="inline" className={cn(alignEnd && 'justify-end')}>
-					{files.map(({ part, index }) => {
+					{files.map(({ part, index, kind }) => {
 						const key = `${messageId}-file-${index}`
 						const data = { ...part, id: key }
 						const label = getAttachmentLabel(data)
-						const kind = attachmentDisplayKind(part.mediaType, part.filename)
 						const downloadHref = fileDownloadUrl(part.url)
 						const canPreviewText =
 							Boolean(part.url) &&
@@ -295,40 +328,47 @@ export function MessageFileAttachments({
 				</Attachments>
 			)}
 
-			<Dialog
-				open={previewImage !== null}
-				onOpenChange={(open) => {
-					if (!open) setPreviewImage(null)
-				}}
-			>
-				<DialogContent className="sm:max-w-3xl">
-					<DialogHeader>
-						<DialogTitle className="truncate pr-8">
-							{previewImage?.filename ?? 'Image preview'}
-						</DialogTitle>
-						<DialogDescription className="sr-only">Full-size image attachment</DialogDescription>
-					</DialogHeader>
-					{previewImage?.url && (
-						<div className="flex flex-col items-center gap-3">
-							<img
-								src={previewImage.url}
-								alt={previewImage.filename ?? 'Attachment'}
-								className="max-h-[70vh] w-auto rounded-lg object-contain"
-							/>
-							<div className="flex w-full justify-end">
-								<Button asChild size="sm" variant="outline">
-									<a
-										href={fileDownloadUrl(previewImage.url)}
-										download={previewImage.filename ?? 'image'}
-									>
-										<DownloadIcon /> Download
-									</a>
-								</Button>
+			{previewImage && (
+				<Dialog
+					open
+					onOpenChange={(open) => {
+						if (!open) setPreviewImage(null)
+					}}
+				>
+					<DialogContent className="sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle className="truncate pr-8">
+								{previewImage.filename ?? 'Image preview'}
+							</DialogTitle>
+							<DialogDescription className="sr-only">Full-size image attachment</DialogDescription>
+						</DialogHeader>
+						{previewImage.url && (
+							<div className="flex flex-col items-center gap-3">
+								<img
+									src={previewImage.url}
+									alt={previewImage.filename ?? 'Attachment'}
+									className="max-h-[70vh] w-auto rounded-lg object-contain"
+								/>
+								<div className="flex w-full items-center justify-end gap-2">
+									<Button asChild size="sm" variant="ghost">
+										<a href={previewImage.url} target="_blank" rel="noreferrer">
+											<ExternalLinkIcon /> Open full size
+										</a>
+									</Button>
+									<Button asChild size="sm" variant="outline">
+										<a
+											href={fileDownloadUrl(previewImage.url)}
+											download={previewImage.filename ?? 'image'}
+										>
+											<DownloadIcon /> Download
+										</a>
+									</Button>
+								</div>
 							</div>
-						</div>
-					)}
-				</DialogContent>
-			</Dialog>
+						)}
+					</DialogContent>
+				</Dialog>
+			)}
 			{previewTextFile && (
 				<ChatAttachmentPreviewDialog
 					key={previewTextFile.url}
@@ -341,4 +381,4 @@ export function MessageFileAttachments({
 			)}
 		</div>
 	)
-}
+}, areMessageFileAttachmentPropsEqual)

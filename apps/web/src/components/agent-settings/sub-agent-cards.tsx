@@ -1,9 +1,10 @@
 // Presentational delegation summary strip for SubAgentsSection.
+import { memo } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { type DelegationFleetSummary, formatCompactDurationMs } from '@/lib/multi-agent-ux'
 
 /** Presentational delegation fleet health summary strip, exported for direct SSR/unit testing. */
-export function SubAgentDelegationSummary({
+export const SubAgentDelegationSummary = memo(function SubAgentDelegationSummary({
 	summary,
 	maxConcurrent,
 	maxBudgetMs,
@@ -44,4 +45,4 @@ export function SubAgentDelegationSummary({
 			</div>
 		</div>
 	)
-}
+})
