@@ -708,6 +708,7 @@ export class HareChat extends ProductionHareChat {
 		return {
 			maxSteps: this.maxSteps,
 			stallTimeoutMs: this.chatStreamStallTimeoutMs,
+			recoveryNoProgressTimeoutMs: this.chatRecovery.noProgressTimeoutMs,
 			messageConcurrency: this.messageConcurrency,
 			contextOverflow: this.contextOverflow ?? null,
 		}

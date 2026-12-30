@@ -1,6 +1,7 @@
 // The hosted chat agent (plan §5). Hook bodies follow Tern `src/agent/tern.ts`; every setting comes from the
 // agent's active definition version in D1, read each turn, so a saved version applies from the next turn.
 import {
+	type ChatRecoveryConfig,
 	type ChatResponseResult,
 	defaultContextOverflowClassifier,
 	type PrepareStepContext,
@@ -473,8 +474,13 @@ function taskName(run: AgentToolRunInfo) {
 export class HareChat extends VoiceThink<Env> {
 	// A provider's context-window rejection compacts the thread and retries the turn.
 	override classifyChatError = defaultContextOverflowClassifier
-	// An interrupted turn (deploy, eviction) is retried within Think's default budget.
-	override chatRecovery = true as const
+	// An interrupted turn (deploy, eviction) is retried within Think's recovery budget.
+	// Keep the same object reference and mutate `noProgressTimeoutMs` in `#applyRuntimeSettings` so
+	// Think never warns about replacing `chatRecovery` during `onStart()`. Wake-time recovery
+	// evaluation before settings load uses the schema default `loop.stallTimeoutMs`.
+	override chatRecovery: Exclude<ChatRecoveryConfig, true> = {
+		noProgressTimeoutMs: DEFAULTS.loop.stallTimeoutMs,
+	}
 
 	// Built per spoken reply, so a definition change applies from the next reply.
 	override tts: TTSProvider = {
@@ -918,6 +924,7 @@ export class HareChat extends VoiceThink<Env> {
 		this.sendReasoning = def.loop.sendReasoning
 		this.mediaEviction = def.session.mediaEviction
 		this.chatStreamStallTimeoutMs = def.loop.stallTimeoutMs
+		this.chatRecovery.noProgressTimeoutMs = def.loop.stallTimeoutMs
 		this.maxConcurrentAgentTools = def.subAgents.maxConcurrent
 		// Both overflow layers compact through the session's compaction function, so the kill switch
 		// leaves them unset and a thread can then overflow the model.
