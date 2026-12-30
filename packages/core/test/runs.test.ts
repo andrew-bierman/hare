@@ -231,4 +231,52 @@ describe('runAgentOp', () => {
 			thread: 'main',
 		})
 	})
+
+	it('skips spend-gate and BYOK provider D1 queries when idempotencyKey is provided', async () => {
+		const fx = await seedAgent({ balanceMicroUsd: 0 })
+		const queries: string[] = []
+		const wrappedD1 = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'prepare') {
+					return (sql: string) => {
+						queries.push(sql)
+						return target.prepare(sql)
+					}
+				}
+				const value = Reflect.get(target, prop, target)
+				return typeof value === 'function' ? value.bind(target) : value
+			},
+		})
+		const runAgent = vi.fn(async () => ({
+			requestId: 'req-idem',
+			status: 'completed',
+			text: 'Cached',
+			output: null,
+			model: 'anthropic/claude-sonnet-4-5',
+			answeredBy: null,
+			fallback: false,
+			costMicroUsd: 0,
+		}))
+		const api = createApi({
+			db: createDb(wrappedD1),
+			mode: 'hosted',
+			runAgent,
+			principal: async () => ({
+				user: { id: fx.userId, name: 'Runner', email: `${fx.userId}@example.test`, image: null },
+				isPlatformAdmin: async () => false,
+			}),
+		})
+
+		const res = await api.handle(
+			new Request(`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/runs`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ prompt: 'hello', idempotencyKey: 'idem-skip-gate' }),
+			}),
+		)
+		expect(res.status).toBe(200)
+		expect(runAgent).toHaveBeenCalledTimes(1)
+		expect(queries.some((sql) => sql.includes('org_provider_keys'))).toBe(false)
+		expect(queries.some((sql) => sql.includes('ledger_entries'))).toBe(false)
+	})
 })

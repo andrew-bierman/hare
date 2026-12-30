@@ -76,26 +76,30 @@ export const runAgentOp = defineOperation({
 			throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')
 		}
 
-		const def = parseDefinition(row.definition)
-		// A model on the org's own provider key or gateway is not billed, so the run is not gated on spend.
-		const provider = byokProviderOf(def.model.id)
-		const unbilled =
-			provider !== null && (await byokProvidersForOrg(ctx.db, org.id)).activeProviders.has(provider)
-		const decision = await evaluateSpendGate(ctx.db, {
-			unbilled,
-			orgId: org.id,
-			agentId: row.agentId,
-			agentCapMicroUsd: estimateToMicroUsd(def.limits.dailyCapUsd),
-			capMode: def.limits.capMode,
-			eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(def.limits)),
-			origin: 'api',
-			mode: ctx.mode,
-			...(ctx.now ? { now: ctx.now() } : {}),
-		})
 		// A keyed run may be a retry whose first attempt spent the balance. The agent replays its result, and
-		// gates it itself (with the same refusals) when it has not run yet.
-		if (decision.action === 'refuse' && !input.idempotencyKey) {
-			throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
+		// gates it itself (with the same refusals) when it has not run yet, so skip definition parsing and
+		// spend-gate D1 reads when an idempotency key is provided.
+		if (!input.idempotencyKey) {
+			const def = parseDefinition(row.definition)
+			// A model on the org's own provider key or gateway is not billed, so the run is not gated on spend.
+			const provider = byokProviderOf(def.model.id)
+			const unbilled =
+				provider !== null &&
+				(await byokProvidersForOrg(ctx.db, org.id)).activeProviders.has(provider)
+			const decision = await evaluateSpendGate(ctx.db, {
+				unbilled,
+				orgId: org.id,
+				agentId: row.agentId,
+				agentCapMicroUsd: estimateToMicroUsd(def.limits.dailyCapUsd),
+				capMode: def.limits.capMode,
+				eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(def.limits)),
+				origin: 'api',
+				mode: ctx.mode,
+				...(ctx.now ? { now: ctx.now() } : {}),
+			})
+			if (decision.action === 'refuse') {
+				throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
+			}
 		}
 
 		if (!ctx.runAgent) {

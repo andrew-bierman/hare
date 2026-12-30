@@ -159,6 +159,27 @@ describe('mcp-secrets operations', () => {
 		}
 	})
 
+	it('setMcpServerSecretOp preserves NOT_FOUND precedence when encryption also fails', async () => {
+		const encryptSpy = vi
+			.spyOn(kit, 'encryptMcpHeaderSecret')
+			.mockRejectedValueOnce(new Error('invalid kek'))
+		try {
+			await expect(
+				setMcpServerSecretOp.run(
+					{
+						db: makeAgentLookupDb(false),
+						principal: makePrincipal(),
+						org: { id: 'org-1', role: 'owner' },
+						mcpSecretKek: 'bad-kek',
+					},
+					{ agentId: 'missing', serverName: 'github', headerName: 'X-Token', secret: 'sec-1' },
+				),
+			).rejects.toMatchObject({ status: 'NOT_FOUND' })
+		} finally {
+			encryptSpy.mockRestore()
+		}
+	})
+
 	it('clearMcpServerSecretOp clears the secret and returns unconfigured status', async () => {
 		const clearSpy = vi.spyOn(data, 'clearMcpServerSecret').mockResolvedValueOnce(true)
 		try {

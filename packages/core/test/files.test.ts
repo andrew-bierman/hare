@@ -256,4 +256,50 @@ describe('chat file attachment routes (/api/v1/orgs/:orgId/agents/:agentId/files
 		)
 		expect(suspendedRes.status).toBe(403)
 	})
+
+	it('never joins agent_versions on upload, download, list, or delete', async () => {
+		const fx = await seedTenant()
+		const files = createMemoryFileStore()
+		const queries: string[] = []
+		const wrappedD1 = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'prepare') {
+					return (sql: string) => {
+						queries.push(sql)
+						return target.prepare(sql)
+					}
+				}
+				const value = Reflect.get(target, prop, target)
+				return typeof value === 'function' ? value.bind(target) : value
+			},
+		})
+		const api = createApi({ db: createDb(wrappedD1), files, principal: async () => fx.principal })
+
+		const uploadRes = await api.handle(
+			new Request(`${BASE}/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/files`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					filename: 'data.csv',
+					mediaType: 'text/csv',
+					contentBase64: bytesToBase64(CSV_BYTES),
+				}),
+			}),
+		)
+		expect(uploadRes.status).toBe(200)
+		const meta = (await uploadRes.json()) as AgentFileMeta
+		expect(queries.some((sql) => sql.includes('agent_versions'))).toBe(false)
+
+		for (const req of [
+			new Request(meta.url),
+			new Request(`${BASE}/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/files`),
+			new Request(meta.url, { method: 'DELETE' }),
+		]) {
+			queries.length = 0
+			const res = await api.handle(req)
+			expect(res.status).toBe(200)
+			expect(queries.some((sql) => sql.includes('agent_versions'))).toBe(false)
+			expect(queries.some((sql) => sql.includes('org_billing'))).toBe(false)
+		}
+	})
 })

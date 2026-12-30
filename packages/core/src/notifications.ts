@@ -206,27 +206,45 @@ export const updateNotificationPreferencesOp = defineOperation({
 	input: UpdateNotificationPreferencesInput,
 	output: NotificationPreferencesOutput,
 	run: async (ctx, input) => {
-		const current = await loadNotificationPreferences(ctx)
-		const next: NotificationPreferencesDto = {
-			runCompleted: input.runCompleted ?? current.runCompleted,
-			approvalRequired: input.approvalRequired ?? current.approvalRequired,
-			scheduledTaskFailed: input.scheduledTaskFailed ?? current.scheduledTaskFailed,
-			quietHoursEnabled: input.quietHoursEnabled ?? current.quietHoursEnabled,
+		const now = new Date(ctx.now?.() ?? Date.now())
+		const insertValues: NotificationPreferencesDto = {
+			runCompleted: input.runCompleted ?? DEFAULT_NOTIFICATION_PREFERENCES.runCompleted,
+			approvalRequired: input.approvalRequired ?? DEFAULT_NOTIFICATION_PREFERENCES.approvalRequired,
+			scheduledTaskFailed:
+				input.scheduledTaskFailed ?? DEFAULT_NOTIFICATION_PREFERENCES.scheduledTaskFailed,
+			quietHoursEnabled:
+				input.quietHoursEnabled ?? DEFAULT_NOTIFICATION_PREFERENCES.quietHoursEnabled,
 		}
-		await ctx.db
+		const updateSet: Partial<NotificationPreferencesDto> & { updatedAt: Date } = {
+			updatedAt: now,
+			...(input.runCompleted !== undefined ? { runCompleted: input.runCompleted } : {}),
+			...(input.approvalRequired !== undefined ? { approvalRequired: input.approvalRequired } : {}),
+			...(input.scheduledTaskFailed !== undefined
+				? { scheduledTaskFailed: input.scheduledTaskFailed }
+				: {}),
+			...(input.quietHoursEnabled !== undefined
+				? { quietHoursEnabled: input.quietHoursEnabled }
+				: {}),
+		}
+		const [saved] = await ctx.db
 			.insert(notificationPreferences)
 			.values({
 				userId: ctx.principal.user.id,
-				...next,
+				...insertValues,
+				updatedAt: now,
 			})
 			.onConflictDoUpdate({
 				target: notificationPreferences.userId,
-				set: {
-					...next,
-					updatedAt: new Date(),
-				},
+				set: updateSet,
 			})
-		return next
+			.returning()
+		if (!saved) return insertValues
+		return {
+			runCompleted: saved.runCompleted,
+			approvalRequired: saved.approvalRequired,
+			scheduledTaskFailed: saved.scheduledTaskFailed,
+			quietHoursEnabled: saved.quietHoursEnabled,
+		}
 	},
 })
 
