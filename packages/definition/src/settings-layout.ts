@@ -851,6 +851,15 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						hint: 'Strip markdown and emoji before speaking.',
 					},
 					{
+						path: 'voice.replySpeech',
+						label: 'Reply speech',
+						hint: 'Speak each sentence as it is written, or wait until the whole reply is written before speaking.',
+						options: {
+							sentence: 'Sentence by sentence',
+							reply: 'Whole reply',
+						},
+					},
+					{
 						path: 'voice.minTranscriptChars',
 						label: 'Shortest transcript (characters)',
 						hint: 'Shorter utterances are ignored as noise.',

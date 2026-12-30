@@ -182,7 +182,16 @@ export const VoiceSection = memo(function VoiceSection({
 						{(f) => <f.TextField label="Voice instructions" multiline rows={4} />}
 					</form.AppField>
 					<Field>
-						<FieldLabel>Key terms</FieldLabel>
+						<div className="flex items-center justify-between gap-2">
+							<FieldLabel>Key terms</FieldLabel>
+							<form.Subscribe selector={(s) => s.values.voice.keyterms.length}>
+								{(count) => (
+									<span className="font-mono text-muted-foreground text-xs tabular-nums">
+										{count} / {MAX_KEYTERMS}
+									</span>
+								)}
+							</form.Subscribe>
+						</div>
 						<FieldDescription>
 							Names or jargon speech recognition should expect. Up to {MAX_KEYTERMS} terms,{' '}
 							{MAX_KEYTERM_CHARS} characters each. Paste a comma- or newline-separated list to add
@@ -267,6 +276,21 @@ export const VoiceSection = memo(function VoiceSection({
 														<PlusIcon />
 														Add key term
 													</Button>
+													{keyterms.length > 1 && (
+														<Button
+															type="button"
+															variant="ghost"
+															size="sm"
+															disabled={disabled}
+															onClick={() => {
+																for (let i = keyterms.length - 1; i >= 0; i--)
+																	keytermKeys.removeAt(i)
+																field.setValue([])
+															}}
+														>
+															Clear all
+														</Button>
+													)}
 												</Field>
 												{limitProblem && <FieldError>{limitProblem}</FieldError>}
 											</div>

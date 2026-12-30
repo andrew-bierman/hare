@@ -1185,6 +1185,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "voice.stt.model",
         "voice.keyterms",
         "voice.plainSpeech",
+        "voice.replySpeech",
         "voice.minTranscriptChars",
       ],
       "props": {
@@ -3374,6 +3375,29 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "Toggle",
     },
+    "voice.replySpeech": {
+      "props": {
+        "disabled": false,
+        "hint": "Speak each sentence as it is written, or wait until the whole reply is written before speaking.",
+        "label": "Reply speech",
+        "options": [
+          {
+            "detail": null,
+            "label": "Sentence by sentence",
+            "value": "sentence",
+          },
+          {
+            "detail": null,
+            "label": "Whole reply",
+            "value": "reply",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/voice/replySpeech",
+        },
+      },
+      "type": "Picker",
+    },
     "voice.stt.model": {
       "props": {
         "custom": {
@@ -4586,6 +4610,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "minTranscriptChars": 2,
         "mode": "pipeline",
         "plainSpeech": true,
+        "replySpeech": "sentence",
         "stt": {
           "model": "@cf/deepgram/flux",
         },
