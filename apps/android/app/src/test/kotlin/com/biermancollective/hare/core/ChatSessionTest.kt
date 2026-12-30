@@ -38,18 +38,20 @@ class ChatSessionTest {
         assertTrue(sentOk)
         assertEquals(1, session.state.value.messages.size)
         assertEquals("Hello Hare", session.state.value.messages[0].text)
-        assertTrue(socket.sent.last().contains("cf_agent_use_chat_request"))
+        val sentFrame = HareJson.parseToJsonElement(socket.sent.last()).asObject!!
+        assertEquals("cf_agent_use_chat_request", sentFrame["type"]?.asString)
         assertTrue(socket.sent.last().contains("submit-message"))
+        val reqId = sentFrame["id"]?.asString!!
 
-        // Stream reply chunks
+        // Stream reply chunks for that request id
         session.handle(
-            """{"type":"cf_agent_use_chat_response","id":"req-1","body":"{\"type\":\"start\",\"messageId\":\"m-asst\"}","done":false}""",
+            """{"type":"cf_agent_use_chat_response","id":"$reqId","body":"{\"type\":\"start\",\"messageId\":\"m-asst\"}","done":false}""",
         )
         session.handle(
-            """{"type":"cf_agent_use_chat_response","id":"req-1","body":"{\"type\":\"text-start\",\"id\":\"t1\"}","done":false}""",
+            """{"type":"cf_agent_use_chat_response","id":"$reqId","body":"{\"type\":\"text-start\",\"id\":\"t1\"}","done":false}""",
         )
         session.handle(
-            """{"type":"cf_agent_use_chat_response","id":"req-1","body":"{\"type\":\"text-delta\",\"id\":\"t1\",\"delta\":\"Hi \"}","done":false}""",
+            """{"type":"cf_agent_use_chat_response","id":"$reqId","body":"{\"type\":\"text-delta\",\"id\":\"t1\",\"delta\":\"Hi \"}","done":false}""",
         )
         assertTrue(session.state.value.isBusy)
         assertEquals("Hi ", session.state.value.streaming?.text)
@@ -57,14 +59,14 @@ class ChatSessionTest {
         // Stop sends cancel frame
         session.stop()
         assertTrue(socket.sent.last().contains("cf_agent_chat_request_cancel"))
-        assertTrue(socket.sent.last().contains("req-1"))
+        assertTrue(socket.sent.last().contains(reqId))
 
         // Complete stream
         session.handle(
-            """{"type":"cf_agent_use_chat_response","id":"req-1","body":"{\"type\":\"text-delta\",\"id\":\"t1\",\"delta\":\"there!\"}","done":false}""",
+            """{"type":"cf_agent_use_chat_response","id":"$reqId","body":"{\"type\":\"text-delta\",\"id\":\"t1\",\"delta\":\"there!\"}","done":false}""",
         )
         session.handle(
-            """{"type":"cf_agent_use_chat_response","id":"req-1","body":"{\"type\":\"text-end\",\"id\":\"t1\"}","done":true}""",
+            """{"type":"cf_agent_use_chat_response","id":"$reqId","body":"{\"type\":\"text-end\",\"id\":\"t1\"}","done":true}""",
         )
         assertNull(session.state.value.streaming)
         assertFalse(session.state.value.isBusy)
