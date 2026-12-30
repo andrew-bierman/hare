@@ -354,9 +354,16 @@ const isApiChannel = (channel: string | undefined) =>
 
 /**
  * `cron` marks a recurring reminder hare arms one occurrence at a time, in the agent timezone: the SDK's own
- * cron schedules are UTC only. `series` keeps two reminders with the same text apart when one is re-armed.
+ * cron schedules are UTC only. `series` keeps two reminders with the same text apart when one is re-armed,
+ * and `armedFrom` names the occurrence a re-armed row came from (see `runReminder`).
  */
-type ReminderPayload = { description: string; cron?: string; timezone?: string; series?: string }
+type ReminderPayload = {
+	description: string
+	cron?: string
+	timezone?: string
+	series?: string
+	armedFrom?: number
+}
 
 /** What a failed MCP tool call said. */
 function toolErrorText(result: { content?: unknown }) {
@@ -3764,7 +3771,9 @@ export class HareChat extends VoiceThink<Env> {
 	async runReminder(payload: ReminderPayload, schedule: Schedule<ReminderPayload>) {
 		const def = await this.#peek()
 		// Armed before anything can return or throw, so the series outlives a turn that fails or a setting that
-		// is off. Idempotent: a retried callback arms the same occurrence once.
+		// is off. The SDK keeps the row that fired until the callback returns and drops it then, so the next
+		// occurrence has to be a row of its own: `armedFrom` tells it apart from the one that fired, and a
+		// retried callback, computing the same one, arms it once.
 		if (payload.cron) {
 			try {
 				const timezone = def?.timezone ?? payload.timezone ?? DEFAULTS.timezone
@@ -3772,7 +3781,7 @@ export class HareChat extends VoiceThink<Env> {
 				await this.schedule<ReminderPayload>(
 					nextCronOccurrence({ cron: payload.cron, timeZone: timezone, after }),
 					REMINDER_CALLBACK,
-					{ ...payload, timezone },
+					{ ...payload, timezone, armedFrom: schedule.time },
 					{ idempotent: true },
 				)
 			} catch (error) {

@@ -786,6 +786,122 @@ describe('HareChat', () => {
 		expect(JSON.stringify(page.messages)).not.toContain('Check deploys')
 	})
 
+	/** The wall-clock time an instant reads as in a timezone, as `HH:MM`. */
+	const wallClock = (epochSeconds: number, timeZone: string) =>
+		new Intl.DateTimeFormat('en-US', {
+			timeZone,
+			hourCycle: 'h23',
+			hour: '2-digit',
+			minute: '2-digit',
+		}).format(new Date(epochSeconds * 1000))
+
+	/** A recurring reminder in an agent that keeps its own time in New York. */
+	const recurring = {
+		description: 'Check deploys',
+		cron: '0 9 * * *',
+		timezone: 'America/New_York',
+		series: 'series-1',
+	}
+
+	/** A reminder row in the agent's scheduler, as the reminder tools read it. */
+	type ReminderRow = {
+		id: string
+		callback: string
+		type: string
+		time: number
+		payload: { description: string; cron?: string; timezone?: string; series?: string }
+	}
+
+	/** The reminder rows the agent's scheduler holds. */
+	const reminderRows = (stub: Awaited<ReturnType<typeof agent>>) =>
+		runInDurableObject(
+			stub,
+			(instance) =>
+				(instance as unknown as TestHareChat).getSchedules() as unknown as ReminderRow[],
+		)
+
+	/** Arms one occurrence of `recurring` the way the SDK does, `seconds` from now. */
+	const armOccurrence = (stub: Awaited<ReturnType<typeof agent>>, seconds: number) =>
+		runInDurableObject(stub, (instance) =>
+			(instance as unknown as TestHareChat).schedule(
+				new Date(Date.now() + seconds * 1000),
+				'runReminder',
+				recurring,
+			),
+		)
+
+	it('arms the next occurrence of a recurring reminder when the SDK fires it', async () => {
+		const agentId = await seedAgent(
+			definition({ timezone: 'America/New_York', tools: { reminders: true } }),
+		)
+		const stub = await agent(agentId)
+		// The occurrence hare armed, due a moment from now: the SDK holds its row until the callback returns.
+		const fired = await armOccurrence(stub, 1)
+		// The SDK drops the row that fired once the callback returns, so what is left is the next occurrence,
+		// armed once.
+		const armed = await vi.waitFor(
+			async () => {
+				const rows = (await reminderRows(stub)).filter((s) => s.callback === 'runReminder')
+				expect(rows.map((s) => s.id)).not.toContain(fired.id)
+				expect(rows).toHaveLength(1)
+				return rows
+			},
+			{ timeout: 15_000 },
+		)
+		expect(armed[0]).toMatchObject({
+			type: 'scheduled',
+			payload: { description: 'Check deploys', cron: '0 9 * * *', timezone: 'America/New_York' },
+		})
+		expect(wallClock(armed[0]!.time, 'America/New_York')).toBe('09:00')
+		expect(armed[0]!.time).toBeGreaterThan(fired.time)
+		expect(armed[0]!.time - fired.time).toBeLessThanOrEqual(25 * 60 * 60)
+	})
+
+	it('arms the next occurrence once when a recurring reminder callback is retried', async () => {
+		const agentId = await seedAgent(
+			definition({ timezone: 'America/New_York', tools: { reminders: true } }),
+		)
+		const stub = await agent(agentId)
+		// An hour out, so only the calls below fire it; the SDK keeps the row while the callback runs.
+		const fired = await armOccurrence(stub, 60 * 60)
+		await stub.runReminder(recurring, fired as never)
+		await stub.runReminder(recurring, fired as never)
+
+		const armed = (await reminderRows(stub)).filter((s) => s.id !== fired.id)
+		expect(armed).toHaveLength(1)
+		expect(armed[0]).toMatchObject({
+			type: 'scheduled',
+			payload: { description: 'Check deploys', cron: '0 9 * * *', timezone: 'America/New_York' },
+		})
+		expect(wallClock(armed[0]!.time, 'America/New_York')).toBe('09:00')
+		expect(armed[0]!.time).toBeGreaterThan(fired.time)
+	})
+
+	it('arms the next occurrence of a recurring reminder while reminders are turned off', async () => {
+		const agentId = await seedAgent(
+			definition({ timezone: 'America/New_York', tools: { reminders: false } }),
+		)
+		const stub = await agent(agentId)
+		const fired = await armOccurrence(stub, 60 * 60)
+		await stub.runReminder(recurring, fired as never)
+		// Turns run in order, so by the time this one answers a submitted reminder would have run.
+		await ask(agentId, 'hello')
+		const { ws } = await connect(agentId)
+		const page = await call<{ messages: unknown[] }>(ws, 'getHistoryPage')
+		ws.close()
+		expect(JSON.stringify(page.messages)).not.toContain('Check deploys')
+
+		// The series outlives the setting, so it resumes when reminders are turned back on.
+		const armed = (await reminderRows(stub)).filter((s) => s.id !== fired.id)
+		expect(armed).toHaveLength(1)
+		expect(armed[0]).toMatchObject({
+			type: 'scheduled',
+			payload: { description: 'Check deploys', cron: '0 9 * * *', timezone: 'America/New_York' },
+		})
+		expect(wallClock(armed[0]!.time, 'America/New_York')).toBe('09:00')
+		expect(armed[0]!.time).toBeGreaterThan(fired.time)
+	})
+
 	it('holds no events for a call hung up while it was being set up', async () => {
 		const agentId = await seedAgent(definition({ voice: { enabled: true } }))
 		await env.DB.prepare('update org_billing set voice_enabled = 1 where organization_id = ?')
