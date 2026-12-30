@@ -1,19 +1,15 @@
 // Org BYOK provider keys (plan §6a). The key value only ever lives in local input state and
 // the request body; list/add/rotate responses carry masked metadata (last4 + status) only.
-import { parseCloudflareGatewayUrl } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, KeyRoundIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react'
+import { CheckIcon, KeyRoundIcon, TriangleAlertIcon } from 'lucide-react'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { ByokKeyFields } from '@/components/byok-key-form'
-import { ConfirmButton } from '@/components/confirm-button'
-import { type FailedQuery, LoadError } from '@/components/load-error'
+import { ByokKeysList } from '@/components/byok-keys-list'
+import type { FailedQuery } from '@/components/load-error'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import {
 	addOrgProviderKey,
@@ -37,9 +33,7 @@ import {
 	BYOK_KEYS_HINT,
 	BYOK_KEYS_TITLE,
 	byokCheckFeedback,
-	byokDeleteDescription,
 	type ByokFeedback,
-	byokKeyStatusLabel,
 	type ByokPendingAction,
 	byokTestFeedback,
 	redactByokKey,
@@ -50,147 +44,9 @@ function errorMessage(error: unknown, form?: ByokKeyFormState): string {
 	return redactByokKey(message, form ? [form.apiKey.trim(), form.gatewayToken.trim()] : [])
 }
 
-/** Where a saved key's requests go, in the admin's words: a gateway of their own, or its base URL. */
-function KeyEndpoint({ baseUrl }: { baseUrl: string }) {
-	const gateway = parseCloudflareGatewayUrl(baseUrl)
-	if (!gateway) {
-		return <span className="font-mono text-xs text-muted-foreground">{baseUrl}</span>
-	}
-	return (
-		<>
-			<Badge variant="outline">Cloudflare AI Gateway: {gateway.gatewayId}</Badge>
-			{!gateway.unified && (
-				<span className="text-xs text-muted-foreground">
-					One provider only ({baseUrl.split('/').slice(6).join('/')}). To use them all, add the
-					gateway again as a Cloudflare AI Gateway.
-				</span>
-			)}
-		</>
-	)
-}
-
 const EMPTY_KEYS: OrgProviderKeyMetadata[] = []
 
-const ByokKeysList = memo(function ByokKeysList({
-	keys,
-	loading,
-	failed,
-	locked,
-	pending,
-	onTest,
-	onRotate,
-	onDelete,
-}: {
-	keys: OrgProviderKeyMetadata[]
-	loading: boolean
-	failed?: FailedQuery
-	locked: boolean
-	pending: ByokPendingAction | null
-	onTest?: (provider: string) => void
-	onRotate?: (provider: string) => void
-	onDelete?: (provider: string) => void
-}) {
-	const [search, setSearch] = useState('')
-	const filteredKeys = useMemo(() => {
-		const q = search.trim().toLowerCase()
-		if (!q) return keys
-		return keys.filter(
-			(key) =>
-				key.provider.toLowerCase().includes(q) ||
-				key.last4.toLowerCase().includes(q) ||
-				(key.gatewayId?.toLowerCase().includes(q) ?? false) ||
-				(key.baseUrl?.toLowerCase().includes(q) ?? false),
-		)
-	}, [keys, search])
-
-	if (loading) return <Skeleton className="h-10 w-full" />
-	if (failed) return <LoadError title="Could not load provider keys" query={failed} />
-	if (keys.length === 0) {
-		return <p className="text-sm text-muted-foreground">No provider keys yet. Add one below.</p>
-	}
-	const isPending = (action: ByokPendingAction['action'], target: string) =>
-		pending?.action === action && pending.provider === target
-	return (
-		<div className="flex flex-col gap-3">
-			{keys.length > 2 && (
-				<div className="relative max-w-xs">
-					<SearchIcon
-						aria-hidden="true"
-						className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-					/>
-					<Input
-						value={search}
-						onChange={(e) => setSearch(e.target.value)}
-						placeholder="Filter keys by provider, gateway, or URL…"
-						aria-label="Filter provider keys"
-						className="pl-8"
-					/>
-				</div>
-			)}
-			{filteredKeys.length === 0 ? (
-				<p className="text-sm text-muted-foreground">No provider keys match this filter.</p>
-			) : (
-				<ul className="flex flex-col gap-2">
-					{filteredKeys.map((key) => (
-						<li
-							key={key.id}
-							className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 p-3"
-							data-byok-key={key.provider}
-							aria-busy={pending?.provider === key.provider}
-						>
-							<span className="font-mono text-sm">{key.provider}</span>
-							<span className="font-mono text-xs text-muted-foreground">••••{key.last4}</span>
-							<Badge variant={key.status === 'active' ? 'secondary' : 'outline'}>
-								{byokKeyStatusLabel(key.status)}
-							</Badge>
-							{key.gatewayId ? (
-								<Badge variant="outline" className="font-mono text-xs">
-									gateway: {key.gatewayId}
-								</Badge>
-							) : null}
-							{key.baseUrl ? <KeyEndpoint baseUrl={key.baseUrl} /> : null}
-							{key.verifiedAt ? (
-								<span className="text-xs text-muted-foreground">Verified</span>
-							) : null}
-							<span className="ml-auto flex gap-2">
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									disabled={locked}
-									onClick={() => onTest?.(key.provider)}
-								>
-									{isPending('test', key.provider) && <Spinner />}
-									Test connection
-								</Button>
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									disabled={locked}
-									onClick={() => onRotate?.(key.provider)}
-								>
-									Rotate
-								</Button>
-								<ConfirmButton
-									label="Delete"
-									size="sm"
-									title={`Delete the ${key.provider} key?`}
-									description={byokDeleteDescription(key.provider)}
-									pending={isPending('delete', key.provider)}
-									disabled={locked}
-									onConfirm={() => onDelete?.(key.provider)}
-								/>
-							</span>
-						</li>
-					))}
-				</ul>
-			)}
-		</div>
-	)
-})
-
-export function ByokKeysCardView({
+export const ByokKeysCardView = memo(function ByokKeysCardView({
 	keys,
 	loading = false,
 	failed,
@@ -297,7 +153,7 @@ export function ByokKeysCardView({
 			</CardContent>
 		</Card>
 	)
-}
+})
 
 export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disabled?: boolean }) {
 	const queryClient = useQueryClient()
@@ -326,10 +182,10 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 				message: `${key.provider} saved. Pick its models in an agent’s settings, or type any model ID there.`,
 			})
 		},
-		onError: (error, form) => {
+		onError: (error, formState) => {
 			setForm((current) => ({ ...current, apiKey: '', gatewayToken: '' }))
 			setRotatingProvider(null)
-			setFeedback({ kind: 'error', message: errorMessage(error, form) })
+			setFeedback({ kind: 'error', message: errorMessage(error, formState) })
 		},
 	})
 	const rotate = useMutation({
@@ -339,7 +195,8 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 			resetForm()
 			setFeedback({ kind: 'success', message: 'Provider key rotated (masked).' })
 		},
-		onError: (error, form) => setFeedback({ kind: 'error', message: errorMessage(error, form) }),
+		onError: (error, formState) =>
+			setFeedback({ kind: 'error', message: errorMessage(error, formState) }),
 	})
 	const [checking, setChecking] = useState(false)
 	const runCheck = async (input: ByokKeyFormState) => {

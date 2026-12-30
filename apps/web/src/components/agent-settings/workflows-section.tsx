@@ -3,8 +3,18 @@
 import { WORKFLOW_LIMITS } from '@hare/definition'
 import { useStore } from '@tanstack/react-form'
 import { Link } from '@tanstack/react-router'
-import { ChevronDownIcon, PlayIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import {
+	ArrowRightIcon,
+	ChevronDownIcon,
+	CopyIcon,
+	PlayIcon,
+	PlusIcon,
+	SearchIcon,
+	Trash2Icon,
+	XIcon,
+} from 'lucide-react'
+import { Fragment, memo, useCallback, useMemo, useRef, useState } from 'react'
+import { SettingsSection } from '@/components/settings-groups'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -16,6 +26,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { problemNames } from '@/lib/settings-groups'
+import { firstMessage, revalidate, STEP_TYPES } from '@/lib/workflow-controls'
 import {
 	addStep,
 	canAddStep,
@@ -28,9 +40,11 @@ import {
 	type Workflow,
 	type WorkflowStepType,
 } from '@/lib/workflow-edit'
-import { SettingsSection } from '@/components/settings-groups'
-import { problemNames } from '@/lib/settings-groups'
-import { firstMessage, revalidate, STEP_TYPES } from '@/lib/workflow-controls'
+import {
+	duplicateWorkflowDraft,
+	summarizeWorkflowPipeline,
+	summarizeWorkflowsFleet,
+} from '@/lib/workflows-builder-ux'
 import {
 	MoreOptions,
 	TextControl,
@@ -44,20 +58,28 @@ import { StepCard } from './workflow-step-card'
 function useRowKeys(count: number) {
 	const next = useRef(count)
 	const [keys, setKeys] = useState(() => Array.from({ length: count }, (_, i) => i))
-	return {
-		keys,
-		add: () => {
-			const key = next.current++
-			setKeys([...keys, key])
-			return key
-		},
-		remove: (index: number) => setKeys(keys.filter((_, i) => i !== index)),
-		move: (index: number, by: -1 | 1) => {
-			const moved = [...keys]
+	const add = useCallback(() => {
+		const key = next.current++
+		setKeys((current) => [...current, key])
+		return key
+	}, [])
+	const remove = useCallback((index: number) => {
+		setKeys((current) => current.filter((_, i) => i !== index))
+	}, [])
+	const move = useCallback((index: number, by: -1 | 1) => {
+		setKeys((current) => {
+			const moved = [...current]
 			moved.splice(index + by, 0, ...moved.splice(index, 1))
-			setKeys(moved)
-		},
-	}
+			return moved
+		})
+	}, [])
+	return { keys, add, remove, move }
+}
+
+const STEP_PILL_TONE: Record<WorkflowStepType, string> = {
+	agent: 'bg-muted text-foreground',
+	approval: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+	sleep: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
 }
 
 export function WorkflowsSection({
@@ -71,27 +93,31 @@ export function WorkflowsSection({
 	hasSavedWorkflows: boolean
 }) {
 	const workflows = useStore(form.store, (s) => s.values.workflows)
-	const rows = useRowKeys(workflows.length)
+	const { keys: rowKeys, add: addRowKey, remove: removeRowKey } = useRowKeys(workflows.length)
 	const [added, setAdded] = useState<number | null>(null)
 	const [search, setSearch] = useState('')
 	const listProblem = useStore(form.store, (s) => firstMessage(s.fieldMeta.workflows?.errors ?? []))
 
+	const fleetSummary = useMemo(() => summarizeWorkflowsFleet(workflows), [workflows])
+	const canAddMore = canAddWorkflow(workflows)
+
 	const visibleWorkflows = useMemo(() => {
 		const q = search.trim().toLowerCase()
 		return workflows
-			.map((workflow, index) => ({ workflow, index, key: rows.keys[index] }))
+			.map((workflow, index) => ({ workflow, index, key: rowKeys[index] }))
 			.filter(({ workflow }) => {
 				if (!q) return true
 				return (
 					workflow.name.toLowerCase().includes(q) ||
-					(workflow.description?.toLowerCase().includes(q) ?? false)
+					(workflow.description?.toLowerCase().includes(q) ?? false) ||
+					workflow.steps.some((step) => step.id.toLowerCase().includes(q))
 				)
 			})
-	}, [workflows, rows.keys, search])
+	}, [workflows, rowKeys, search])
 
 	const handleRemoveWorkflow = useCallback(
 		(index: number) => {
-			rows.remove(index)
+			removeRowKey(index)
 			const current = form.state.values.workflows
 			form.setFieldValue(
 				'workflows',
@@ -99,7 +125,19 @@ export function WorkflowsSection({
 			)
 			revalidate(form)
 		},
-		[form, rows],
+		[form, removeRowKey],
+	)
+
+	const handleDuplicateWorkflow = useCallback(
+		(index: number) => {
+			const current = form.state.values.workflows
+			const source = current[index]
+			if (!source || !canAddWorkflow(current)) return
+			setAdded(addRowKey())
+			form.setFieldValue('workflows', [...current, duplicateWorkflowDraft(source, current)])
+			revalidate(form)
+		},
+		[form, addRowKey],
 	)
 
 	return (
@@ -117,23 +155,64 @@ export function WorkflowsSection({
 				)
 			}
 		>
+			{fleetSummary.total > 0 && (
+				<div className="flex flex-wrap items-center gap-1.5 text-xs" data-workflows-fleet-summary>
+					<Badge variant="outline" className="font-mono text-[11px] tabular-nums">
+						{fleetSummary.total} / {fleetSummary.max} workflows
+					</Badge>
+					<Badge variant="secondary" className="text-[11px] tabular-nums">
+						{fleetSummary.totalSteps} {fleetSummary.totalSteps === 1 ? 'step' : 'steps'}
+					</Badge>
+					{fleetSummary.webhookCount > 0 && (
+						<Badge variant="outline" className="text-[11px]">
+							Webhook trigger active
+						</Badge>
+					)}
+					{fleetSummary.approvalWorkflowCount > 0 && (
+						<Badge
+							variant="outline"
+							className="border-amber-500/40 text-[11px] text-amber-700 dark:text-amber-300"
+						>
+							{fleetSummary.approvalWorkflowCount} approval-gated
+						</Badge>
+					)}
+				</div>
+			)}
 			{workflows.length > 2 && (
-				<div className="relative max-w-xs">
-					<SearchIcon
-						aria-hidden="true"
-						className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-					/>
-					<Input
-						value={search}
-						onChange={(e) => setSearch(e.target.value)}
-						placeholder="Filter workflows by name or description…"
-						aria-label="Filter workflows"
-						className="pl-8"
-					/>
+				<div className="flex max-w-sm items-center gap-1.5">
+					<div className="relative flex-1">
+						<SearchIcon
+							aria-hidden="true"
+							className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+						/>
+						<Input
+							value={search}
+							onChange={(e) => setSearch(e.target.value)}
+							placeholder="Filter workflows by name, description, or step…"
+							aria-label="Filter workflows"
+							className="pl-8"
+						/>
+					</div>
+					{search && (
+						<Button
+							type="button"
+							size="icon-xs"
+							variant="ghost"
+							aria-label="Clear workflow filter"
+							onClick={() => setSearch('')}
+						>
+							<XIcon aria-hidden="true" className="size-3.5" />
+						</Button>
+					)}
 				</div>
 			)}
 			{visibleWorkflows.length === 0 && workflows.length > 0 ? (
-				<FieldDescription>No workflows match this filter.</FieldDescription>
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<FieldDescription>No workflows match this filter.</FieldDescription>
+					<Button type="button" size="xs" variant="outline" onClick={() => setSearch('')}>
+						Clear filter
+					</Button>
+				</div>
 			) : (
 				visibleWorkflows.map(({ workflow, index, key }) => (
 					<WorkflowCard
@@ -143,7 +222,9 @@ export function WorkflowsSection({
 						agentId={agentId}
 						workflow={workflow}
 						index={index}
+						canDuplicate={canAddMore}
 						startOpen={key === added || workflows.length === 1}
+						onDuplicate={handleDuplicateWorkflow}
 						onRemove={handleRemoveWorkflow}
 					/>
 				))
@@ -152,11 +233,7 @@ export function WorkflowsSection({
 			<Field orientation="horizontal">
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={disabled || !canAddWorkflow(workflows)}
-						>
+						<Button type="button" variant="outline" disabled={disabled || !canAddMore}>
 							<PlusIcon />
 							Add workflow
 						</Button>
@@ -166,7 +243,7 @@ export function WorkflowsSection({
 							<DropdownMenuItem
 								key={starter.id}
 								onSelect={() => {
-									setAdded(rows.add())
+									setAdded(addRowKey())
 									form.setFieldValue('workflows', [
 										...workflows,
 										starterWorkflow({ starter: starter.id, workflows }),
@@ -178,7 +255,7 @@ export function WorkflowsSection({
 						))}
 					</DropdownMenuContent>
 				</DropdownMenu>
-				{!canAddWorkflow(workflows) && (
+				{!canAddMore && (
 					<FieldDescription>
 						An agent can have {WORKFLOW_LIMITS.workflowsPerAgent} workflows.
 					</FieldDescription>
@@ -194,13 +271,17 @@ const WorkflowCard = memo(function WorkflowCard({
 	agentId,
 	workflow,
 	index,
+	canDuplicate,
 	startOpen,
+	onDuplicate,
 	onRemove,
 }: WorkflowFieldProps & {
 	agentId: string
 	workflow: Workflow
 	index: number
+	canDuplicate: boolean
 	startOpen: boolean
+	onDuplicate: (index: number) => void
 	onRemove: (index: number) => void
 }) {
 	const name = `workflows[${index}]` as const
@@ -216,6 +297,7 @@ const WorkflowCard = memo(function WorkflowCard({
 	const stepsProblem = useStore(form.store, (s) =>
 		firstMessage(s.fieldMeta[`${name}.steps`]?.errors ?? []),
 	)
+	const pipeline = useMemo(() => summarizeWorkflowPipeline(workflow), [workflow])
 	const update = (next: Workflow) => {
 		form.setFieldValue(name, next)
 		revalidate(form)
@@ -231,12 +313,36 @@ const WorkflowCard = memo(function WorkflowCard({
 			aria-label={`Workflow ${title}`}
 		>
 			<CollapsibleTrigger className="group/trigger flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50">
-				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<span className="flex min-w-0 flex-1 flex-col gap-1">
 					<span className="truncate font-medium text-sm">{title}</span>
 					<span className="text-muted-foreground text-sm">
 						{count} {count === 1 ? 'step' : 'steps'}
 						{workflow.triggers.webhook && ' · starts from the webhook'}
 					</span>
+					{pipeline.visibleSteps.length > 0 && (
+						<span className="flex flex-wrap items-center gap-1 pt-0.5">
+							{pipeline.visibleSteps.map((step, stepIdx) => (
+								<Fragment key={`${step.id}-${stepIdx}`}>
+									{stepIdx > 0 && (
+										<ArrowRightIcon
+											aria-hidden="true"
+											className="size-3 shrink-0 text-muted-foreground/70"
+										/>
+									)}
+									<span
+										className={`max-w-28 truncate rounded px-1.5 py-0.5 font-mono text-[10px] ${STEP_PILL_TONE[step.type]}`}
+									>
+										{step.id}
+									</span>
+								</Fragment>
+							))}
+							{pipeline.hiddenCount > 0 && (
+								<span className="font-mono text-[10px] text-muted-foreground">
+									+{pipeline.hiddenCount} more
+								</span>
+							)}
+						</span>
+					)}
 				</span>
 				{hasProblem && <Badge variant="destructive">Needs fixing</Badge>}
 				<ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/trigger:rotate-180" />
@@ -346,6 +452,16 @@ const WorkflowCard = memo(function WorkflowCard({
 							</form.AppField>
 						</MoreOptions>
 						<Field orientation="horizontal">
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={disabled || !canDuplicate}
+								onClick={() => onDuplicate(index)}
+							>
+								<CopyIcon aria-hidden="true" />
+								Duplicate workflow
+							</Button>
 							<Button
 								type="button"
 								variant="ghost"
