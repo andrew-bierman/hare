@@ -1,6 +1,6 @@
 // Server-side access checks. The guards take request headers so tests can call them directly.
 
-import { env } from 'cloudflare:workers'
+import { env, waitUntil } from 'cloudflare:workers'
 import {
 	classifyRateLimitBucket,
 	enforceRateLimit,
@@ -14,7 +14,7 @@ import { type Auth, createAuth } from './auth'
 let cached: Auth | undefined
 /** The Better Auth instance for this Worker (env is fixed per isolate). */
 export function getAuth() {
-	cached ??= createAuth(env)
+	cached ??= createAuth(env, { waitUntil })
 	return cached
 }
 
