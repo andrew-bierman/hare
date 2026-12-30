@@ -54,10 +54,21 @@ export function pushEndpointProblem(
 	return `Invalid push endpoint: ${problem}`
 }
 
-function formatPushStatus(
-	ctx: OperationContext,
-	rows: ReadonlyArray<typeof pushSubscriptions.$inferSelect>,
-): PushStatus {
+const PUSH_STATUS_COLUMNS = {
+	endpoint: pushSubscriptions.endpoint,
+	enabled: pushSubscriptions.enabled,
+	preview: pushSubscriptions.preview,
+	updatedAt: pushSubscriptions.updatedAt,
+} as const
+
+type PushStatusRow = {
+	endpoint: string
+	enabled: boolean
+	preview: boolean
+	updatedAt: Date
+}
+
+function formatPushStatus(ctx: OperationContext, rows: readonly PushStatusRow[]): PushStatus {
 	return {
 		publicKey: ctx.vapidPublicKey ?? null,
 		subscriptions: rows.map((row) => ({
@@ -71,7 +82,7 @@ function formatPushStatus(
 
 function selectUserPushSubscriptions(ctx: OperationContext) {
 	return ctx.db
-		.select()
+		.select(PUSH_STATUS_COLUMNS)
 		.from(pushSubscriptions)
 		.where(eq(pushSubscriptions.userId, ctx.principal.user.id))
 		.orderBy(asc(pushSubscriptions.createdAt))
@@ -209,7 +220,10 @@ export const setPushPreferenceOp = defineOperation({
 			.update(pushSubscriptions)
 			.set(patch)
 			.where(eq(pushSubscriptions.userId, ctx.principal.user.id))
-			.returning()
+			.returning({
+				...PUSH_STATUS_COLUMNS,
+				createdAt: pushSubscriptions.createdAt,
+			})
 		updatedRows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
 		return formatPushStatus(ctx, updatedRows)
 	},

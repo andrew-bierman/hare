@@ -77,7 +77,30 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferencesDto = {
 
 const EmptyInput = z.void().or(z.undefined())
 
-function toPushDevice(row: typeof pushDevices.$inferSelect): PushDeviceDto {
+const PUSH_DEVICE_COLUMNS = {
+	id: pushDevices.id,
+	token: pushDevices.token,
+	platform: pushDevices.platform,
+	createdAt: pushDevices.createdAt,
+	updatedAt: pushDevices.updatedAt,
+} as const
+
+const NOTIFICATION_PREF_COLUMNS = {
+	runCompleted: notificationPreferences.runCompleted,
+	approvalRequired: notificationPreferences.approvalRequired,
+	scheduledTaskFailed: notificationPreferences.scheduledTaskFailed,
+	quietHoursEnabled: notificationPreferences.quietHoursEnabled,
+} as const
+
+type PushDeviceRow = {
+	id: string
+	token: string
+	platform: PushDevicePlatform
+	createdAt: Date
+	updatedAt: Date
+}
+
+function toPushDevice(row: PushDeviceRow): PushDeviceDto {
 	return {
 		id: row.id,
 		token: row.token,
@@ -89,7 +112,7 @@ function toPushDevice(row: typeof pushDevices.$inferSelect): PushDeviceDto {
 
 async function loadPushDevices(ctx: OperationContext): Promise<PushDevicesOutput> {
 	const rows = await ctx.db
-		.select()
+		.select(PUSH_DEVICE_COLUMNS)
 		.from(pushDevices)
 		.where(eq(pushDevices.userId, ctx.principal.user.id))
 		.orderBy(asc(pushDevices.createdAt))
@@ -100,17 +123,12 @@ export async function loadNotificationPreferences(
 	ctx: Pick<OperationContext, 'db' | 'principal'>,
 ): Promise<NotificationPreferencesDto> {
 	const [row] = await ctx.db
-		.select()
+		.select(NOTIFICATION_PREF_COLUMNS)
 		.from(notificationPreferences)
 		.where(eq(notificationPreferences.userId, ctx.principal.user.id))
 		.limit(1)
 	if (!row) return { ...DEFAULT_NOTIFICATION_PREFERENCES }
-	return {
-		runCompleted: row.runCompleted,
-		approvalRequired: row.approvalRequired,
-		scheduledTaskFailed: row.scheduledTaskFailed,
-		quietHoursEnabled: row.quietHoursEnabled,
-	}
+	return row
 }
 
 export const listPushDevicesOp = defineOperation({
@@ -151,7 +169,7 @@ export const registerPushDeviceOp = defineOperation({
 				},
 				setWhere: eq(pushDevices.userId, ctx.principal.user.id),
 			})
-			.returning()
+			.returning(PUSH_DEVICE_COLUMNS)
 		if (!saved) {
 			throw new OperationError(
 				'CONFLICT',
@@ -237,14 +255,9 @@ export const updateNotificationPreferencesOp = defineOperation({
 				target: notificationPreferences.userId,
 				set: updateSet,
 			})
-			.returning()
+			.returning(NOTIFICATION_PREF_COLUMNS)
 		if (!saved) return insertValues
-		return {
-			runCompleted: saved.runCompleted,
-			approvalRequired: saved.approvalRequired,
-			scheduledTaskFailed: saved.scheduledTaskFailed,
-			quietHoursEnabled: saved.quietHoursEnabled,
-		}
+		return saved
 	},
 })
 
