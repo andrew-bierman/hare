@@ -16,7 +16,7 @@ import {
 	seedBillingOrg,
 	seedOrg,
 } from './helpers'
-import { SLOW_WORD, STUB_REPLY, TOOL_CALL_PREFIX } from './stub'
+import { SENTENCES_WORD, SLOW_WORD, STUB_REPLY, TOOL_CALL_PREFIX } from './stub'
 import type { HareChat as TestHareChat } from './worker'
 
 const KEK = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
@@ -127,6 +127,15 @@ function captureConsole() {
 	return { text: () => lines.join('\n') }
 }
 
+/** Binary (audio) frames on a socket, in arrival order. */
+function audioFrames(ws: WebSocket) {
+	const frames: ArrayBuffer[] = []
+	ws.addEventListener('message', (event) => {
+		if (typeof event.data !== 'string') frames.push(event.data as ArrayBuffer)
+	})
+	return frames
+}
+
 describe('Gemini Live calls', () => {
 	it("transcribes on the org's Google key, answers aloud, and charges only the speech", async () => {
 		const logs = captureConsole()
@@ -209,6 +218,80 @@ describe('Gemini Live calls', () => {
 		await seen('transcript_end', { times: 2 })
 		const replies = frames.filter((f) => f.type === 'transcript_end').map((f) => String(f.text))
 		expect(replies[0]).toContain('running')
+		ws.close()
+	})
+
+	it.each([{ mode: 'sentence' as const }, { mode: 'reply' as const }])(
+		'speaks a $mode reply: first audio before the model finishes, or only after',
+		async ({ mode }) => {
+			const { orgId, agentId, stub } = await seedVoiceAgent(voice({ replySpeech: mode }))
+			await addKey(orgId)
+			const { ws, frames, seen } = await startCall(agentId)
+			await seen('status', { status: 'listening' })
+			const audio = audioFrames(ws)
+			const started = Date.now()
+			await stub.geminiSendForTest(0, utterance(SENTENCES_WORD))
+			await vi.waitFor(() => expect(audio.length).toBeGreaterThan(0), { timeout: 15_000 })
+			const firstAudioMs = Date.now() - started
+			// biome-ignore lint/style/noConsole: the measured first-audio time is the point of this test
+			console.log(`voice.replySpeech=${mode}: first audio after ${firstAudioMs} ms`)
+			// Sentence mode speaks the first sentence while the model is still writing; reply mode
+			// synthesizes only once the whole reply is written, so its transcript is already sent.
+			expect(frames.some((f) => f.type === 'transcript_end')).toBe(mode === 'reply')
+			ws.close()
+		},
+	)
+
+	it('sends no more audio from a reply the caller talks over', async () => {
+		const { orgId, agentId, stub } = await seedVoiceAgent()
+		await addKey(orgId)
+		const { ws, frames, seen } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+		const audio = audioFrames(ws)
+		await stub.geminiSendForTest(0, utterance(SENTENCES_WORD))
+		await vi.waitFor(() => expect(audio.length).toBeGreaterThan(0), { timeout: 15_000 })
+		await stub.geminiSendForTest(0, utterance('never mind'))
+		await seen('playback_interrupt')
+		const atInterrupt = audio.length
+		await vi.waitFor(
+			() => expect(frames.filter((f) => f.type === 'transcript_end')).toHaveLength(2),
+			{ timeout: 15_000 },
+		)
+		// The old reply is cut off: only the new reply's single sentence follows the interrupt, though the old
+		// one would still have been writing.
+		await vi.waitFor(() => expect(audio.length).toBe(atInterrupt + 1))
+		await new Promise((resolve) => setTimeout(resolve, 2_500))
+		expect(audio.length).toBe(atInterrupt + 1)
+		ws.close()
+	})
+
+	it('says a finished task without cutting off the reply being heard', async () => {
+		const { orgId, agentId, stub } = await seedVoiceAgent({
+			...voice(),
+			subAgents: { workers: [{ name: 'scout', description: 'Looks things up' }] },
+		})
+		await addKey(orgId)
+		const { ws, frames, seen } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+		const audio = audioFrames(ws)
+		const task = JSON.stringify({ worker: 'scout', tasks: [`answer ${SLOW_WORD}`] })
+		await stub.geminiSendForTest(0, utterance(`${TOOL_CALL_PREFIX}delegate:${task}`))
+		await seen('transcript_end')
+		await vi.waitFor(() => expect(audio.length).toBeGreaterThan(0), { timeout: 15_000 })
+		const before = audio.length
+		// How much audio had arrived when each reply or announcement was fully written.
+		const heardAt: number[] = []
+		ws.addEventListener('message', (event) => {
+			if (typeof event.data === 'string' && event.data.includes('"transcript_end"'))
+				heardAt.push(audio.length)
+		})
+		// The task finishes while the five-sentence reply is still being spoken.
+		await stub.geminiSendForTest(0, utterance(SENTENCES_WORD))
+		await vi.waitFor(() => expect(heardAt).toHaveLength(2), { timeout: 20_000 })
+		// The announcement starts only after all five sentences were sent, and then is spoken itself.
+		expect(heardAt[1]).toBe(before + 5)
+		await vi.waitFor(() => expect(audio.length).toBe(before + 6), { timeout: 15_000 })
+		expect(frames.filter((f) => f.type === 'transcript_end')).toHaveLength(3)
 		ws.close()
 	})
 

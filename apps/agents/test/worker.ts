@@ -23,6 +23,7 @@ import {
 	HUNG_MODEL,
 	PRIMARY_DOWN,
 	REASONING_WORD,
+	SENTENCES_WORD,
 	SLOW_WORD,
 	STUB_REPLY,
 	STUB_SUMMARY,
@@ -409,15 +410,24 @@ function stubModel(
 				return Promise.reject(new Error('stub model failure: primary is down'))
 			const answeredBy = legId
 			const slow = text.includes(SLOW_WORD)
-			const deltas = slow
-				? Array.from({ length: 30 }, () => 'word ')
-				: text.includes(WHICH_MODEL) || down
-					? [`model:${answeredBy}`]
-					: text.startsWith(ECHO_PREFIX)
-						? [text.slice(ECHO_PREFIX.length)]
-						: text.includes(BIG_JSON_WORD)
-							? [JSON.stringify({ city: 'x'.repeat(140_000) })]
-							: STUB_REPLY
+			const sentences = text.includes(SENTENCES_WORD)
+			const deltas = sentences
+				? [
+						'First sentence. ',
+						'Second sentence. ',
+						'Third sentence. ',
+						'Fourth sentence. ',
+						'Fifth sentence.',
+					]
+				: slow
+					? Array.from({ length: 30 }, () => 'word ')
+					: text.includes(WHICH_MODEL) || down
+						? [`model:${answeredBy}`]
+						: text.startsWith(ECHO_PREFIX)
+							? [text.slice(ECHO_PREFIX.length)]
+							: text.includes(BIG_JSON_WORD)
+								? [JSON.stringify({ city: 'x'.repeat(140_000) })]
+								: STUB_REPLY
 			const stream = new ReadableStream({
 				async start(controller) {
 					if (streamHold) await streamHold.promise
@@ -430,7 +440,8 @@ function stubModel(
 					}
 					controller.enqueue({ type: 'text-start', id: 't' })
 					for (const delta of deltas) {
-						if (slow) await new Promise((r) => setTimeout(r, 50))
+						if (sentences) await new Promise((r) => setTimeout(r, 400))
+						else if (slow) await new Promise((r) => setTimeout(r, 50))
 						if (options.abortSignal?.aborted) return
 						controller.enqueue({ type: 'text-delta', id: 't', delta })
 					}
@@ -549,6 +560,8 @@ function fakeAiBinding(runs: AiRun[]) {
 			}
 			if (model.includes('aura')) {
 				runs.push({ model, speaker: inputs.speaker as string | undefined })
+				// The last sentence of `SENTENCES_WORD` synthesizes late, so speech lags the written reply.
+				if (String(inputs.text).includes('Fifth')) await new Promise((r) => setTimeout(r, 2_000))
 				return new Response(new Uint8Array([1, 2, 3]), {
 					headers: { 'content-type': 'audio/mpeg' },
 				})

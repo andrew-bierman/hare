@@ -4057,6 +4057,29 @@
 					}
 				}
 			},
+			"voice.replySpeech": {
+				"type": "Picker",
+				"props": {
+					"label": "Reply speech",
+					"hint": "Speak each sentence as it is written, or wait until the whole reply is written before speaking.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/voice/replySpeech"
+					},
+					"options": [
+						{
+							"value": "sentence",
+							"label": "Sentence by sentence",
+							"detail": null
+						},
+						{
+							"value": "reply",
+							"label": "Whole reply",
+							"detail": null
+						}
+					]
+				}
+			},
 			"voice.minTranscriptChars": {
 				"type": "Stepper",
 				"props": {
@@ -4085,6 +4108,7 @@
 					"voice.stt.model",
 					"voice.keyterms",
 					"voice.plainSpeech",
+					"voice.replySpeech",
 					"voice.minTranscriptChars"
 				]
 			},
@@ -4437,6 +4461,7 @@
 					"keyterms": [],
 					"minTranscriptChars": 2,
 					"plainSpeech": true,
+					"replySpeech": "sentence",
 					"turnInstructions": "This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead."
 				},
 				"limits": {

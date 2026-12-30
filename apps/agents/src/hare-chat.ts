@@ -509,15 +509,24 @@ export class HareChat extends VoiceThink<Env> {
 	// Built per spoken reply, so a definition change applies from the next reply.
 	override tts: TTSProvider = {
 		synthesize: async (text, signal) => {
-			const loaded = this.#loaded ?? (await this.#load())
-			const { model, speaker } = loaded.def.voice.tts
-			const leg = await this.#byokLeg(loaded.row.organizationId, model)
-			const tts =
-				leg.kind === 'byok'
-					? new ByokTTS({ modelId: model, speaker, leg, fetch: this.speechFetch() })
-					: new WorkersAITTS(this.getAIBinding(), { model, speaker })
-			return tts.synthesize(text, signal)
+			this.#speaking++
+			try {
+				return await this.#synthesize(text, signal)
+			} finally {
+				this.#speaking--
+			}
 		},
+	}
+
+	async #synthesize(text: string, signal?: AbortSignal) {
+		const loaded = this.#loaded ?? (await this.#load())
+		const { model, speaker } = loaded.def.voice.tts
+		const leg = await this.#byokLeg(loaded.row.organizationId, model)
+		const tts =
+			leg.kind === 'byok'
+				? new ByokTTS({ modelId: model, speaker, leg, fetch: this.speechFetch() })
+				: new WorkersAITTS(this.getAIBinding(), { model, speaker })
+		return tts.synthesize(text, signal)
 	}
 
 	readonly #browser = this.#installBrowser()
@@ -539,6 +548,10 @@ export class HareChat extends VoiceThink<Env> {
 	#calls = new Map<string, CallMeter>()
 	/** Counts what each caller has said or cut off, so a reply that was talked over knows if it is stale. */
 	#spokenTurns = new Map<string, number>()
+	/** Spoken turns still writing their reply, plus sentences being synthesized: an announcement waits for zero. */
+	#speaking = 0
+	/** Announcements queued per connection, so they speak in order and never cut each other off. */
+	#announcements = new Map<string, Promise<void>>()
 	/** Active full-duplex Live Agent voice sessions, keyed by connection id. */
 	#liveCalls = new Map<string, LiveCall>()
 	/** In-flight `start_call` setups, keyed by connection id, buffering early audio/controls until ready. */
@@ -1825,6 +1838,7 @@ export class HareChat extends VoiceThink<Env> {
 		this.#startingCalls.delete(connectionId)
 		const call = this.#calls.get(connectionId)
 		this.#calls.delete(connectionId)
+		this.#announcements.delete(connectionId)
 		this.#callSetups.delete(connectionId)
 		if (call?.idleTimer !== undefined) {
 			clearTimeout(call.idleTimer)
@@ -1995,6 +2009,15 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
+	 * Waits out the reply the caller is hearing. It sleeps before looking: the voice library starts synthesizing
+	 * the last sentence a few microtasks after the reply is written.
+	 */
+	async #speechIdle(connectionId: string) {
+		do await new Promise((resolve) => setTimeout(resolve, 50))
+		while (this.#speaking > 0 && this.#calls.has(connectionId))
+	}
+
+	/**
 	 * Speaks replies without markdown or emoji when `voice.plainSpeech` is on. Characters are metered here, not in
 	 * `tts.synthesize`, because only the hooks know which call is speaking; the library synthesizes every
 	 * non-empty result, so speech that then fails or is cut off counts too.
@@ -2019,7 +2042,8 @@ export class HareChat extends VoiceThink<Env> {
 
 	/**
 	 * Says a reply the voice pipeline is not streaming, or gives it to a live call to say. Long ones stop at
-	 * a sentence: the whole text is in the thread.
+	 * a sentence: the whole text is in the thread. Waits for any reply still being generated or synthesized
+	 * first, so `speak`'s pipeline abort never cuts one off; announcements queue in order.
 	 */
 	#announce(connectionId: string, text: string) {
 		const call = this.#calls.get(connectionId)
@@ -2032,7 +2056,18 @@ export class HareChat extends VoiceThink<Env> {
 			)
 			return
 		}
-		void this.speak(call.connection, briefly(spoken)).catch((error: unknown) =>
+		const previous = this.#announcements.get(connectionId) ?? Promise.resolve()
+		this.#announcements.set(
+			connectionId,
+			previous.then(() => this.#speakAnnouncement(connectionId, briefly(spoken))),
+		)
+	}
+
+	async #speakAnnouncement(connectionId: string, text: string) {
+		await this.#speechIdle(connectionId)
+		const call = this.#calls.get(connectionId)
+		if (!call?.connection) return
+		await this.speak(call.connection, text).catch((error: unknown) =>
 			console.error('Speaking a finished task failed', error),
 		)
 	}
@@ -2046,8 +2081,9 @@ export class HareChat extends VoiceThink<Env> {
 		const call = this.#calls.get(context.connection.id)
 		if (call) this.#touchCall(call)
 		// The turn gate refuses the reply, but speech-to-text is charged until the call ends.
+		let loaded: Loaded
 		try {
-			await this.#load()
+			loaded = await this.#load()
 		} catch (error) {
 			if (error instanceof AgentUnavailableError) this.forceEndCall(context.connection)
 			throw error
@@ -2064,26 +2100,39 @@ export class HareChat extends VoiceThink<Env> {
 			},
 			{ once: true },
 		)
-		return streamTurnText(async (callback) => {
-			await this.runTurn({
-				mode: 'stream',
-				input: transcript,
-				channel: VOICE_CHANNEL,
-				signal: turn.signal,
-				callback: {
-					...callback,
-					onEvent: (json) => {
-						const chunk = JSON.parse(json) as { type?: string; delta?: unknown }
-						if (chunk.type === 'text-delta' && typeof chunk.delta === 'string') reply += chunk.delta
-						else if (chunk.type?.startsWith('tool-')) usedTool = true
-						return callback.onEvent(json)
+		this.#speaking++
+		const streamed = streamTurnText(async (callback) => {
+			try {
+				await this.runTurn({
+					mode: 'stream',
+					input: transcript,
+					channel: VOICE_CHANNEL,
+					signal: turn.signal,
+					callback: {
+						...callback,
+						onEvent: (json) => {
+							const chunk = JSON.parse(json) as { type?: string; delta?: unknown }
+							if (chunk.type === 'text-delta' && typeof chunk.delta === 'string')
+								reply += chunk.delta
+							else if (chunk.type?.startsWith('tool-')) usedTool = true
+							return callback.onEvent(json)
+						},
 					},
-				},
-			})
+				})
+			} finally {
+				this.#speaking--
+			}
 			// Its speech was cut off but it ran to the end. Small talk the caller has moved past stays unsaid.
 			const stale = !usedTool && this.#spokenTurns.get(connection.id) !== heard
 			if (signal.aborted && !turn.signal.aborted && !stale) this.#announce(connection.id, reply)
 		})
+		if (loaded.def.voice.replySpeech === 'reply') {
+			// Wait for the whole reply, then speak it once: the pipeline synthesizes a string as one unit.
+			let text = ''
+			for await (const chunk of streamed) text += chunk
+			return text
+		}
+		return streamed
 	}
 
 	override afterTranscribe(transcript: string, connection: Connection) {

@@ -7,6 +7,8 @@ export const WHICH_MODEL = 'which model'
 export const PRIMARY_DOWN = 'primary model is down'
 /** A long reply, one delta every 50 ms, so a second message arrives while it runs. */
 export const SLOW_WORD = 'slowly'
+/** A reply of several sentences, one every 400 ms, so speech can start before it is written. */
+export const SENTENCES_WORD = 'sentence by sentence'
 /** The step reports a huge input, as a JSON-heavy thread does in production. */
 export const BIG_INPUT_WORD = 'hugeprompt'
 export const STUB_SUMMARY = 'Summary of the earlier conversation.'
