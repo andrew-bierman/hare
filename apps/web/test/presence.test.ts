@@ -1,7 +1,7 @@
 import type { UIMessage } from 'ai'
 import { describe, expect, it } from 'vitest'
 import { doneLine, plainActivity } from '../src/lib/plain-activity'
-import { threadPresence } from '../src/lib/presence'
+import { nextDelight, threadPresence } from '../src/lib/presence'
 import { callPresence } from '../src/lib/voice-call'
 
 const reply = (...parts: unknown[]) => ({ id: 'a', role: 'assistant', parts }) as UIMessage
@@ -65,5 +65,22 @@ describe('plain activity', () => {
 		expect(
 			doneLine(['Searched the web', 'Searched the web', 'Read a file', 'Set a reminder']),
 		).toBe('Searched the web, read a file and more')
+	})
+})
+
+describe('nextDelight', () => {
+	it('celebrates only when an active reply finishes cleanly', () => {
+		expect(nextDelight('thinking', 'idle')).toBe(true)
+		expect(nextDelight('tool', 'idle')).toBe(true)
+		expect(nextDelight('speaking', 'idle')).toBe(true)
+	})
+
+	it('skips mount, stopped replies, errors, and non-active transitions', () => {
+		expect(nextDelight(undefined, 'idle')).toBe(false)
+		expect(nextDelight('speaking', 'idle', true)).toBe(false)
+		expect(nextDelight('speaking', 'error')).toBe(false)
+		expect(nextDelight('asleep', 'idle')).toBe(false)
+		expect(nextDelight('idle', 'idle')).toBe(false)
+		expect(nextDelight('approval', 'idle')).toBe(false)
 	})
 })

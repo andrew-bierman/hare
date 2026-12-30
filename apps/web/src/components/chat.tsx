@@ -39,7 +39,7 @@ import {
 } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
 import { type PersonaState, threadPresence } from '@/lib/presence'
-import { useAgentPersona } from '@/lib/use-persona'
+import { useAgentPersona, useDelight } from '@/lib/use-persona'
 import { cn } from '@/lib/utils'
 import { callPresence, isCallLive } from '@/lib/voice-call'
 import { type AgentToolRun, Note, SubAgentRunRow } from './chat/chat-activity'
@@ -394,9 +394,13 @@ export function Chat({
 		connected,
 		readingAloud: speech.speakingId !== null,
 	})
+	const stopped = !busy && stoppedAt !== undefined && stoppedAt === lastAsked
+	const shownState = useDelight(presence.state, { key: agentId, blocked: stopped })
+	const displayPresence =
+		shownState === presence.state ? presence : { ...presence, state: shownState }
 	useEffect(() => {
-		onPresence({ state: presence.state, empty: showEmpty })
-	}, [onPresence, presence.state, showEmpty])
+		onPresence({ state: displayPresence.state, empty: showEmpty })
+	}, [onPresence, displayPresence.state, showEmpty])
 	const tail = last?.parts.at(-1)
 	const progress = `${lastAsked}:${last?.parts.length ?? 0}:${tail && 'text' in tail ? tail.text.length : 0}`
 
@@ -444,7 +448,7 @@ export function Chat({
 							agentName={agentName}
 							description={description}
 							look={look}
-							state={presence.state}
+							state={displayPresence.state}
 							onSelectStarter={(text) => void sendMessage({ text })}
 						/>
 					}
@@ -453,9 +457,9 @@ export function Chat({
 							<ChatPresenceRow
 								look={look}
 								agentName={agentName}
-								presence={presence}
+								presence={displayPresence}
 								progress={progress}
-								stopped={!busy && stoppedAt !== undefined && stoppedAt === lastAsked}
+								stopped={stopped}
 								recovering={isRecovering}
 								onStop={stop}
 								onRetry={() => void tryAgain()}

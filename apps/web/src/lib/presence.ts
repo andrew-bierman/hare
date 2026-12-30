@@ -4,7 +4,15 @@ import { plainActivity } from '@/lib/plain-activity'
 import { toolName, toolPartDisplayTitle } from '@/lib/tool-call-summary'
 
 export type PersonaState =
-	'idle' | 'listening' | 'thinking' | 'tool' | 'speaking' | 'approval' | 'error' | 'asleep'
+	| 'idle'
+	| 'listening'
+	| 'thinking'
+	| 'tool'
+	| 'speaking'
+	| 'approval'
+	| 'happy'
+	| 'error'
+	| 'asleep'
 
 export const PERSONA_STATE_LABELS: Record<PersonaState, string> = {
 	idle: 'Ready',
@@ -13,8 +21,20 @@ export const PERSONA_STATE_LABELS: Record<PersonaState, string> = {
 	tool: 'Using a tool',
 	speaking: 'Speaking',
 	approval: 'Needs approval',
+	happy: 'Happy',
 	error: 'Something went wrong',
 	asleep: 'Resting',
+}
+
+const ACTIVE_STATES: ReadonlySet<PersonaState> = new Set(['thinking', 'tool', 'speaking'])
+
+/** Whether moving from `prev` to `next` finished a reply successfully and should show a brief happy beat. */
+export function nextDelight(
+	prev: PersonaState | undefined,
+	next: PersonaState,
+	blocked = false,
+): boolean {
+	return !blocked && prev !== undefined && ACTIVE_STATES.has(prev) && next === 'idle'
 }
 
 export interface Presence {

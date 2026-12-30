@@ -17,13 +17,13 @@ const BODY: Record<PersonaShape, string> = {
 
 /** Eye width, height and corner radius. */
 const EYES: Record<PersonaTemperament, { width: number; height: number; radius: number }> = {
-	calm: { width: 9, height: 11, radius: 4.5 },
-	cheerful: { width: 10, height: 15, radius: 5 },
-	focused: { width: 12, height: 6, radius: 3 },
+	calm: { width: 10.5, height: 13, radius: 5.25 },
+	cheerful: { width: 11.5, height: 16, radius: 5.75 },
+	focused: { width: 12.5, height: 8, radius: 4 },
 }
 
 const RESTING_MOUTH: Record<PersonaTemperament, string> = {
-	calm: 'M43 66q7 4 14 0',
+	calm: 'M43 66q7 4.5 14 0',
 	cheerful: 'M39 63q11 12 22 0',
 	focused: 'M44 67h12',
 }
@@ -36,11 +36,13 @@ function Mouth({ state, temperament }: { state: PersonaState; temperament: Perso
 		return <circle cx="50" cy="67" r="3.5" />
 	}
 	const d =
-		state === 'error'
-			? 'M41 70q9-8 18 0'
-			: state === 'thinking' || state === 'tool' || state === 'asleep'
-				? 'M45 68h10'
-				: RESTING_MOUTH[temperament]
+		state === 'happy'
+			? 'M36 62q14 15 28 0'
+			: state === 'error'
+				? 'M40 69c3-3 6 3 10 0s7 3 10 0'
+				: state === 'thinking' || state === 'tool' || state === 'asleep'
+					? 'M45 68h10'
+					: RESTING_MOUTH[temperament]
 	return <path className="persona-stroke" d={d} />
 }
 
@@ -48,20 +50,44 @@ function Eyes({ state, temperament }: { state: PersonaState; temperament: Person
 	if (state === 'asleep') {
 		return <path className="persona-stroke" d="M32 48q6 5 12 0M56 48q6 5 12 0" />
 	}
+	if (state === 'happy') {
+		return <path className="persona-stroke" d="M32 50q6-8 12 0M56 50q6-8 12 0" />
+	}
 	if (state === 'error') {
-		return <path className="persona-stroke" d="m33 43 10 10m0-10L33 53m24-10 10 10m0-10L57 53" />
+		return (
+			<g className="persona-eyes">
+				<path className="persona-stroke persona-brows" d="M31 41l10-4M59 37l10 4" />
+				{[38, 62].map((x) => (
+					<g key={x} className="persona-eye">
+						<rect x={x - 4} y={46} width={8} height={8} rx={4} />
+						<circle className="persona-glint" cx={x + 1.5} cy={48.5} r={1.8} />
+					</g>
+				))}
+			</g>
+		)
 	}
 	const { width, height, radius } = EYES[temperament]
+	const glintR = Math.max(2, width / 4.2)
+	const glintSmR = Math.max(1.1, width / 8.5)
 	return (
 		<g className="persona-eyes">
+			{state === 'approval' && (
+				<path className="persona-stroke persona-brows" d="M31 35q7-4 14 0M55 35q7-4 14 0" />
+			)}
 			{[38, 62].map((x) => (
 				<g key={x} className="persona-eye">
 					<rect x={x - width / 2} y={48 - height / 2} width={width} height={height} rx={radius} />
 					<circle
 						className="persona-glint"
-						cx={x + width / 6}
-						cy={48 - height / 5}
-						r={height / 6}
+						cx={x + width / 5}
+						cy={48 - height / 4.5}
+						r={glintR}
+					/>
+					<circle
+						className="persona-glint persona-glint-sm"
+						cx={x - width / 4.5}
+						cy={48 + height / 4.5}
+						r={glintSmR}
 					/>
 				</g>
 			))}
@@ -69,8 +95,26 @@ function Eyes({ state, temperament }: { state: PersonaState; temperament: Person
 	)
 }
 
+/** Four-point sparkle used in the happy mark. */
+function Sparkle({ cx, cy, r }: { cx: number; cy: number; r: number }) {
+	return (
+		<path
+			d={`M${cx} ${cy - r}Q${cx} ${cy} ${cx + r} ${cy}Q${cx} ${cy} ${cx} ${cy + r}Q${cx} ${cy} ${cx - r} ${cy}Q${cx} ${cy} ${cx} ${cy - r}Z`}
+		/>
+	)
+}
+
 /** The mark beside the face that names the state at a glance. */
 function Mark({ state }: { state: PersonaState }) {
+	if (state === 'happy') {
+		return (
+			<g className="persona-sparkles">
+				<Sparkle cx={14} cy={18} r={7} />
+				<Sparkle cx={86} cy={16} r={8.5} />
+				<Sparkle cx={94} cy={34} r={4.5} />
+			</g>
+		)
+	}
 	if (state === 'listening') {
 		return (
 			<path
@@ -149,7 +193,7 @@ export const AgentPersona = memo(function AgentPersona({
 					<path className="persona-body" d={BODY[look.shape]} />
 					<ellipse className="persona-sheen" cx="36" cy="29" rx="13" ry="7" />
 					<g className="persona-face">
-						{state !== 'error' && <path className="persona-cheeks" d="M23 61h7M70 61h7" />}
+						<path className="persona-cheeks" d="M23 61h7M70 61h7" />
 						<Eyes state={state} temperament={look.temperament} />
 						<Mouth state={state} temperament={look.temperament} />
 					</g>
