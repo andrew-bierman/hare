@@ -203,12 +203,29 @@ export function normalizeRegistryServer(
 	}
 }
 
+let curatedHaystacks: string[] | null = null
+
+function getCuratedHaystacks(): string[] {
+	curatedHaystacks ??= CURATED_MCP_CATALOG.map((entry) =>
+		`${entry.id} ${entry.name} ${entry.title} ${entry.description}`.toLowerCase(),
+	)
+	return curatedHaystacks
+}
+
 export function filterCatalogEntries(
 	entries: readonly McpCatalogEntry[],
 	query?: string,
 ): McpCatalogEntry[] {
 	const trimmed = query?.trim().toLowerCase()
 	if (!trimmed) return [...entries]
+	if (entries === CURATED_MCP_CATALOG) {
+		const haystacks = getCuratedHaystacks()
+		const matches: McpCatalogEntry[] = []
+		for (let i = 0; i < entries.length; i++) {
+			if (haystacks[i]!.includes(trimmed)) matches.push(entries[i]!)
+		}
+		return matches
+	}
 	return entries.filter((entry) => {
 		const haystack = `${entry.id} ${entry.name} ${entry.title} ${entry.description}`.toLowerCase()
 		return haystack.includes(trimmed)
@@ -221,10 +238,12 @@ interface CacheBucket {
 }
 
 const catalogCache = new Map<string, CacheBucket>()
+const inflightCatalogFetches = new Map<string, Promise<McpCatalogEntry[]>>()
 
 /** Clears the in-memory MCP catalog cache (primarily for tests). */
 export function clearMcpCatalogCache(): void {
 	catalogCache.clear()
+	inflightCatalogFetches.clear()
 }
 
 function readCache(key: string, now: number): McpCatalogEntry[] | null {
@@ -319,14 +338,33 @@ export const listMcpCatalogOp = defineOperation({
 
 		if (!registryEntries) {
 			try {
-				registryEntries = await fetchRegistryServers({
-					query,
-					limit,
-					hareHosts,
-					fetchImpl: customFetch ?? fetch,
-				})
-				if (!customFetch) {
-					writeCache(cacheKey, registryEntries, now)
+				if (customFetch) {
+					registryEntries = await fetchRegistryServers({
+						query,
+						limit,
+						hareHosts,
+						fetchImpl: customFetch,
+					})
+				} else {
+					let pending = inflightCatalogFetches.get(cacheKey)
+					if (!pending) {
+						const request = fetchRegistryServers({
+							query,
+							limit,
+							hareHosts,
+							fetchImpl: fetch,
+						}).then((fetched) => {
+							writeCache(cacheKey, fetched, ctx.now?.() ?? Date.now())
+							return fetched
+						})
+						pending = request.finally(() => {
+							if (inflightCatalogFetches.get(cacheKey) === pending) {
+								inflightCatalogFetches.delete(cacheKey)
+							}
+						})
+						inflightCatalogFetches.set(cacheKey, pending)
+					}
+					registryEntries = await pending
 				}
 			} catch {
 				registryEntries = []

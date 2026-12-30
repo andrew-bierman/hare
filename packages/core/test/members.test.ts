@@ -278,6 +278,7 @@ describe('acceptInviteOp', () => {
 		const makeInviteDb = (
 			inv: Record<string, unknown> | null,
 			userRow?: { email: string; emailVerified: boolean },
+			memberRow?: { organizationId: string; role: string },
 		) => {
 			let selectCount = 0
 			return {
@@ -287,7 +288,8 @@ describe('acceptInviteOp', () => {
 							limit: async () => {
 								selectCount += 1
 								if (selectCount === 1) return inv ? [inv] : []
-								return userRow ? [userRow] : []
+								if (selectCount === 2) return userRow ? [userRow] : []
+								return memberRow ? [memberRow] : []
 							},
 						}),
 					}),
@@ -352,6 +354,7 @@ describe('acceptInviteOp', () => {
 							expiresAt: future,
 						},
 						{ email: 'a@hare.test', emailVerified: true },
+						{ organizationId: 'org-1', role: 'admin' },
 					),
 					principal: makePrincipal(),
 				},
@@ -361,6 +364,55 @@ describe('acceptInviteOp', () => {
 			status: 'FORBIDDEN',
 			message: 'This invitation is for another email address.',
 		})
+	})
+
+	it('overlaps email verification and existing-membership reads for emailed invites', async () => {
+		vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
+		const future = new Date(1_700_000_060_000)
+		let selectCount = 0
+		let inFlight = 0
+		let maxInFlight = 0
+		let releaseReads!: () => void
+		const gate = new Promise<void>((resolve) => {
+			releaseReads = resolve
+		})
+
+		const db = {
+			select: () => ({
+				from: () => ({
+					where: () => ({
+						limit: async () => {
+							selectCount += 1
+							if (selectCount === 1) {
+								return [
+									{
+										id: 'inv-emailed',
+										organizationId: 'org-1',
+										status: 'pending',
+										email: 'a@hare.test',
+										expiresAt: future,
+									},
+								]
+							}
+							const currentCall = selectCount
+							inFlight += 1
+							maxInFlight = Math.max(maxInFlight, inFlight)
+							if (inFlight === 2) releaseReads()
+							await gate
+							inFlight -= 1
+							return currentCall === 2
+								? [{ email: 'a@hare.test', emailVerified: true }]
+								: [{ organizationId: 'org-1', role: 'admin' }]
+						},
+					}),
+				}),
+			}),
+		} as unknown as Db
+
+		await expect(
+			acceptInviteOp.run({ db, principal: makePrincipal() }, { invitationId: 'inv-emailed' }),
+		).resolves.toEqual({ organizationId: 'org-1', role: 'admin' })
+		expect(maxInFlight).toBe(2)
 	})
 
 	it('returns existing membership without modifying invitation, or batches join when new', async () => {
@@ -497,11 +549,47 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 			status: 'FORBIDDEN',
 			message: 'Only an owner can make someone an owner.',
 		})
+
+		const batchSpy = vi.fn(async (ops: unknown[]) => Promise.all(ops))
+		const demoteDb = {
+			select: () => ({
+				from: () => ({
+					where: () => ({
+						limit: async () => [{ id: 'm-2', userId: 'user-2', role: 'owner' }],
+						orderBy: () => ({
+							limit: async () => [],
+						}),
+					}),
+				}),
+			}),
+			update: () => ({
+				set: () => ({
+					where: () => ({
+						returning: async () => [{ id: 'm-2', role: 'admin' }],
+					}),
+				}),
+			}),
+			batch: batchSpy,
+		} as unknown as Db
+
+		await expect(
+			changeMemberRoleOp.run(
+				{
+					db: demoteDb,
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'owner' },
+				},
+				{ memberId: 'm-2', role: 'admin' },
+			),
+		).resolves.toEqual({ id: 'm-2', role: 'admin' })
+		expect(batchSpy).toHaveBeenCalledTimes(1)
+		expect(batchSpy.mock.calls[0]?.[0]).toHaveLength(2)
 	})
 
 	it('removeMemberOp prevents self-removal and admin removing owner, and removes valid target', async () => {
-		const makeDb = (target: { id: string; userId: string; role: string } | null) =>
-			({
+		const makeDb = (target: { id: string; userId: string; role: string } | null) => {
+			const batchSpy = vi.fn(async (ops: unknown[]) => Promise.all(ops))
+			const db = {
 				select: () => ({
 					from: () => ({
 						where: () => ({
@@ -522,12 +610,15 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 						where: async () => undefined,
 					}),
 				}),
-			}) as unknown as Db
+				batch: batchSpy,
+			} as unknown as Db
+			return { db, batchSpy }
+		}
 
 		await expect(
 			removeMemberOp.run(
 				{
-					db: makeDb({ id: 'm-1', userId: 'user-1', role: 'owner' }),
+					db: makeDb({ id: 'm-1', userId: 'user-1', role: 'owner' }).db,
 					principal: makePrincipal(),
 					org: { id: 'org-1', role: 'owner' },
 				},
@@ -541,7 +632,7 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 		await expect(
 			removeMemberOp.run(
 				{
-					db: makeDb({ id: 'm-2', userId: 'user-2', role: 'owner' }),
+					db: makeDb({ id: 'm-2', userId: 'user-2', role: 'owner' }).db,
 					principal: makePrincipal(),
 					org: { id: 'org-1', role: 'admin' },
 				},
@@ -552,24 +643,31 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 			message: 'Only another owner can remove an owner.',
 		})
 
+		const valid = makeDb({ id: 'm-2', userId: 'user-2', role: 'member' })
 		await expect(
 			removeMemberOp.run(
 				{
-					db: makeDb({ id: 'm-2', userId: 'user-2', role: 'member' }),
+					db: valid.db,
 					principal: makePrincipal(),
 					org: { id: 'org-1', role: 'admin' },
 				},
 				{ memberId: 'm-2' },
 			),
 		).resolves.toEqual({ id: 'm-2' })
+		expect(valid.batchSpy).toHaveBeenCalledTimes(1)
+		expect(valid.batchSpy.mock.calls[0]?.[0]).toHaveLength(2)
 	})
 
 	it('leaveOrganizationOp blocks sole owner and allows non-sole member to leave', async () => {
+		const soleOwnerBatchSpy = vi.fn(async (ops: unknown[]) => Promise.all(ops))
 		const soleOwnerDb = {
 			select: () => ({
 				from: () => ({
 					where: () => ({
 						limit: async () => [{ id: 'm-1', role: 'owner' }],
+						orderBy: () => ({
+							limit: async () => [],
+						}),
 					}),
 				}),
 			}),
@@ -578,6 +676,12 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 					returning: async () => [],
 				}),
 			}),
+			update: () => ({
+				set: () => ({
+					where: async () => undefined,
+				}),
+			}),
+			batch: soleOwnerBatchSpy,
 		} as unknown as Db
 
 		await expect(
@@ -586,7 +690,9 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 				undefined,
 			),
 		).rejects.toThrow(OperationError)
+		expect(soleOwnerBatchSpy).toHaveBeenCalledTimes(1)
 
+		const memberBatchSpy = vi.fn(async (ops: unknown[]) => Promise.all(ops))
 		const memberDb = {
 			select: () => ({
 				from: () => ({
@@ -608,6 +714,7 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 					where: async () => undefined,
 				}),
 			}),
+			batch: memberBatchSpy,
 		} as unknown as Db
 
 		await expect(
@@ -616,5 +723,7 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 				undefined,
 			),
 		).resolves.toEqual({ organizationId: 'org-1' })
+		expect(memberBatchSpy).toHaveBeenCalledTimes(1)
+		expect(memberBatchSpy.mock.calls[0]?.[0]).toHaveLength(2)
 	})
 })

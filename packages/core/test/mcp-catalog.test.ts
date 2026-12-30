@@ -1,5 +1,5 @@
 import { mcpUrlProblem } from '@hare/definition'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
 	clearMcpCatalogCache,
 	createApi,
@@ -19,6 +19,7 @@ const TEST_PRINCIPAL: Principal = {
 }
 
 afterEach(() => {
+	vi.restoreAllMocks()
 	clearMcpCatalogCache()
 })
 
@@ -321,5 +322,67 @@ describe('listMcpCatalogOp', () => {
 		]) {
 			expect(ids.has(popular), `missing popular connector ${popular}`).toBe(true)
 		}
+	})
+
+	it('coalesces concurrent default-fetch registry lookups and recovers cleanly after errors', async () => {
+		let releaseFetch!: () => void
+		const gate = new Promise<void>((resolve) => {
+			releaseFetch = resolve
+		})
+		let calls = 0
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+			calls += 1
+			if (calls === 1) {
+				await gate
+				return Response.json({
+					servers: [
+						{
+							server: {
+								name: 'ai.example/shared-tool',
+								title: 'Shared Tool',
+								description: 'Coalesced entry',
+								remotes: [{ type: 'streamable-http', url: 'https://shared.example.com/mcp' }],
+							},
+							_meta: { 'io.modelcontextprotocol.registry/official': { isLatest: true } },
+						},
+					],
+				})
+			}
+			throw new Error('upstream down')
+		})
+
+		const p1 = invoke(listMcpCatalogOp, { db: {} as never }, TEST_PRINCIPAL, {
+			q: 'shared-tool',
+			limit: 10,
+		})
+		const p2 = invoke(listMcpCatalogOp, { db: {} as never }, TEST_PRINCIPAL, {
+			q: 'shared-tool',
+			limit: 10,
+		})
+		releaseFetch()
+		const [r1, r2] = await Promise.all([p1, p2])
+		expect(calls).toBe(1)
+		expect(r1.degraded).toBe(false)
+		expect(r2.degraded).toBe(false)
+		expect(r1.entries.some((e) => e.id === 'ai.example/shared-tool')).toBe(true)
+		expect(r2.entries.some((e) => e.id === 'ai.example/shared-tool')).toBe(true)
+
+		// Cache hit avoids a second upstream fetch.
+		const r3 = await invoke(listMcpCatalogOp, { db: {} as never }, TEST_PRINCIPAL, {
+			q: 'shared-tool',
+			limit: 10,
+		})
+		expect(calls).toBe(1)
+		expect(r3.entries.some((e) => e.id === 'ai.example/shared-tool')).toBe(true)
+
+		// Failed coalesced fetches degrade both callers without leaving a stuck in-flight entry.
+		const [fail1, fail2] = await Promise.all([
+			invoke(listMcpCatalogOp, { db: {} as never }, TEST_PRINCIPAL, { q: 'cirque', limit: 10 }),
+			invoke(listMcpCatalogOp, { db: {} as never }, TEST_PRINCIPAL, { q: 'cirque', limit: 10 }),
+		])
+		expect(calls).toBe(2)
+		expect(fail1.degraded).toBe(true)
+		expect(fail2.degraded).toBe(true)
+		expect(fail1.entries[0]?.id).toBe('cirque')
 	})
 })

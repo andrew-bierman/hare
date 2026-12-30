@@ -282,15 +282,6 @@ export const acceptInviteOp = defineOperation({
 			throw new OperationError('BAD_REQUEST', 'This invitation has already been used.')
 		if (existing.expiresAt.getTime() <= Date.now())
 			throw new OperationError('BAD_REQUEST', 'This invitation has expired.')
-		if (!existing.email.endsWith(LINK_INVITE_DOMAIN)) {
-			const [account] = await ctx.db
-				.select({ email: user.email, emailVerified: user.emailVerified })
-				.from(user)
-				.where(eq(user.id, ctx.principal.user.id))
-				.limit(1)
-			if (!account?.emailVerified || account.email.toLowerCase() !== existing.email.toLowerCase())
-				throw new OperationError('FORBIDDEN', 'This invitation is for another email address.')
-		}
 		// Someone who already belongs keeps their role and leaves the single-use link for its recipient.
 		const isCaller = and(
 			eq(member.organizationId, existing.organizationId),
@@ -302,7 +293,23 @@ export const acceptInviteOp = defineOperation({
 				.from(member)
 				.where(isCaller)
 				.limit(1)
-		const [current] = await currentMembership()
+		let current: { organizationId: string; role: string } | undefined
+		if (!existing.email.endsWith(LINK_INVITE_DOMAIN)) {
+			// Overlap the account email check with the existing-membership check, keeping FORBIDDEN precedence.
+			const [[account], [found]] = await Promise.all([
+				ctx.db
+					.select({ email: user.email, emailVerified: user.emailVerified })
+					.from(user)
+					.where(eq(user.id, ctx.principal.user.id))
+					.limit(1),
+				currentMembership(),
+			])
+			if (!account?.emailVerified || account.email.toLowerCase() !== existing.email.toLowerCase())
+				throw new OperationError('FORBIDDEN', 'This invitation is for another email address.')
+			current = found
+		} else {
+			;[current] = await currentMembership()
+		}
 		if (current) return { organizationId: existing.organizationId, role: current.role as OrgRole }
 
 		// One transaction, and each statement tests the rows as they are inside it: `member` has no unique
@@ -376,14 +383,17 @@ export const changeMemberRoleOp = defineOperation({
 				throw new OperationError('FORBIDDEN', 'Only an owner can make someone an owner.')
 		}
 		if (target.role === input.role) return { id: target.id, role: target.role }
-		const [updated] = await ctx.db
+		const updateRole = ctx.db
 			.update(member)
 			.set({ role: input.role })
 			.where(and(eq(member.id, target.id), eq(member.organizationId, org.id)))
 			.returning({ id: member.id, role: member.role })
+		// A concurrent demotion can leave no owner; batch successor promotion atomically in one D1 round-trip.
+		const [updated] =
+			target.role === 'owner' && input.role !== 'owner'
+				? (await ctx.db.batch([updateRole, promoteSuccessor(ctx.db, org.id)]))[0]
+				: await updateRole
 		if (!updated) throw new OperationError('NOT_FOUND', 'Member not found.')
-		// A concurrent demotion can leave no owner; give the org its oldest remaining manager/member.
-		if (target.role === 'owner' && input.role !== 'owner') await promoteSuccessor(ctx.db, org.id)
 		return { id: updated.id, role: updated.role as OrgRole }
 	},
 })
@@ -411,12 +421,15 @@ export const removeMemberOp = defineOperation({
 		// mapping in the API contract so Apple/Web show the same human message.
 		if (org.role !== 'owner' && target.role === 'owner')
 			throw new OperationError('FORBIDDEN', 'Only another owner can remove an owner.')
-		const [removed] = await ctx.db
-			.delete(member)
-			.where(and(eq(member.id, target.id), eq(member.organizationId, org.id)))
-			.returning({ id: member.id })
+		const [removedRows] = await ctx.db.batch([
+			ctx.db
+				.delete(member)
+				.where(and(eq(member.id, target.id), eq(member.organizationId, org.id)))
+				.returning({ id: member.id }),
+			promoteSuccessor(ctx.db, org.id),
+		])
+		const [removed] = removedRows
 		if (!removed) throw new OperationError('NOT_FOUND', 'Member not found.')
-		await promoteSuccessor(ctx.db, org.id)
 		return { id: removed.id }
 	},
 })
@@ -449,16 +462,19 @@ export const leaveOrganizationOp = defineOperation({
 					ne(otherOwner.id, caller.id),
 				),
 			)
-		// The exists check runs with the delete, so two owners leaving at once still leaves one.
-		const [removed] = await ctx.db
-			.delete(member)
-			.where(
-				and(eq(member.id, caller.id), caller.role === 'owner' ? exists(anotherOwner) : undefined),
-			)
-			.returning({ id: member.id })
+		// The exists check runs with the delete, and successor promotion runs atomically in the same batch.
+		const [removedRows] = await ctx.db.batch([
+			ctx.db
+				.delete(member)
+				.where(
+					and(eq(member.id, caller.id), caller.role === 'owner' ? exists(anotherOwner) : undefined),
+				)
+				.returning({ id: member.id }),
+			promoteSuccessor(ctx.db, org.id),
+		])
+		const [removed] = removedRows
 		if (!removed)
 			throw new OperationError('FORBIDDEN', 'You cannot leave the organization as the only owner.')
-		await promoteSuccessor(ctx.db, org.id)
 		return { organizationId: org.id }
 	},
 })
