@@ -14,7 +14,6 @@ import {
 	type TurnResult,
 } from '@cloudflare/think'
 import {
-	type AgentTurnRow,
 	archiveStaleAgentSkills,
 	catalogEfforts,
 	catalogFetchedAt,
@@ -43,13 +42,10 @@ import {
 	byokLiveApi,
 	byokSpeechApi,
 	type AgentDefinition,
-	AgentDefinitionV1,
 	approvalFor,
 	type AsyncToolRunInfo,
-	type AsyncToolRunStatus,
 	CODE_EXECUTION_TOOL_NAME,
 	type BrowserEngine,
-	type EffortSetting,
 	ELICITATION_ACTIONS,
 	ELICITATION_CLIENT_PARAM,
 	ELICITATION_FRAME,
@@ -67,9 +63,7 @@ import {
 	type McpToolAnnotations,
 	modelProviderOf,
 	type SubAgentMcpStatus,
-	mcpUrlProblem,
 	parseElicitation,
-	otlpEndpointProblem,
 	PROVIDER_DEFAULT,
 	parseDefinition,
 } from '@hare/definition'
@@ -77,8 +71,6 @@ import { connectInstanceName } from '@hare/data/connect'
 import {
 	API_CHANNEL,
 	answeringModel,
-	applySessionCompaction,
-	boundSummaryRound,
 	attachToolOutputHandleToModelOutput,
 	buildStructuredOutput,
 	chargeMicroUsd,
@@ -99,7 +91,6 @@ import {
 	type HistoryPageRequest,
 	isNonChatTurn,
 	MAX_READ_TOOL_OUTPUT_CHARS,
-	MAX_SEARCH_LIMIT,
 	mcpHeaderSecretAad,
 	messageTimes,
 	NOVA3_STT_MODEL_ID,
@@ -126,7 +117,6 @@ import {
 	type TokenPrice,
 	toolSubrequestCost,
 	type TurnOrigin,
-	UNSET_MODEL_ID,
 	tokenCost,
 	usageOf,
 	VOICE_TURN_INSTRUCTIONS,
@@ -146,14 +136,13 @@ import {
 } from 'agents/agent-tools'
 import { Browser, browserRun } from 'agents/browser'
 import { browserTool } from 'agents/browser/ai-sdk'
-import { AgentContextProvider, type ContextConfig } from 'agents/context'
+import type { ContextConfig } from 'agents/context'
 import { type DeclaredScheduleContext } from 'agents/internal'
 import { HareScheduleStore } from './hare-chat-schedules'
 import { type CloudflareLanguageModelId, createAI, type ModelOptions } from 'agents/models/ai-sdk'
 import { type OTLPSink, type OTLPTracing, otlpTracing } from 'agents/observability'
 import { cloudflareTelemetry } from 'agents/observability/ai'
 import { scheduleSchema } from 'agents/schedule'
-import { createCompactFunction } from 'agents/sessions'
 import { HareAttachmentStore, type StoredAttachmentMeta } from './hare-chat-attachments'
 import {
 	type Transcriber,
@@ -179,16 +168,9 @@ import {
 } from 'ai'
 import { z } from 'zod'
 import { type ResolvedStoredAttachment, resolveModelMessageAttachments } from './attachments'
-import {
-	ASYNC_TOOL_NAMES,
-	AsyncToolStore,
-	formatAsyncToolCompletion,
-	makeAsyncToolEventFrame,
-	resolveAsyncToolCall,
-	toolDetachedConfig,
-} from './async-tools'
+import { ASYNC_TOOL_NAMES, AsyncToolStore, resolveAsyncToolCall } from './async-tools'
 import { withoutScreenshots } from './browser'
-import { contextBlockKey, contextBlockVersions, seededBlockProvider } from './context-blocks'
+import { contextBlockVersions } from './context-blocks'
 import {
 	buildVendorModel,
 	ByokError,
@@ -271,135 +253,48 @@ import {
 	subAgentSlug,
 } from './hare-chat-subagent-helpers'
 
-export type { AgentUnavailableStatus, InlineWorkerConfig, ModelSpec }
-export {
-	applyInlineWorkerOverrides,
-	formatModelChatError,
-	providerOptionsForLeg,
-	subAgentDetachedConfig,
-	turnOriginFor,
-	withReasoningFallback,
-}
-
-/** Prices, markup, and selected model for one turn, read in beforeTurn; every charge in the turn uses them. */
-interface TurnBilling {
-	markupBps: number
-	prices: Map<string, Record<string, number>>
-	modelId: string
-	/**
-	 * Model ids resolved as BYOK legs this turn. Their steps are recorded (meter `byok_fee`, credential
-	 * `byok`) at zero: the org's own provider or gateway bills them, hare does not.
-	 */
-	byokModelIds: Set<string>
-	/** The turn's model runs on the org's own key, so neither the balance nor a spend cap gates it. */
-	unbilled: boolean
-	origin: TurnOrigin
-}
-
-/** Idle timeout after which an inactive voice call is ended automatically. */
-const VOICE_IDLE_MS = 2 * 60 * 1000
-
-/** What `beforeCallStart` settled for a call that has not started yet. */
-interface CallSetup {
-	sttModel?: string
-	/** The org's decrypted key, until `createTranscriber` takes it. */
-	byok?: ByokLeg
-}
-
-/** A voice call in progress: timing, idle timer, socket reference, and what it will be charged for. */
-interface CallMeter {
-	startedAt: number
-	lastActivity: number
-	/** Fixed for the call: its transcriber is never swapped, whatever is saved meanwhile. */
-	sttModel: string
-	/** Characters spoken per TTS model, since a saved change applies from the next reply. */
-	ttsChars: Map<string, number>
-	connection: Connection
-	idleTimer: ReturnType<typeof setTimeout> | undefined
-}
-
-/** The catalog's voice price as micro-USD per `per` units of the meter, from its unit text. */
-function voiceRate(price: Record<string, number> | undefined, kind: 'stt' | 'tts') {
-	for (const [unit, micro] of Object.entries(price ?? {})) {
-		if (kind === 'stt' && /minute/i.test(unit)) return { price: micro, per: 60 }
-		if (kind === 'stt' && /second/i.test(unit)) return { price: micro, per: 1 }
-		if (kind === 'tts' && /1k char/i.test(unit)) return { price: micro, per: 1_000 }
-		if (kind === 'tts' && /char/i.test(unit)) return { price: micro, per: 1 }
-	}
-	return undefined
-}
-
-/** The schedule callback reminders run; platform schedules use others and stay out of the model's reach. */
-const REMINDER_CALLBACK = 'runReminder'
-const VOICE_CHANNEL = 'voice'
-/** `metadata.source` of the message that carries a background task's result. */
-const TASK_MESSAGE_SOURCE = 'task'
-/** How long a finished sub-agent run (and its facet) is kept for the transcript. */
-const TASK_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
-/** An isolated run that a schedule or webhook started. A channel is stored with its turn, so recovery keeps it. */
-const isApiChannel = (channel: string | undefined) =>
-	channel === API_CHANNEL || channel === API_EVENT_CHANNEL
-
-type ReminderPayload = { description: string }
-
-/** What a failed MCP tool call said. */
-function toolErrorText(result: { content?: unknown }) {
-	const [first] = (result.content ?? []) as Array<{ type: string; text?: string }>
-	return (first?.type === 'text' && first.text) || 'Tool call failed'
-}
-
-/** The OAuth popup closes itself; the settings page learns the outcome from the MCP update broadcast. */
-const OAUTH_DONE_PAGE =
-	'<!doctype html><meta charset="utf-8"><title>Connected</title><p>Connected. You can close this window.</p><script>window.close()</script>'
-
-/** The sign-in URL comes from the MCP server's own metadata: pass on https URLs only, never `javascript:`. */
-function httpsOnly(url: string | null) {
-	try {
-		return url && new URL(url).protocol === 'https:' ? url : null
-	} catch {
-		return null
-	}
-}
-
-/** Tool names Think adds for the workspace sandbox. */
-const WORKSPACE_TOOL_NAMES = new Set([
-	'read',
-	'ls',
-	'find',
-	'grep',
-	'write',
-	'edit',
-	'delete',
-	'exec',
-	'publish',
-])
-
-/** The line Think's capability block adds when workspace tools are in the turn's tool set. */
-const WORKSPACE_CAPABILITY_LINE =
-	'- You can inspect and edit the agent workspace using the available file tools.\n'
-
-/** Switchable tools that go into the tool-search catalog when enabled. */
-const CATALOG_TOOL_NAMES = new Set([
-	'web_search',
-	'web_fetch',
-	'schedule_reminder',
-	'list_reminders',
-	'cancel_reminder',
-	'browser',
-	...WORKSPACE_TOOL_NAMES,
-])
-
-function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
-	return typeof (value as AsyncIterable<unknown> | null)?.[Symbol.asyncIterator] === 'function'
-}
-
-/** Schema defaults, for the moments before the agent's own definition has been read. */
-const DEFAULTS = AgentDefinitionV1.parse({
-	name: 'default',
-	model: { id: UNSET_MODEL_ID },
-	instructions: '',
-})
-
+import { HareAsyncToolController } from './hare-chat-async-tools'
+import { applyHareSessionCompaction, buildContextBlocks } from './hare-chat-compaction'
+import {
+	BUDGET_EXHAUSTED_NOTE,
+	type CallMeter,
+	type CallSetup,
+	CANCEL_REMINDER_INPUT_SCHEMA,
+	CATALOG_TOOL_NAMES,
+	type CompactionControl,
+	DEFAULTS,
+	isApiChannel,
+	isAsyncIterable,
+	LAST_STEP_NOTE,
+	LIST_REMINDERS_INPUT_SCHEMA,
+	type Loaded,
+	OAUTH_DONE_PAGE,
+	parseVoiceControl,
+	REMINDER_CALLBACK,
+	type ReminderPayload,
+	RENDERED_BLOCKS_KEY,
+	SEARCH_HISTORY_INPUT_SCHEMA,
+	STOP_TASK_INPUT_SCHEMA,
+	TASK_MESSAGE_SOURCE,
+	TASK_RETENTION_MS,
+	taskName,
+	toolErrorText,
+	type TurnBilling,
+	VOICE_CHANNEL,
+	VOICE_IDLE_MS,
+	voiceRate,
+	WORKSPACE_CAPABILITY_LINE,
+	WORKSPACE_TOOL_NAMES,
+} from './hare-chat-helpers'
+import {
+	buildMcpServerStatus,
+	buildMcpToolDescriptors,
+	findMcpServerStatus,
+	mcpUrlProblemForEnv,
+	otlpEndpointProblemForEnv,
+	registeredMcpTransport,
+	runtimeSecretsFromEnv,
+} from './hare-chat-mcp-helpers'
 import {
 	deliverBoundedPush,
 	HarePostTurnErrorStore,
@@ -410,39 +305,17 @@ import { HarePendingEventStore } from './hare-chat-pending-events'
 import { HareRunKeyStore } from './hare-chat-run-keys'
 import { HareTurnStore } from './hare-chat-turns'
 
-/** Per-session compaction control: explicit `compact()` calls run now; append-triggered auto-compaction defers. */
-interface CompactionControl {
-	rawCompact: ThinkSession['compact']
-	allowed: Set<symbol>
-	background?: Promise<void>
-}
-
-const LAST_STEP_NOTE =
-	'No more tools can run in this turn, so do not call one. Write your final reply now from the results above, in the format this conversation asks for. If something is still left to do, say what.'
-
-/** Sent when the turn's outbound subrequest budget is spent so the reserved headroom finishes the reply cleanly. */
-const BUDGET_EXHAUSTED_NOTE =
-	'This turn has reached its outbound subrequest budget (remaining headroom is reserved for your final reply). Do not call any more tools; write your final answer now from the information already gathered, and note anything left unfinished.'
-
-interface Loaded {
-	row: AgentTurnRow & { versionId: string; versionNumber: number }
-	def: AgentDefinition
-	/** The effort each of the definition's models is sent (L1, L2). */
-	efforts: Record<string, EffortSetting>
-	/** Context windows from `model_catalog` for clamping `maxOutputTokens` per leg. */
-	contextWindows: Record<string, number | null>
+export type { AgentUnavailableStatus, InlineWorkerConfig, ModelSpec }
+export {
+	applyInlineWorkerOverrides,
+	formatModelChatError,
+	providerOptionsForLeg,
+	subAgentDetachedConfig,
+	turnOriginFor,
+	withReasoningFallback,
 }
 
 const VoiceThink = withVoice(Think)
-
-/** Storage key of the context block versions the thread's prompt was last rendered from. */
-const RENDERED_BLOCKS_KEY = 'hare:rendered-context-blocks'
-
-/** The sub-agent or worker a run was started for. */
-function taskName(run: AgentToolRunInfo) {
-	const name = (run.display as { name?: unknown } | undefined)?.name
-	return typeof name === 'string' ? name : 'sub-agent'
-}
 
 export class HareChat extends VoiceThink<Env> {
 	// A provider's context-window rejection compacts the thread and retries the turn.
@@ -500,14 +373,26 @@ export class HareChat extends VoiceThink<Env> {
 	#lastBudgetSnapshot: SubrequestBudgetSnapshot | null = null
 	/** DO SQLite vault holding full large tool outputs for `read_tool_output` across turns. */
 	readonly #toolVault = sqlToolOutputVault(this.sql.bind(this))
-	/** DO SQLite store for background (async) tool runs (`#706`). */
 	/** Runs started for the current request, for `subAgents.threadMaxSpawns`. */
 	#spawns = { request: '', used: 0 }
-	readonly #asyncTools = new AsyncToolStore(this.sql.bind(this))
-	/** Active in-memory abort controllers for running async tools, keyed by handleId. */
-	#asyncToolAborts = new Map<string, AbortController>()
 	/** Step-boundary fence preventing late async tool completions from racing workflow transitions. */
 	readonly #stepFence = new StepBoundaryFence()
+	/** Controller for background (async) tool runs (`#706`). */
+	readonly #asyncTools = new HareAsyncToolController({
+		store: new AsyncToolStore(this.sql.bind(this)),
+		stepFence: this.#stepFence,
+		getSessionId: () => this.session.sessionId,
+		scheduleDeadline: (when, handleId) =>
+			this.schedule<{ handleId: string }>(when, 'onAsyncToolDeadline', { handleId }),
+		cancelSchedule: (scheduleId) => this.cancelSchedule(scheduleId),
+		broadcast: (frame) => this.broadcast(frame),
+		waitUntil: (promise) => this.ctx.waitUntil(promise),
+		isIsolatedRun: () => this.#isIsolatedRun(),
+		isRunStopped: async () => Boolean(await this.ctx.storage.get(RUN_STOPPED_KEY)),
+		getPendingOps: () => this.harness.session().pending(),
+		waitSessionOp: (operationId) => this.harness.session().wait(operationId),
+		submitCompletionMessage: (messages, options) => this.submitMessages(messages, options),
+	})
 	/** Last BYOK resolution per model id, so the synchronous `getModel()` can fail closed. */
 	#byokCache = new Map<string, ByokLeg>()
 	/** Steps already charged, by `{turn}:{step}`, so the step gate does not count one twice. */
@@ -1906,42 +1791,12 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	#contextBlocks(def: AgentDefinition): ContextConfig[] {
-		const blocks: ContextConfig[] = [
-			{
-				label: 'role',
-				description: "The agent's standing instructions, set by its owner",
-				// Read per turn; a new version's instructions reach the next turn without breaking the cached prefix.
-				provider: { get: async () => (await this.#peek())?.instructions ?? '' },
-				whenChanged: 'remind',
-			},
-		]
-		if (def.memory.enabled) {
-			blocks.push({
-				label: 'memory',
-				description:
-					'Durable facts about the user: people, projects, preferences. Keep it current; it outlasts the conversation history',
-				maxTokens: def.memory.maxTokens,
-			})
-		}
-		for (const block of def.blocks) {
-			blocks.push({
-				label: block.label,
-				description: block.description,
-				maxTokens: block.maxTokens,
-				...(block.writable
-					? block.initial && {
-							provider: seededBlockProvider({
-								store: new AgentContextProvider(
-									this,
-									contextBlockKey({ label: block.label, sessionId: this.session.sessionId }),
-								),
-								initial: block.initial,
-							}),
-						}
-					: { provider: { get: async () => block.initial } }),
-			})
-		}
-		return blocks
+		return buildContextBlocks({
+			agent: this,
+			def,
+			sessionId: this.session.sessionId,
+			readInstructions: async () => (await this.#peek())?.instructions ?? '',
+		})
 	}
 
 	/**
@@ -1981,95 +1836,25 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Installs one wrapper per session: explicit `compact()` calls (overflow/proactive/background) are let
-	 * through to the compaction function; auto-compaction from an append is deferred instead.
-	 */
-	#compactionControlFor(session: ThinkSession): CompactionControl {
-		const existing = this.#compactionControls.get(session)
-		if (existing) return existing
-		const rawCompact = session.compact.bind(session)
-		const control: CompactionControl = { rawCompact, allowed: new Set<symbol>() }
-		this.#compactionControls.set(session, control)
-		session.compact = async (leafId?: string | null) => {
-			const token = Symbol('compact')
-			control.allowed.add(token)
-			try {
-				return await rawCompact(leafId)
-			} finally {
-				control.allowed.delete(token)
-			}
-		}
-		return control
-	}
-
-	/**
 	 * Arms Think's native session compaction for this definition, or disarms every layer when the agent's
 	 * kill switch is off. Called at start and again whenever the active version changes, so a saved setting
 	 * applies from the next message.
 	 */
 	#applySessionCompaction(session: ThinkSession, def: AgentDefinition) {
-		const control = this.#compactionControlFor(session)
-		applySessionCompaction({
+		applyHareSessionCompaction({
+			controls: this.#compactionControls,
 			session,
-			compaction: effectiveCompaction(def.session),
-			compact: (messages) => {
-				const allowed = control.allowed.values().next().value
-				if (allowed === undefined) {
-					// Auto-compaction runs inside Session.appendMessage before the reply commit settles. Returning
-					// null now and summarizing on waitUntil lets the reply finalize and its done frame go out first.
-					this.#scheduleBackgroundCompaction(control)
-					return Promise.resolve(null)
-				}
-				control.allowed.delete(allowed)
-				// A summary that just failed would stall each later step of the same turn the same way.
+			def,
+			getSessionSettings: () => (this.#loaded?.def ?? DEFAULTS).session,
+			isSummaryFailedForActiveTurn: () => {
 				const turn = this.activeTurn?.requestId
-				if (turn && turn === this.#summaryFailedTurn) return Promise.resolve(null)
-				// Built per compaction, so changed sizes apply to the next one.
-				const settings = (this.#loaded?.def ?? DEFAULTS).session
-				return createCompactFunction({
-					summarize: (prompt) => this.#summarize(prompt),
-					keepRecentTokens: settings.keepRecentTokens,
-				})(boundSummaryRound(messages, settings))
+				return Boolean(turn && turn === this.#summaryFailedTurn)
 			},
-			onError: (error) => this.#reportPostTurnFailure('compaction', error),
+			summarize: (prompt) => this.#summarize(prompt),
+			waitUntil: (task) => this.ctx.waitUntil(task),
+			onCompactionError: (error) => this.#reportPostTurnFailure('compaction', error),
+			onHookError: (error) => this.#reportPostTurnFailure('hook', error),
 		})
-	}
-
-	/** Runs an append-triggered compaction after the turn's reply is committed, visibly reported. */
-	#scheduleBackgroundCompaction(control: CompactionControl) {
-		if (control.background) return
-		const task = this.#compactInRounds(control)
-			.catch((error: unknown) => this.#reportPostTurnFailure('compaction', error))
-			.finally(() => {
-				control.background = undefined
-			})
-		control.background = task
-		try {
-			this.ctx.waitUntil(task)
-		} catch (error) {
-			this.#reportPostTurnFailure('hook', error)
-		}
-	}
-
-	/**
-	 * Summarizes a round at a time until nothing is left before the recent tail. Each round is stored as
-	 * it lands and is bounded by the summary timeout, so a failure keeps the progress made before it.
-	 */
-	async #compactInRounds(control: CompactionControl) {
-		// Yield a task so the reply's commit and done frame settle before the summary model call starts.
-		await new Promise<void>((resolve) => setTimeout(resolve, 0))
-		let summarizedTo: string | undefined
-		for (;;) {
-			const token = Symbol('background-compact')
-			control.allowed.add(token)
-			try {
-				const result = await control.rawCompact()
-				if (!result || result.toMessageId === summarizedTo) return
-				summarizedTo = result.toMessageId
-			} finally {
-				control.allowed.delete(token)
-			}
-		}
 	}
 
 	/** Writes a compaction summary with the fallback model and charges it on the `compaction` meter. */
@@ -2203,7 +1988,7 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		// onStart is the input gate: a throw here drops the frame or alarm that woke the agent, so the
 		// schedule reconcile reports its own failures instead of raising them.
-		await Promise.all([this.#reconcileSchedulesOnStart(), this.#reconcileAsyncToolsOnStart()])
+		await Promise.all([this.#reconcileSchedulesOnStart(), this.#asyncTools.reconcileOnStart()])
 	}
 
 	/**
@@ -2276,50 +2061,20 @@ export class HareChat extends VoiceThink<Env> {
 		this.#elicitations.answer(id, answer)
 	}
 
-	#hareHosts(): { hareHosts: string[] } | string {
-		const origin = this.env.HARE_WEB_ORIGIN?.trim()
-		if (!origin) return 'HARE_WEB_ORIGIN is not configured on hare-agents.'
-		let hostname: string
-		try {
-			hostname = new URL(origin).hostname
-		} catch {
-			return `HARE_WEB_ORIGIN is not a valid URL: ${origin}`
-		}
-		const agentsOrigin = this.env.HARE_AGENTS_ORIGIN?.trim()
-		return { hareHosts: agentsOrigin ? [hostname, agentsOrigin] : [hostname] }
-	}
-
 	/** Why hare refuses a server's URL, or null; hare-web and hare-agents hosts are hare's own. */
 	#mcpProblem(url: string) {
-		const hosts = this.#hareHosts()
-		return typeof hosts === 'string' ? hosts : mcpUrlProblem(url, hosts)
+		return mcpUrlProblemForEnv(this.env, url)
 	}
 
 	/** Why hare refuses an OTLP endpoint URL, or null. */
 	#otlpProblem(url: string) {
-		const hosts = this.#hareHosts()
-		return typeof hosts === 'string' ? hosts : otlpEndpointProblem(url, hosts)
+		return otlpEndpointProblemForEnv(this.env, url)
 	}
 
 	#runtimeSecrets(): string[] {
-		const env = this.env as Env & {
-			HARE_CONNECT_SECRET?: string
-			CF_ANALYTICS_TOKEN?: string
-		}
-		return [env.HARE_CONNECT_SECRET, env.VAPID_PRIVATE_KEY, env.CF_ANALYTICS_TOKEN].filter(
-			(s): s is string => typeof s === 'string' && s.length > 0,
+		return runtimeSecretsFromEnv(
+			this.env as Env & { HARE_CONNECT_SECRET?: string; CF_ANALYTICS_TOKEN?: string },
 		)
-	}
-
-	/** The transport a stored MCP server was registered with; the SDK default is `auto`. */
-	#registeredMcpTransport(serverOptions: string | null): string {
-		if (!serverOptions) return 'auto'
-		try {
-			const parsed = JSON.parse(serverOptions) as { transport?: { type?: unknown } }
-			return typeof parsed.transport?.type === 'string' ? parsed.transport.type : 'auto'
-		} catch {
-			return 'unknown'
-		}
 	}
 
 	// Keeps #reconcileMcp clean; actual state lives in HareMcpSecretStateStore.
@@ -2399,7 +2154,7 @@ export class HareChat extends VoiceThink<Env> {
 				!want ||
 				new URL(server.server_url).href !== want.url ||
 				!row ||
-				this.#registeredMcpTransport(row.server_options) !== want.transport ||
+				registeredMcpTransport(row.server_options) !== want.transport ||
 				(this.#mcpSecrets.get(id) ?? 'none') !== want.fingerprint
 			) {
 				removals.push(
@@ -2503,22 +2258,11 @@ export class HareChat extends VoiceThink<Env> {
 	 */
 	async listMcpToolDescriptors(orgId: string): Promise<McpToolDescriptor[]> {
 		const { def } = await this.#loadForFacet(orgId)
-		const offered = new Set(
-			def.mcp.servers
-				.filter((s) => s.approval !== 'never' && !this.#mcpProblem(s.url))
-				.map((s) => s.name),
-		)
-		return this.mcp
-			.listTools()
-			.filter((t) => offered.has(t.serverId))
-			.map(({ serverId, name, title, description, inputSchema, annotations }) => ({
-				serverId,
-				name,
-				title: title ?? annotations?.title,
-				description,
-				inputSchema,
-				annotations,
-			}))
+		return buildMcpToolDescriptors({
+			def,
+			tools: this.mcp.listTools(),
+			env: this.env,
+		})
 	}
 
 	/**
@@ -2562,43 +2306,7 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** The definition's servers with this member's connection state. */
 	#mcpStatus(def: AgentDefinition): McpServerStatus[] {
-		const mcpState = this.getMcpServers()
-		const servers = mcpState.servers
-		const toolsByServer = new Map<string, string[]>()
-		for (const tool of mcpState.tools ?? []) {
-			const list = toolsByServer.get(tool.serverId)
-			if (list) list.push(tool.name)
-			else toolsByServer.set(tool.serverId, [tool.name])
-		}
-		const checkedAt = new Date().toISOString()
-		return def.mcp.servers.map(({ name, url, transport }) => {
-			const problem = this.#mcpProblem(url)
-			const server = problem ? undefined : servers[name]
-			const state = problem ? 'rejected' : (server?.state ?? 'connecting')
-			const authUrl = server?.state === 'authenticating' ? httpsOnly(server.auth_url) : null
-			const serverTools = problem ? [] : (toolsByServer.get(name) ?? [])
-			const authState =
-				state === 'authenticating'
-					? 'authenticating'
-					: server?.auth_url
-						? 'authenticated'
-						: state === 'ready' || state === 'connected'
-							? 'none'
-							: undefined
-			return {
-				name,
-				url,
-				state,
-				authUrl,
-				error: problem ?? server?.error ?? null,
-				transport,
-				...(authState ? { authState } : {}),
-				lastCheckedAt: checkedAt,
-				...(state === 'ready' || state === 'connected' ? { lastConnectedAt: checkedAt } : {}),
-				toolCount: serverTools.length,
-				tools: serverTools,
-			}
-		})
+		return buildMcpServerStatus({ def, mcpState: this.getMcpServers(), env: this.env })
 	}
 
 	/** Loads the active definition (throwing when the agent may not run) and builds the turn's model. */
@@ -2641,7 +2349,7 @@ export class HareChat extends VoiceThink<Env> {
 				vault: this.#toolVault,
 				maxResultChars: () => (this.#loaded?.def ?? DEFAULTS).tools.maxResultChars,
 			}),
-			...this.#asyncControlTools(),
+			...this.#asyncTools.controlTools(),
 			...createSkillTools({
 				db: () => createDb(this.env.DB),
 				owner: async () => {
@@ -2658,16 +2366,7 @@ export class HareChat extends VoiceThink<Env> {
 			search_history: tool({
 				description:
 					'Full-text search over the whole conversation with the user, including earlier parts no longer in your context. Matches the query as a phrase; use a distinctive word or two. Returns matching messages, best first, with a short snippet and when each was written.',
-				inputSchema: z.object({
-					query: z.string().describe('Word or phrase to find'),
-					limit: z
-						.number()
-						.int()
-						.min(1)
-						.max(MAX_SEARCH_LIMIT)
-						.optional()
-						.describe('Most matches to return; default 10'),
-				}),
+				inputSchema: SEARCH_HISTORY_INPUT_SCHEMA,
 				execute: async ({ query, limit }) => ({
 					query: query.trim(),
 					matches: (await this.searchHistory(query, limit)).map((match) => ({
@@ -2823,14 +2522,19 @@ export class HareChat extends VoiceThink<Env> {
 					if (asyncDecision.async) {
 						const serverId = mcpMeta.get(targetName)?.serverId ?? null
 						if (serverId) {
-							const status = this.#mcpStatus(def).find((s) => s.name === serverId)
+							const status = findMcpServerStatus({
+								def,
+								mcpState: this.getMcpServers(),
+								env: this.env,
+								serverId,
+							})
 							const refusal = mcpToolRefusalReason(status)
 							if (refusal) return { error: refusal }
 						}
 						const nextInput = isCallTool
 							? { ...(input as Record<string, unknown>), input: asyncDecision.cleanInput }
 							: asyncDecision.cleanInput
-						return this.#startAsyncToolRun({
+						return this.#asyncTools.start({
 							def,
 							toolName: targetName,
 							toolCallId: options?.toolCallId ?? '',
@@ -2902,7 +2606,7 @@ export class HareChat extends VoiceThink<Env> {
 							input,
 						})
 						if (asyncDecision.async) {
-							return this.#startAsyncToolRun({
+							return this.#asyncTools.start({
 								def,
 								toolName: CODE_EXECUTION_TOOL_NAME,
 								toolCallId: options?.toolCallId ?? '',
@@ -3329,7 +3033,7 @@ export class HareChat extends VoiceThink<Env> {
 			}),
 			stop_task: tool({
 				description: 'Stop a background task that is still running, by its runId.',
-				inputSchema: z.object({ runId: z.string().min(1) }),
+				inputSchema: STOP_TASK_INPUT_SCHEMA,
 				execute: async ({ runId }) => {
 					await this.cancelTask(runId)
 					return { runId, status: 'stopped' }
@@ -3415,7 +3119,7 @@ export class HareChat extends VoiceThink<Env> {
 			list_reminders: tool({
 				description:
 					'List the reminders and recurring check-ins you have set, with the current time and timezone.',
-				inputSchema: z.object({}),
+				inputSchema: LIST_REMINDERS_INPUT_SCHEMA,
 				execute: async () => ({
 					now: new Date().toISOString(),
 					timezone: def.timezone,
@@ -3424,7 +3128,7 @@ export class HareChat extends VoiceThink<Env> {
 			}),
 			cancel_reminder: tool({
 				description: 'Cancel a reminder or recurring check-in by its id, from list_reminders.',
-				inputSchema: z.object({ id: z.string() }),
+				inputSchema: CANCEL_REMINDER_INPUT_SCHEMA,
 				execute: async ({ id }) => {
 					if (!reminders().some((s) => s.id === id)) throw new Error(`No reminder with id ${id}`)
 					return { cancelled: await this.cancelSchedule(id) }
@@ -4416,326 +4120,16 @@ export class HareChat extends VoiceThink<Env> {
 			await this.ctx.storage.put(RUN_STOPPED_KEY, true)
 			for (const { submissionId } of await this.listSubmissions({ status: ['pending', 'running'] }))
 				await this.cancelSubmission(submissionId)
-			for (const row of this.#asyncTools.list(this.session.sessionId)) {
-				if (row.status === 'running') {
-					await this.#cancelAsyncToolRun(row.handleId)
-				}
-			}
+			await this.#asyncTools.cancelRunningInThread()
 			return this.#totalCost()
 		} finally {
 			this.#stepFence.leave(this.name)
 		}
 	}
 
-	#asyncControlTools(): ToolSet {
-		return {
-			tool_status: tool({
-				description:
-					'Check the status and result of a background tool run started earlier in this thread.',
-				inputSchema: z.object({
-					handleId: z
-						.string()
-						.min(1)
-						.describe('The handleId returned when the background tool started'),
-				}),
-				execute: async ({ handleId }) => {
-					const row = this.#asyncTools.get(handleId)
-					if (!row || row.threadId !== this.session.sessionId) {
-						return { found: false, error: `No background tool run found for "${handleId}".` }
-					}
-					const elapsedMs = (row.endedAt ?? Date.now()) - row.startedAt
-					return {
-						found: true,
-						handleId: row.handleId,
-						toolCallId: row.toolCallId,
-						toolName: row.toolName,
-						status: row.status,
-						startedAt: row.startedAt,
-						deadlineAt: row.deadlineAt,
-						elapsedMs,
-						...(row.endedAt !== null && row.endedAt !== undefined && { endedAt: row.endedAt }),
-						...(row.summary !== null && row.summary !== undefined && { summary: row.summary }),
-						...(row.error !== null && row.error !== undefined && { error: row.error }),
-					}
-				},
-			}),
-			tool_cancel: tool({
-				description: 'Cancel a running background tool by its handleId.',
-				inputSchema: z.object({
-					handleId: z.string().min(1).describe('The handleId of the background tool run to cancel'),
-				}),
-				execute: async ({ handleId }) => {
-					const row = this.#asyncTools.get(handleId)
-					if (!row || row.threadId !== this.session.sessionId) {
-						return {
-							handleId,
-							cancelled: false,
-							error: `No background tool run found for "${handleId}".`,
-						}
-					}
-					const cancelled = await this.#cancelAsyncToolRun(handleId)
-					return { handleId, status: cancelled ? 'cancelled' : row.status, cancelled }
-				},
-			}),
-		}
-	}
-
-	#summarizeAsyncToolOutput(output: unknown): string {
-		if (typeof output === 'string') return output
-		try {
-			return JSON.stringify(output, null, 2)
-		} catch {
-			return String(output)
-		}
-	}
-
-	async #startAsyncToolRun(options: {
-		def: AgentDefinition
-		toolName: string
-		toolCallId: string
-		serverId: string | null
-		turnId: string | null
-		run: (signal: AbortSignal) => Promise<unknown>
-	}): Promise<{ handleId: string; toolCallId: string; status: 'running' } | { error: string }> {
-		const threadId = this.session.sessionId
-		if (this.#asyncTools.countRunning(threadId) >= options.def.tools.async.maxConcurrent) {
-			return {
-				error: `Too many background tools running (max ${options.def.tools.async.maxConcurrent}). Wait for one to finish or cancel one with tool_cancel.`,
-			}
-		}
-		const handleId = `tool_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
-		const startedAt = Date.now()
-		const config = toolDetachedConfig(options.def, options.toolName)
-		const deadlineAt = startedAt + config.maxBudgetMs
-		const schedule = await this.schedule<{ handleId: string }>(
-			new Date(deadlineAt),
-			'onAsyncToolDeadline',
-			{ handleId },
-		)
-		this.#asyncTools.insert({
-			handleId,
-			threadId,
-			toolCallId: options.toolCallId,
-			toolName: options.toolName,
-			serverId: options.serverId,
-			startedAt,
-			deadlineAt,
-			scheduleId: schedule.id,
-		})
-		const controller = new AbortController()
-		this.#asyncToolAborts.set(handleId, controller)
-		this.broadcast(
-			JSON.stringify(
-				makeAsyncToolEventFrame({
-					handleId,
-					threadId,
-					toolCallId: options.toolCallId,
-					toolName: options.toolName,
-					serverId: options.serverId,
-					status: 'running',
-					startedAt,
-					deadlineAt,
-				}),
-			),
-		)
-
-		const task = (async () => {
-			try {
-				const output = await options.run(controller.signal)
-				const endedAt = Date.now()
-				const summary = this.#summarizeAsyncToolOutput(output)
-				if (!this.#asyncTools.finish({ handleId, status: 'completed', endedAt, summary })) {
-					return
-				}
-				await this.cancelSchedule(schedule.id).catch(() => false)
-				this.broadcast(
-					JSON.stringify(
-						makeAsyncToolEventFrame({
-							handleId,
-							threadId,
-							toolCallId: options.toolCallId,
-							toolName: options.toolName,
-							serverId: options.serverId,
-							status: 'completed',
-							startedAt,
-							deadlineAt,
-							endedAt,
-							summary,
-						}),
-					),
-				)
-				await this.#deliverAsyncToolCompletion(
-					{ handleId, threadId, toolName: options.toolName },
-					{ status: 'completed', summary },
-				)
-			} catch (err) {
-				if (controller.signal.aborted) return
-				const endedAt = Date.now()
-				const error =
-					err instanceof Error ? err.message : typeof err === 'string' ? err : 'Unknown error'
-				if (!this.#asyncTools.finish({ handleId, status: 'failed', endedAt, error })) {
-					return
-				}
-				await this.cancelSchedule(schedule.id).catch(() => false)
-				this.broadcast(
-					JSON.stringify(
-						makeAsyncToolEventFrame({
-							handleId,
-							threadId,
-							toolCallId: options.toolCallId,
-							toolName: options.toolName,
-							serverId: options.serverId,
-							status: 'failed',
-							startedAt,
-							deadlineAt,
-							endedAt,
-							error,
-						}),
-					),
-				)
-				await this.#deliverAsyncToolCompletion(
-					{ handleId, threadId, toolName: options.toolName },
-					{ status: 'failed', error },
-				)
-			} finally {
-				this.#asyncToolAborts.delete(handleId)
-			}
-		})()
-
-		this.ctx.waitUntil(task)
-		return {
-			handleId,
-			toolCallId: options.toolCallId,
-			status: 'running',
-		}
-	}
-
 	/** Scheduled DO alarm callback enforcing `maxBudgetMs` on background tool runs even across hibernation. */
 	async onAsyncToolDeadline(payload: { handleId: string }) {
-		const row = this.#asyncTools.get(payload.handleId)
-		if (!row || row.status !== 'running') return
-		this.#asyncToolAborts.get(payload.handleId)?.abort('budget-exceeded')
-		this.#asyncToolAborts.delete(payload.handleId)
-		const endedAt = Date.now()
-		if (!this.#asyncTools.finish({ handleId: payload.handleId, status: 'timed_out', endedAt })) {
-			return
-		}
-		this.broadcast(
-			JSON.stringify(
-				makeAsyncToolEventFrame({
-					handleId: row.handleId,
-					threadId: row.threadId,
-					toolCallId: row.toolCallId,
-					toolName: row.toolName,
-					serverId: row.serverId,
-					status: 'timed_out',
-					startedAt: row.startedAt,
-					deadlineAt: row.deadlineAt,
-					endedAt,
-				}),
-			),
-		)
-		await this.#deliverAsyncToolCompletion(row, { status: 'timed_out' })
-	}
-
-	async #cancelAsyncToolRun(handleId: string): Promise<boolean> {
-		const row = this.#asyncTools.get(handleId)
-		if (!row || row.status !== 'running') return false
-		this.#asyncToolAborts.get(handleId)?.abort('cancelled')
-		this.#asyncToolAborts.delete(handleId)
-		const endedAt = Date.now()
-		if (!this.#asyncTools.finish({ handleId, status: 'cancelled', endedAt })) return false
-		if (row.scheduleId) {
-			await this.cancelSchedule(row.scheduleId).catch(() => false)
-		}
-		this.broadcast(
-			JSON.stringify(
-				makeAsyncToolEventFrame({
-					handleId: row.handleId,
-					threadId: row.threadId,
-					toolCallId: row.toolCallId,
-					toolName: row.toolName,
-					serverId: row.serverId,
-					status: 'cancelled',
-					startedAt: row.startedAt,
-					deadlineAt: row.deadlineAt,
-					endedAt,
-				}),
-			),
-		)
-		return true
-	}
-
-	async #deliverAsyncToolCompletion(
-		run: { handleId: string; threadId: string; toolName: string },
-		result: {
-			status: Exclude<AsyncToolRunStatus, 'running'>
-			summary?: string | null
-			error?: string | null
-		},
-	) {
-		const text = formatAsyncToolCompletion(run, result)
-		if (!text) return
-		// Isolated workflow step turns must never start a post-step turn after stopping or settling.
-		if (this.#isIsolatedRun()) {
-			if (await this.ctx.storage.get(RUN_STOPPED_KEY)) return
-			const pending = await this.harness.session().pending()
-			if (!pending.some((op) => op.status === 'running')) return
-		}
-		if (this.#stepFence.isFenced) {
-			this.#asyncTools.queueDelivery(run.handleId, text)
-			return
-		}
-		await this.#submitAsyncToolCompletion(run.handleId, text)
-	}
-
-	async #submitAsyncToolCompletion(handleId: string, text: string) {
-		await this.#stepFence.runBehindFence(async () => {
-			const session = this.harness.session()
-			for (const op of await session.pending()) {
-				if (op.status === 'running') await session.wait(op.operationId)
-			}
-			await this.submitMessages(
-				[
-					{
-						id: crypto.randomUUID(),
-						role: 'user',
-						parts: [{ type: 'text', text }],
-					},
-				],
-				{
-					idempotencyKey: `async-tool-finish:${handleId}`,
-					metadata: {
-						source: 'async-tool',
-						handleId,
-					},
-				},
-			)
-			this.#asyncTools.clearPendingDelivery(handleId)
-		})
-	}
-
-	async #flushPendingAsyncToolDeliveries() {
-		if (this.#stepFence.isFenced) return
-		for (const item of this.#asyncTools.listPendingDeliveries(this.session.sessionId)) {
-			await this.#submitAsyncToolCompletion(item.handleId, item.text).catch((err: unknown) =>
-				console.error('Delivering fenced async tool completion failed', err),
-			)
-		}
-	}
-
-	async #reconcileAsyncToolsOnStart() {
-		try {
-			const now = Date.now()
-			for (const row of this.#asyncTools.list(this.session.sessionId)) {
-				if (row.status === 'running' && row.deadlineAt <= now) {
-					await this.onAsyncToolDeadline({ handleId: row.handleId })
-				}
-			}
-			await this.#flushPendingAsyncToolDeliveries()
-		} catch (error) {
-			console.error('Reconciling async tools on start failed', error)
-		}
+		await this.#asyncTools.onDeadline(payload.handleId)
 	}
 
 	// Chat file attachments stored in this DO's SQLite workspace (`/workspace/uploads/...`).
@@ -4816,7 +4210,7 @@ export class HareChat extends VoiceThink<Env> {
 			return this.#workflowRuns.begin(input)
 		} finally {
 			this.#stepFence.leave(key)
-			void this.#flushPendingAsyncToolDeliveries()
+			void this.#asyncTools.flushPendingDeliveries()
 		}
 	}
 
@@ -4827,7 +4221,7 @@ export class HareChat extends VoiceThink<Env> {
 			this.#workflowRuns.complete(input)
 		} finally {
 			this.#stepFence.leave(key)
-			void this.#flushPendingAsyncToolDeliveries()
+			void this.#asyncTools.flushPendingDeliveries()
 		}
 	}
 
@@ -4838,7 +4232,7 @@ export class HareChat extends VoiceThink<Env> {
 			this.#workflowRuns.skip(input)
 		} finally {
 			this.#stepFence.leave(key)
-			void this.#flushPendingAsyncToolDeliveries()
+			void this.#asyncTools.flushPendingDeliveries()
 		}
 	}
 
@@ -4849,7 +4243,7 @@ export class HareChat extends VoiceThink<Env> {
 			return await this.#workflowRuns.fail(input)
 		} finally {
 			this.#stepFence.leave(key)
-			void this.#flushPendingAsyncToolDeliveries()
+			void this.#asyncTools.flushPendingDeliveries()
 		}
 	}
 
@@ -4998,17 +4392,13 @@ export class HareChat extends VoiceThink<Env> {
 	/** Lists persisted background tool runs for this thread. */
 	@callable()
 	async listAsyncTools(limit = 50): Promise<AsyncToolRunInfo[]> {
-		return this.#asyncTools.list(this.session.sessionId, limit)
+		return this.#asyncTools.list(limit)
 	}
 
 	/** Cancels a running background tool run for this thread. */
 	@callable()
 	async cancelAsyncTool(handleId: string): Promise<{ handleId: string; cancelled: boolean }> {
-		const row = this.#asyncTools.get(handleId)
-		if (!row || row.threadId !== this.session.sessionId) {
-			return { handleId, cancelled: false }
-		}
-		return { handleId, cancelled: await this.#cancelAsyncToolRun(handleId) }
+		return this.#asyncTools.cancelForThread(handleId)
 	}
 
 	/** Disconnects one of the definition's MCP servers for this member without removing it. */
@@ -5017,11 +4407,7 @@ export class HareChat extends VoiceThink<Env> {
 		const { def } = await this.#load()
 		const entry = def.mcp.servers.find((s) => s.name === name)
 		if (!entry) throw new Error(`No MCP server named ${name}`)
-		await Promise.all(
-			this.#asyncTools
-				.listRunningByServer(name)
-				.map((row) => this.#cancelAsyncToolRun(row.handleId)),
-		)
+		await this.#asyncTools.cancelRunningByServer(name)
 		if (this.getMcpServers().servers[name]) {
 			await this.removeMcpServer(name).catch((error: unknown) =>
 				console.error(`MCP server ${name} did not disconnect`, error),
@@ -5052,11 +4438,7 @@ export class HareChat extends VoiceThink<Env> {
 		const { def, row } = await this.#load()
 		const entry = def.mcp.servers.find((s) => s.name === name)
 		if (!entry) throw new Error(`No MCP server named ${name}`)
-		await Promise.all(
-			this.#asyncTools
-				.listRunningByServer(name)
-				.map((asyncRow) => this.#cancelAsyncToolRun(asyncRow.handleId)),
-		)
+		await this.#asyncTools.cancelRunningByServer(name)
 		if (this.getMcpServers().servers[name]) {
 			await this.removeMcpServer(name).catch((error: unknown) =>
 				console.error(`MCP server ${name} sign-out failed`, error),
@@ -5210,23 +4592,5 @@ export class HareChat extends VoiceThink<Env> {
 			}
 		}
 		return false
-	}
-}
-
-function parseVoiceControl(raw: string): { type: string; text?: unknown } | null {
-	try {
-		const parsed = JSON.parse(raw) as unknown
-		if (
-			typeof parsed === 'object' &&
-			parsed !== null &&
-			!Array.isArray(parsed) &&
-			'type' in parsed &&
-			typeof parsed.type === 'string'
-		) {
-			return parsed as { type: string; text?: unknown }
-		}
-		return null
-	} catch {
-		return null
 	}
 }
