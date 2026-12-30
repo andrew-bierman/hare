@@ -39,6 +39,15 @@ extension View {
 	) -> some View {
 		sensoryFeedback(kind.sensoryFeedback, trigger: trigger)
 	}
+
+	/// Attaches platform-appropriate sensory feedback only when `condition` returns `true` for a change.
+	public func hareSensoryFeedback<T: Equatable>(
+		_ kind: HareHapticKind,
+		trigger: T,
+		condition: @escaping (_ oldValue: T, _ newValue: T) -> Bool
+	) -> some View {
+		sensoryFeedback(kind.sensoryFeedback, trigger: trigger, condition: condition)
+	}
 }
 
 /// Redacted loading placeholder that respects Reduce Motion.
@@ -106,13 +115,17 @@ public struct HareInlineErrorView: View {
 }
 
 /// Reduce-Motion-aware shimmer status label for streaming and in-progress states.
-public struct HareShimmer: View {
+public struct HareShimmer: View, Equatable {
 	private let text: String
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var phase: CGFloat = -1
 
 	public init(_ text: String) {
 		self.text = text
+	}
+
+	nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.text == rhs.text
 	}
 
 	public var body: some View {

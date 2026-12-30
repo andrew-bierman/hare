@@ -12,6 +12,7 @@
 		private var call: CarPlayCall?
 		private var tasks: [Task<Void, Never>] = []
 		private var isLoading = false
+		private var lastRenderSignature: CarPlayListRenderSignature?
 
 		func templateApplicationScene(
 			_ templateApplicationScene: CPTemplateApplicationScene,
@@ -35,6 +36,7 @@
 			tasks = []
 			call?.hangUp()
 			call = nil
+			lastRenderSignature = nil
 		}
 
 		/// The car can launch the app without its phone window, so the sign-in may not be restored yet.
@@ -65,15 +67,28 @@
 		}
 
 		private func render() {
-			list.title = model.selectedOrg?.name ?? "Hare"
+			let title = model.selectedOrg?.name ?? "Hare"
 			let emptyText =
 				if isLoading { "Loading agents…" }
 				else if !model.isSignedIn { "Sign in on iPhone" }
 				else if model.errorMessage != nil { "Couldn’t load agents" }
 				else { "No agents" }
+			let visibleAgents = Array(model.agents.prefix(CPListTemplate.maximumItemCount))
+			let signature = CarPlayListRenderSignature(
+				title: title,
+				emptyText: emptyText,
+				isLoading: isLoading,
+				rows: visibleAgents.map {
+					CarPlayAgentRowSignature(id: $0.id, name: $0.name, isSuspended: $0.status == .suspended)
+				}
+			)
+			guard signature != lastRenderSignature else { return }
+			lastRenderSignature = signature
+
+			list.title = title
 			list.emptyViewTitleVariants = [emptyText]
 			list.showsSpinnerWhileEmpty = isLoading
-			let items = model.agents.prefix(CPListTemplate.maximumItemCount).map { item(for: $0) }
+			let items = visibleAgents.map { item(for: $0) }
 			list.updateSections(items.isEmpty ? [] : [CPListSection(items: items)])
 		}
 
@@ -89,5 +104,18 @@
 			}
 			return item
 		}
+	}
+
+	private struct CarPlayAgentRowSignature: Equatable, Sendable {
+		let id: Agent.ID
+		let name: String
+		let isSuspended: Bool
+	}
+
+	private struct CarPlayListRenderSignature: Equatable, Sendable {
+		let title: String
+		let emptyText: String
+		let isLoading: Bool
+		let rows: [CarPlayAgentRowSignature]
 	}
 #endif

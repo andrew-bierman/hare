@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Semantic tone for status badges.
-public enum HareBadgeTone: Sendable {
+public enum HareBadgeTone: Equatable, Sendable {
 	case neutral
 	case info
 	case success
@@ -87,7 +87,7 @@ public struct HareCard<Content: View>: View {
 }
 
 /// Compact capsule badge for statuses, counts, and capability tags.
-public struct HareBadge: View {
+public struct HareBadge: View, Equatable {
 	private let text: String
 	private let systemImage: String?
 	private let tone: HareBadgeTone
@@ -96,6 +96,12 @@ public struct HareBadge: View {
 		self.text = text
 		self.systemImage = systemImage
 		self.tone = tone
+	}
+
+	nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.text == rhs.text
+			&& lhs.systemImage == rhs.systemImage
+			&& lhs.tone == rhs.tone
 	}
 
 	public var body: some View {
