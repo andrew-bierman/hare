@@ -216,5 +216,24 @@ describe('agent_mcp_server_secrets data helpers', () => {
 			iv: 'aXYtMg==',
 		})
 		expect(batch.get('missing')).toBeUndefined()
+
+		// Fast single-server lookup path (uniqueNames.length === 1)
+		const singleHit = await getMcpServerSecrets(db, { agentId, serverNames: ['github', 'github'] })
+		expect(singleHit.size).toBe(1)
+		expect(singleHit.get('github')?.headerName).toBe('Authorization')
+		const singleMiss = await getMcpServerSecrets(db, { agentId, serverNames: ['nonexistent'] })
+		expect(singleMiss.size).toBe(0)
+
+		// Organization-scoped clearMcpServerSecret does not delete across orgs
+		expect(
+			await clearMcpServerSecret(db, {
+				agentId,
+				serverName: 'github',
+				organizationId: 'other-org',
+			}),
+		).toBe(false)
+		expect((await getMcpServerSecretStatus(db, { agentId, serverName: 'github' })).configured).toBe(
+			true,
+		)
 	})
 })

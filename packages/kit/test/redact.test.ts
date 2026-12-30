@@ -59,4 +59,12 @@ describe('redact', () => {
 			`openai=${REDACTED} slack=${REDACTED} gh=${REDACTED} aws=${REDACTED}`,
 		)
 	})
+
+	it('deduplicates repeated configured secrets and skips JSON escaping for plain ASCII secrets', () => {
+		const plain = 'my-custom-secret-999'
+		const quoted = 'my-"quoted"-secret'
+		expect(
+			redact(`a=${plain} b=${quoted} c=${JSON.stringify(quoted)}`, [plain, plain, quoted]),
+		).toBe(`a=${REDACTED} b=${REDACTED} c="${REDACTED}"`)
+	})
 })
