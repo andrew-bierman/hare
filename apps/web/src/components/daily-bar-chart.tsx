@@ -59,7 +59,8 @@ const DailyBarChartCanvas = lazy(async () => {
 						tickFormatter={formatDay}
 					/>
 					<YAxis
-						width={52}
+						// Sized to the labels: a fixed width clipped the "$" off small amounts.
+						width="auto"
 						tickLine={false}
 						axisLine={false}
 						tickCount={4}
