@@ -21,6 +21,7 @@ import {
 	STOP_SEQUENCES_HINT,
 	stopSequenceProblem,
 } from '@/lib/agent-sampling'
+import { ANTHROPIC_THINKING_PRESETS, GOOGLE_THINKING_PRESETS } from '@/lib/authoring-ux'
 import { useListKeys } from '@/lib/list-keys'
 
 export interface StopSequencesFieldViewProps {
@@ -62,9 +63,14 @@ export const StopSequencesFieldView = memo(function StopSequencesFieldView({
 
 	return (
 		<div className="flex flex-col gap-2">
-			<FieldLabel htmlFor={value.length > 0 ? `${idPrefix}-0` : undefined}>
-				Stop sequences
-			</FieldLabel>
+			<div className="flex items-center justify-between gap-2">
+				<FieldLabel htmlFor={value.length > 0 ? `${idPrefix}-0` : undefined}>
+					Stop sequences
+				</FieldLabel>
+				<span className="font-mono text-muted-foreground text-xs tabular-nums">
+					{value.length} / {MAX_STOP_SEQUENCES}
+				</span>
+			</div>
 			<FieldDescription>{STOP_SEQUENCES_HINT}</FieldDescription>
 			{value.map((sequence, i) => {
 				const problem = problems[i]
@@ -116,6 +122,20 @@ export const StopSequencesFieldView = memo(function StopSequencesFieldView({
 					<PlusIcon />
 					Add stop sequence
 				</Button>
+				{value.length > 1 && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						disabled={disabled}
+						onClick={() => {
+							for (let i = value.length - 1; i >= 0; i--) rowKeys.removeAt(i)
+							onChange([])
+						}}
+					>
+						Clear all
+					</Button>
+				)}
 			</Field>
 			{errors && errors.length > 0 && <FieldError errors={errors} />}
 		</div>
@@ -169,6 +189,28 @@ const AnthropicProviderOptions = memo(function AnthropicProviderOptions({
 				disabled={disabled}
 				onChange={(e) => onChange({ thinkingBudgetTokens: parseOptionalNumber(e.target.value) })}
 			/>
+			<div
+				className="flex flex-wrap items-center gap-1"
+				role="group"
+				aria-label="Thinking budget presets"
+			>
+				{ANTHROPIC_THINKING_PRESETS.map((preset) => {
+					const active = value.thinkingBudgetTokens === preset.value
+					return (
+						<Button
+							key={preset.label}
+							type="button"
+							size="xs"
+							variant={active ? 'secondary' : 'outline'}
+							aria-pressed={active}
+							disabled={disabled}
+							onClick={() => onChange({ thinkingBudgetTokens: preset.value })}
+						>
+							{preset.label}
+						</Button>
+					)
+				})}
+			</div>
 			<FieldDescription>
 				Extended thinking token budget for Anthropic models, 1024–64000. Leave blank for provider
 				default.
@@ -285,6 +327,28 @@ const GoogleProviderOptions = memo(function GoogleProviderOptions({
 				disabled={disabled}
 				onChange={(e) => onChange({ thinkingBudget: parseOptionalNumber(e.target.value) })}
 			/>
+			<div
+				className="flex flex-wrap items-center gap-1"
+				role="group"
+				aria-label="Thinking budget presets"
+			>
+				{GOOGLE_THINKING_PRESETS.map((preset) => {
+					const active = value.thinkingBudget === preset.value
+					return (
+						<Button
+							key={preset.label}
+							type="button"
+							size="xs"
+							variant={active ? 'secondary' : 'outline'}
+							aria-pressed={active}
+							disabled={disabled}
+							onClick={() => onChange({ thinkingBudget: preset.value })}
+						>
+							{preset.label}
+						</Button>
+					)
+				})}
+			</div>
 			<FieldDescription>
 				Thinking token budget for Google models, 0–32768. Use 0 to disable thinking, or leave blank
 				for provider default.
