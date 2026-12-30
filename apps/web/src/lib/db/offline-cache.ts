@@ -411,8 +411,7 @@ export async function saveCachedChatThread(
 	const maxMessages = options.maxMessages ?? MAX_CACHED_CHAT_MESSAGES
 	const maxThreads = options.maxThreads ?? MAX_CACHED_CHAT_THREADS
 
-	const trimmedMessages =
-		thread.messages.length > maxMessages ? thread.messages.slice(-maxMessages) : thread.messages
+	const trimmedMessages = thread.messages.slice(-maxMessages)
 	const keptIds = new Set(trimmedMessages.map((m) => m.id))
 	const trimmedTimes: Record<string, number> = {}
 	for (const [id, ts] of Object.entries(thread.times)) {

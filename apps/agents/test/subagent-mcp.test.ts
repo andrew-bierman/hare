@@ -6,6 +6,7 @@ import { connectInstanceName } from '@hare/data/connect'
 import type { McpServerStatus, SubAgentMcpStatus } from '@hare/definition'
 import { getAgentByName } from 'agents'
 import { describe, expect, it, vi } from 'vitest'
+import { proxiedMcpTools } from '../src/subagent-mcp'
 import {
 	call,
 	connect,
@@ -86,6 +87,34 @@ async function delegate(options: {
 	const turn = await (await agent(parent)).lastTurnToolsOfForTest(runId)
 	return turn?.tools ?? []
 }
+
+describe('proxied MCP tools', () => {
+	it('reuses compiled schemas for fresh RPC-cloned descriptors', () => {
+		const schema = { type: 'object', properties: { q: { type: 'string' } } }
+		const call = () => Promise.resolve({ ok: true })
+		const first = proxiedMcpTools({
+			descriptors: [{ serverId: 'gh-main', name: 'search', inputSchema: structuredClone(schema) }],
+			call,
+		})
+		const second = proxiedMcpTools({
+			descriptors: [{ serverId: 'gh-main', name: 'search', inputSchema: structuredClone(schema) }],
+			call,
+		})
+		expect(first.tool_ghmain_search?.inputSchema).toBe(second.tool_ghmain_search?.inputSchema)
+
+		const changed = proxiedMcpTools({
+			descriptors: [
+				{
+					serverId: 'gh-main',
+					name: 'search',
+					inputSchema: { ...schema, properties: { q: { type: 'number' } } },
+				},
+			],
+			call,
+		})
+		expect(changed.tool_ghmain_search?.inputSchema).not.toBe(first.tool_ghmain_search?.inputSchema)
+	})
+})
 
 describe('a sub-agent with an OAuth MCP server', () => {
 	it('offers the sign-in in the parent thread, then calls the tool on its own instance', async () => {
