@@ -75,8 +75,19 @@ private struct McpServerSecretSection: View {
 	@State private var showsProblems = false
 	@State private var confirmsClear = false
 	@State private var feedback: Feedback?
+	@State private var isSecretRevealed = false
+	@State private var copiedHeader = false
+	@State private var copyFeedbackCount = 0
+	@State private var presetSelectionCount = 0
 	@State private var successFeedbackCount = 0
 	@State private var errorFeedbackCount = 0
+
+	private static let headerPresets = [
+		"Authorization",
+		"X-API-Key",
+		"X-Auth-Token",
+		"X-Custom-Auth",
+	]
 
 	private struct Feedback: Equatable {
 		enum Kind: Equatable {
@@ -120,6 +131,27 @@ private struct McpServerSecretSection: View {
 			} else {
 				statusSummary
 				if canEdit {
+					ScrollView(.horizontal, showsIndicators: false) {
+						HareGlassContainer(spacing: HareSpacing.xs) {
+							HStack(spacing: HareSpacing.xs) {
+								ForEach(Self.headerPresets, id: \.self) { preset in
+									let isSelected =
+										headerName.trimmingCharacters(in: .whitespacesAndNewlines)
+											.caseInsensitiveCompare(preset) == .orderedSame
+									Button(preset) {
+										headerName = preset
+										presetSelectionCount += 1
+									}
+									.font(HareTypography.caption.monospaced())
+									.controlSize(.small)
+									.disabled(locked)
+									.accessibilityHint("Sets the HTTP header name to \(preset)")
+									.buttonStyle(.bordered)
+									.tint(isSelected ? HareColors.accent : nil)
+								}
+							}
+						}
+					}
 					TextField("Header name", text: $headerName, prompt: Text("Authorization"))
 						.autocorrectionDisabled()
 						#if os(iOS)
@@ -130,24 +162,52 @@ private struct McpServerSecretSection: View {
 					if showsProblems, let problem = problems.headerName {
 						Text(problem)
 							.font(HareTypography.caption)
-							.foregroundStyle(.red)
+							.foregroundStyle(HareColors.error)
 					}
-					SecureField(
-						"Header secret",
-						text: $secret,
-						prompt: Text(
-							configured ? "Enter a new secret to replace it" : "Enter the secret value")
-					)
-					.autocorrectionDisabled()
-					#if os(iOS)
-						.textInputAutocapitalization(.never)
-					#endif
-					.disabled(locked)
-					.accessibilityIdentifier("mcpSecretValue-\(serverName)")
+					HStack(spacing: HareSpacing.sm) {
+						Group {
+							if isSecretRevealed {
+								TextField(
+									"Header secret",
+									text: $secret,
+									prompt: Text(
+										configured ? "Enter a new secret to replace it" : "Enter the secret value")
+								)
+							} else {
+								SecureField(
+									"Header secret",
+									text: $secret,
+									prompt: Text(
+										configured ? "Enter a new secret to replace it" : "Enter the secret value")
+								)
+							}
+						}
+						.autocorrectionDisabled()
+						#if os(iOS)
+							.textInputAutocapitalization(.never)
+						#endif
+						.disabled(locked)
+						.accessibilityIdentifier("mcpSecretValue-\(serverName)")
+
+						Button {
+							isSecretRevealed.toggle()
+						} label: {
+							Image(systemName: isSecretRevealed ? "eye.slash" : "eye")
+								.foregroundStyle(HareColors.secondaryLabel)
+						}
+						.buttonStyle(.borderless)
+						.disabled(locked)
+						.accessibilityLabel(isSecretRevealed ? "Hide secret" : "Show secret")
+						.accessibilityHint(
+							isSecretRevealed
+								? "Masks the header secret while typing"
+								: "Reveals the header secret while typing"
+						)
+					}
 					if showsProblems, let problem = problems.secret {
 						Text(problem)
 							.font(HareTypography.caption)
-							.foregroundStyle(.red)
+							.foregroundStyle(HareColors.error)
 					}
 					HStack(spacing: HareSpacing.sm) {
 						Button(configured ? "Update Secret" : "Set Secret", systemImage: "key") {
@@ -172,7 +232,7 @@ private struct McpServerSecretSection: View {
 							? "checkmark.circle" : "exclamationmark.triangle"
 					)
 					.font(HareTypography.footnote)
-					.foregroundStyle(feedback.kind == .success ? Color.secondary : Color.red)
+					.foregroundStyle(feedback.kind == .success ? HareColors.secondaryLabel : HareColors.error)
 					.accessibilityIdentifier("mcpSecretFeedback-\(serverName)")
 				}
 			}
@@ -205,6 +265,14 @@ private struct McpServerSecretSection: View {
 		.task(id: serverName) {
 			await loadStatus()
 		}
+		.task(id: copiedHeader) {
+			guard copiedHeader else { return }
+			try? await ContinuousClock().sleep(for: .seconds(1.5))
+			guard !Task.isCancelled else { return }
+			copiedHeader = false
+		}
+		.hareSensoryFeedback(.selection, trigger: presetSelectionCount)
+		.hareSensoryFeedback(.selection, trigger: copyFeedbackCount)
 		.hareSensoryFeedback(.success, trigger: successFeedbackCount)
 		.hareSensoryFeedback(.error, trigger: errorFeedbackCount)
 	}
@@ -223,6 +291,18 @@ private struct McpServerSecretSection: View {
 					.font(HareTypography.caption.monospaced())
 					.foregroundStyle(.secondary)
 					.lineLimit(1)
+				Button {
+					Pasteboard.copy(configuredHeaderName)
+					copiedHeader = true
+					copyFeedbackCount += 1
+				} label: {
+					Image(systemName: copiedHeader ? "checkmark" : "doc.on.doc")
+						.font(HareTypography.caption)
+						.foregroundStyle(copiedHeader ? HareColors.success : HareColors.secondaryLabel)
+				}
+				.buttonStyle(.borderless)
+				.accessibilityLabel(copiedHeader ? "Copied header name" : "Copy header name")
+				.accessibilityHint("Copies \(configuredHeaderName) to the clipboard")
 			}
 		}
 	}
@@ -254,6 +334,7 @@ private struct McpServerSecretSection: View {
 		defer {
 			isSaving = false
 			secret = ""
+			isSecretRevealed = false
 		}
 		do {
 			let next = try await app.client.setMcpServerSecret(
@@ -310,5 +391,6 @@ private struct McpServerSecretSection: View {
 		status = next
 		headerName = next.configured ? (next.headerName ?? "") : ""
 		secret = ""
+		isSecretRevealed = false
 	}
 }

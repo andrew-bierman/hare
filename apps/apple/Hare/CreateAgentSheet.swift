@@ -26,6 +26,9 @@ struct CreateAgentSheet: View {
 	@State private var createError: String?
 	@State private var showsCreateError = false
 	@State private var createdFeedbackCount = 0
+	@State private var errorFeedbackCount = 0
+
+	private static let maxNameLength = 80
 
 	private var canCreate: Bool {
 		!templateID.isEmpty
@@ -36,6 +39,10 @@ struct CreateAgentSheet: View {
 
 	private var templateDescription: String? {
 		options?.templates.first { $0.id == templateID }?.description
+	}
+
+	private var selectedByokModel: AgentOptions.ByokModel? {
+		unlistedByokModels.first { $0.id == modelID }
 	}
 
 	var body: some View {
@@ -59,13 +66,14 @@ struct CreateAgentSheet: View {
 						}
 						Button("Create") { Task { await create() } }
 							.disabled(!canCreate)
+							.keyboardShortcut(.return, modifiers: .command)
 							.accessibilityHint("Creates the new agent")
 					}
 				}
 				.interactiveDismissDisabled(isCreating)
 				.hareSensoryFeedback(.selection, trigger: templateID)
 				.hareSensoryFeedback(.success, trigger: createdFeedbackCount)
-				.hareSensoryFeedback(.error, trigger: showsCreateError)
+				.hareSensoryFeedback(.error, trigger: errorFeedbackCount)
 				.alert("Couldn't Create Agent", isPresented: $showsCreateError) {
 					Button("OK", role: .cancel) {}
 				} message: {
@@ -106,13 +114,26 @@ struct CreateAgentSheet: View {
 							Text(templateDescription)
 						}
 					}
-					Section("Name") {
+					Section {
 						TextField("Name", text: $name, prompt: Text("Agent name"))
 							.disabled(isCreating)
 							.accessibilityIdentifier("newAgentName")
 							.onChange(of: name) { _, newValue in
-								if newValue.count > 80 { name = String(newValue.prefix(80)) }
+								if newValue.count > Self.maxNameLength {
+									name = String(newValue.prefix(Self.maxNameLength))
+								}
 							}
+					} header: {
+						HStack {
+							Text("Name")
+							Spacer(minLength: HareSpacing.xs)
+							Text("\(name.count)/\(Self.maxNameLength)")
+								.font(HareTypography.caption2.monospacedDigit())
+								.foregroundStyle(
+									name.count >= Self.maxNameLength - 8
+										? HareColors.warning : HareColors.secondaryLabel
+								)
+						}
 					}
 					Section {
 						Picker("Model", selection: $modelID) {
@@ -126,6 +147,14 @@ struct CreateAgentSheet: View {
 						}
 						.disabled(isCreating)
 						.accessibilityIdentifier("newAgentModel")
+						if let selectedByokModel, !selectedByokModel.hasKey {
+							Label(
+								"Add this provider's API key in Usage → Provider Keys before chatting.",
+								systemImage: "key.slash"
+							)
+							.font(HareTypography.caption)
+							.foregroundStyle(HareColors.warning)
+						}
 					} header: {
 						Text("Model")
 					} footer: {
@@ -239,6 +268,7 @@ struct CreateAgentSheet: View {
 			dismiss()
 		} catch {
 			createError = error.localizedDescription
+			errorFeedbackCount += 1
 			showsCreateError = true
 		}
 	}
