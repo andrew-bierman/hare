@@ -80,12 +80,12 @@ struct AppTabView: View {
 				Text("Hare").font(.headline)
 			}
 			#if DEBUG
-				// Screenshots: compact width has no detail column, so `-HareSelectAgent <id>` pushes the chat.
+				// Screenshots: `-HareSelectAgent <id>` pushes that agent's chat on the Agents tab.
 				.onChange(of: model.selectedAgentID, initial: true) { _, agentID in
-					guard sizeClass == .compact, agentsPath.isEmpty, let agentID,
+					guard agentsPath.isEmpty, let agentID,
 						agentID == UserDefaults.standard.string(forKey: "HareSelectAgent")
 					else { return }
-					compactTab = .agents
+					select(.agents)
 					agentsPath.append(agentID)
 				}
 			#endif
@@ -154,6 +154,20 @@ private struct AccountTab: View {
 		/// start with the adaptable sidebar visible rather than a floating top tab bar.
 		@ViewBuilder
 		func sidebarFirstTabBarPlacement() -> some View {
+			#if DEBUG
+				// Screenshots of one chat keep the top tab bar, so the sidebar does not cover it in portrait.
+				if UserDefaults.standard.string(forKey: "HareSelectAgent") != nil {
+					self.defaultAdaptableTabBarPlacement(.tabBar)
+				} else {
+					sidebarPlacement()
+				}
+			#else
+				sidebarPlacement()
+			#endif
+		}
+
+		@ViewBuilder
+		private func sidebarPlacement() -> some View {
 			#if compiler(>=6.4)
 				if #available(iOS 27.0, *) {
 					self
