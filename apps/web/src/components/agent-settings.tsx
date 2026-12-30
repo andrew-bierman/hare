@@ -450,6 +450,8 @@ const VersionFormBody = memo(function VersionFormBody({
 					<TabsTrigger
 						key={id}
 						value={id}
+						// Five tabs share a phone's width.
+						className="max-sm:px-0.5 max-sm:text-xs"
 						onMouseEnter={() => preloadTabChunks(id)}
 						onFocus={() => preloadTabChunks(id)}
 					>

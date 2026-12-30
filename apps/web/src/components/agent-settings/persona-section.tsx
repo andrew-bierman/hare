@@ -68,6 +68,7 @@ export const PersonaSection = memo(function PersonaSection({
 							<Choices
 								legend="Shape"
 								selected={choice.shape}
+								automaticValue={resolvePersona({ agentId }).shape}
 								automatic={PERSONA_SHAPE_LABELS[resolvePersona({ agentId }).shape]}
 								options={PERSONA_SHAPES}
 								labels={PERSONA_SHAPE_LABELS}
@@ -77,6 +78,7 @@ export const PersonaSection = memo(function PersonaSection({
 							<Choices
 								legend="Colour"
 								selected={choice.color}
+								automaticValue={resolvePersona({ agentId }).color}
 								automatic={PERSONA_COLOR_LABELS[resolvePersona({ agentId }).color]}
 								options={PERSONA_COLORS}
 								labels={PERSONA_COLOR_LABELS}
@@ -86,6 +88,7 @@ export const PersonaSection = memo(function PersonaSection({
 							<Choices
 								legend="Personality"
 								selected={choice.temperament}
+								automaticValue={resolvePersona({ agentId }).temperament}
 								automatic={temperamentName(resolvePersona({ agentId }).temperament)}
 								options={PERSONA_TEMPERAMENTS}
 								labels={PERSONA_TEMPERAMENT_LABELS}
@@ -114,6 +117,7 @@ function Choices<T extends string>({
 	legend,
 	selected,
 	automatic,
+	automaticValue,
 	options,
 	labels,
 	onSelect,
@@ -123,6 +127,7 @@ function Choices<T extends string>({
 	selected: T | 'auto'
 	/** What automatic picks for this agent. */
 	automatic: string
+	automaticValue: T
 	options: readonly T[]
 	labels: Record<T, string>
 	onSelect: (value: T | 'auto') => void
@@ -154,7 +159,11 @@ function Choices<T extends string>({
 		<fieldset className="flex flex-col gap-2">
 			<legend className="mb-2 font-medium text-sm">{legend}</legend>
 			<div className="flex flex-wrap gap-1">
-				{item({ value: 'auto', label: `Automatic (${automatic})` })}
+				{item({
+					value: 'auto',
+					label: `Automatic (${automatic})`,
+					art: preview(automaticValue),
+				})}
 				{options.map((value) => item({ value, label: labels[value], art: preview(value) }))}
 			</div>
 		</fieldset>

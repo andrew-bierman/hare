@@ -155,10 +155,27 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 			{/* shadcn's scrollable dialog: the fields scroll, the header and footer stay put (phones). */}
 			<div className="-mx-4 max-h-[50vh] overflow-y-auto px-4">
 				<FieldGroup>
+					<form.Field name="name">
+						{(field) => (
+							<Field data-invalid={!field.state.meta.isValid || undefined}>
+								<FieldLabel htmlFor="agent-name">Name</FieldLabel>
+								<Input
+									id="agent-name"
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(event) => field.handleChange(event.target.value)}
+									aria-invalid={!field.state.meta.isValid}
+									maxLength={80}
+									autoComplete="off"
+								/>
+								<FieldError errors={field.state.meta.errors} />
+							</Field>
+						)}
+					</form.Field>
 					<form.Field name="templateId">
 						{(field) => (
 							<FieldSet>
-								<FieldLegend variant="label">Template</FieldLegend>
+								<FieldLegend variant="label">Starting point</FieldLegend>
 								{templates.length > 4 && (
 									<div className="relative mb-2">
 										<SearchIcon
@@ -175,7 +192,7 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 									</div>
 								)}
 								{filteredTemplates.length === 0 ? (
-									<FieldDescription>No templates match this filter.</FieldDescription>
+									<FieldDescription>Nothing matches that search.</FieldDescription>
 								) : (
 									<RadioGroup
 										value={field.state.value}
@@ -200,23 +217,6 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 								)}
 								<FieldError errors={field.state.meta.errors} />
 							</FieldSet>
-						)}
-					</form.Field>
-					<form.Field name="name">
-						{(field) => (
-							<Field data-invalid={!field.state.meta.isValid || undefined}>
-								<FieldLabel htmlFor="agent-name">Name</FieldLabel>
-								<Input
-									id="agent-name"
-									value={field.state.value}
-									onBlur={field.handleBlur}
-									onChange={(event) => field.handleChange(event.target.value)}
-									aria-invalid={!field.state.meta.isValid}
-									maxLength={80}
-									autoComplete="off"
-								/>
-								<FieldError errors={field.state.meta.errors} />
-							</Field>
 						)}
 					</form.Field>
 					<Collapsible>
