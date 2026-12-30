@@ -74,6 +74,7 @@ struct MonitorView: View {
 			LazyVGrid(columns: columns, spacing: 48) {
 				ForEach(model.agents) { agent in
 					AgentCard(agent: agent) { opened = agent }
+						.equatable()
 						.focused($focusedAgent, equals: agent.id)
 				}
 			}
@@ -149,11 +150,15 @@ struct MonitorView: View {
 }
 
 /// One agent. The card owns its chat session, so only cards on screen hold a socket.
-private struct AgentCard: View {
+private struct AgentCard: View, Equatable {
 	let agent: Agent
 	let open: () -> Void
 	@Environment(AppModel.self) private var model
 	@State private var session: ChatSession?
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.agent == rhs.agent
+	}
 
 	private var isActive: Bool { agent.status == .active }
 
@@ -172,6 +177,7 @@ private struct AgentCard: View {
 				Group {
 					if isActive {
 						RunStateLabel(state: state)
+							.equatable()
 					} else {
 						Label("Paused", systemImage: "pause.circle")
 							.foregroundStyle(.secondary)
