@@ -8,7 +8,6 @@ import {
 	SkillLimitError,
 	SkillValidationError,
 } from '@hare/data'
-import { agents } from '@hare/data/schema'
 import {
 	isValidSkillSlug,
 	normalizeSkillSlug,
@@ -16,7 +15,6 @@ import {
 	SKILL_LIMITS,
 	SKILL_STATUSES,
 } from '@hare/kit/browser'
-import { and, eq } from 'drizzle-orm'
 import * as z from 'zod'
 import { defineOperation, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput } from './schemas'
@@ -105,20 +103,6 @@ function toSkillDto(row: AgentSkillRow): AgentSkillDto {
 	}
 }
 
-async function requireAgentInOrg(options: {
-	db: Parameters<typeof listAgentSkills>[0]
-	agentId: string
-	organizationId: string
-}) {
-	const [agent] = await options.db
-		.select({ id: agents.id, organizationId: agents.organizationId })
-		.from(agents)
-		.where(and(eq(agents.id, options.agentId), eq(agents.organizationId, options.organizationId)))
-		.limit(1)
-	if (!agent) throw new OperationError('NOT_FOUND', 'Agent not found.')
-	return agent
-}
-
 export const listAgentSkillsOp = defineOperation({
 	name: 'listAgentSkills',
 	summary: "List an agent's saved markdown skills (invocable via /slug in chat)",
@@ -132,14 +116,13 @@ export const listAgentSkillsOp = defineOperation({
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
 		const now = ctx.now?.() ?? Date.now()
 		const status = input.status ?? 'active'
-		const [, { skills, staleSlugs }] = await Promise.all([
-			requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId }),
-			listAgentSkills(ctx.db, {
-				agentId: input.agentId,
-				status,
-				now,
-			}),
-		])
+		const { skills, staleSlugs, agentFound } = await listAgentSkills(ctx.db, {
+			agentId: input.agentId,
+			organizationId: orgId,
+			status,
+			now,
+		})
+		if (!agentFound) throw new OperationError('NOT_FOUND', 'Agent not found.')
 		if (staleSlugs.length > 0) {
 			const sweep = archiveStaleAgentSkills(ctx.db, now, { agentId: input.agentId })
 			if (ctx.background) ctx.background(sweep)
@@ -167,7 +150,6 @@ export const saveAgentSkillOp = defineOperation({
 				`Invalid skill slug "${input.slug}". Use lowercase letters, numbers, and hyphens starting with a letter (1–${SKILL_LIMITS.maxSlugChars} chars).`,
 			)
 		}
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
 		try {
 			const result = await saveAgentSkill(ctx.db, {
 				organizationId: orgId,
@@ -179,6 +161,7 @@ export const saveAgentSkillOp = defineOperation({
 				authoredBy: 'user',
 				createdBy: ctx.principal.user.id,
 				now: ctx.now?.(),
+				verifyAgentInOrg: true,
 			})
 			return {
 				skill: toSkillDto(result.skill),
@@ -186,6 +169,9 @@ export const saveAgentSkillOp = defineOperation({
 				reactivated: result.reactivated,
 			}
 		} catch (error) {
+			if (error instanceof Error && error.name === 'SkillAgentNotFoundError') {
+				throw new OperationError('NOT_FOUND', error.message)
+			}
 			if (error instanceof SkillValidationError || error instanceof SkillLimitError) {
 				throw new OperationError('BAD_REQUEST', error.message)
 			}
@@ -209,12 +195,13 @@ export const archiveAgentSkillOp = defineOperation({
 		if (!isValidSkillSlug(normalized)) {
 			throw new OperationError('BAD_REQUEST', `Invalid skill slug "${input.slug}".`)
 		}
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
-		const { archived } = await archiveAgentSkill(ctx.db, {
+		const { archived, agentFound } = await archiveAgentSkill(ctx.db, {
 			agentId: input.agentId,
+			organizationId: orgId,
 			slug: normalized,
 			now: ctx.now?.(),
 		})
+		if (!agentFound) throw new OperationError('NOT_FOUND', 'Agent not found.')
 		return { archived, slug: normalized }
 	},
 })
