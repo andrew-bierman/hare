@@ -15,7 +15,8 @@ concurrency:
 jobs:
   qa-lint:
     name: Release Config & Asset QA
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    # Seconds-long jobs stay hosted so they never wait behind heavy jobs in the self-hosted queue.
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
@@ -30,7 +31,7 @@ jobs:
 
   changes:
     name: Detect Changes
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
@@ -157,6 +158,8 @@ jobs:
 
   typecheck:
     name: Type Check
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
@@ -191,6 +194,8 @@ jobs:
 
   unit-tests:
     name: Unit Tests
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
@@ -478,7 +483,7 @@ jobs:
 
   test-notify:
     name: Test Status
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [changes, lint, typecheck, unit-tests, e2e-hare-web, ios-e2e, apple-platforms]
     if: always()
@@ -501,7 +506,7 @@ jobs:
             name="${entry%%:*}"
             result="${entry#*:}"
             if [[ "$result" == "skipped" ]]; then
-              if [[ "$name" == "e2e-hare-web" && "$WEB_CHANGED" == "false" ]]; then
+              if [[ ( "$name" == "typecheck" || "$name" == "unit-tests" || "$name" == "e2e-hare-web" ) && "$WEB_CHANGED" == "false" ]]; then
                 echo "$name skipped (no web/package/config changes)."
                 continue
               fi
