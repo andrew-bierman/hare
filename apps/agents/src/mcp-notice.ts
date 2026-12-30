@@ -13,11 +13,7 @@ function sanitizeError(error: string | null | undefined): string {
 		.trimEnd()
 }
 
-function formatServerLine(server: {
-	name: string
-	state: string
-	error?: string | null
-}): string {
+function formatServerLine(server: { name: string; state: string; error?: string | null }): string {
 	if (server.state === 'authenticating') {
 		return `- ${server.name}: needs the user to sign in (Settings → Connectors)`
 	}

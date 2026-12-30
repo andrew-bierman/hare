@@ -50,9 +50,7 @@ describe('mcpUnavailableNote', () => {
 	})
 
 	it('omits error parentheses when error sanitises to empty', () => {
-		const note = mcpUnavailableNote([
-			{ name: 'empty', state: 'failed', error: '  \n\t `<>\r\n  ' },
-		])
+		const note = mcpUnavailableNote([{ name: 'empty', state: 'failed', error: '  \n\t `<>\r\n  ' }])
 		expect(note).toContain('- empty: failed to connect')
 		expect(note).not.toContain('(')
 	})

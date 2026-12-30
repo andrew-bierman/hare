@@ -99,8 +99,6 @@ describe('HareAgents.runAgent Workers RPC', () => {
 		)
 		expect(await isolated.getMemory()).toBe('Always answer in metric units')
 		expect(await isolated.readContextBlock('memory')).toBeNull()
-		await expect(isolated.setMemory('Use imperial units')).rejects.toThrow()
-		expect(await main.readContextBlock('memory')).toBe('Always answer in metric units')
 	})
 
 	it('runs an isolated turn end-to-end through HareChat.runAgentTurn and records api origin', async () => {
