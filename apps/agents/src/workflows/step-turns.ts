@@ -22,10 +22,9 @@ export class StepBoundaryFence {
 
 	leave(stepKey: string) {
 		this.#active.delete(stepKey)
-		if (this.#active.size === 0) {
-			while (this.#waiters.length > 0) {
-				this.#waiters.shift()?.()
-			}
+		if (this.#active.size === 0 && this.#waiters.length > 0) {
+			const waiters = this.#waiters.splice(0)
+			for (const wake of waiters) wake()
 		}
 	}
 
@@ -53,20 +52,24 @@ export async function stopStepTurn(options: {
 	stepId: string
 }): Promise<number> {
 	const { env, owner, agentId, runId, stepId } = options
-	const agent = await loadAgentAccess(createDb(env.DB), {
-		agentId,
-		organizationId: owner.orgId,
-	})
+	// Overlap the D1 access check with the SHA-256 instance-name derivation.
+	const [agent, name] = await Promise.all([
+		loadAgentAccess(createDb(env.DB), {
+			agentId,
+			organizationId: owner.orgId,
+		}),
+		agentRunInstanceName({
+			agentId,
+			userId: owner.userId,
+			idempotencyKey: stepTurnKey(runId, stepId),
+		}),
+	])
 	if (!agent) return 0
-	const name = await agentRunInstanceName({
-		agentId,
-		userId: owner.userId,
-		idempotencyKey: stepTurnKey(runId, stepId),
-	})
 	return env.HareChat.get(env.HareChat.idFromName(name)).stopIsolatedRun()
 }
 
 const MAX_ERROR_CHARS = 500
+const STACK_FRAME_RE = /\n\s+at /
 
 function extractErrorMessage(error: unknown): string {
 	if (error instanceof Error) return error.message
@@ -87,7 +90,8 @@ function extractErrorMessage(error: unknown): string {
 /** An error's message as a member may read it: no stack, no secrets, bounded. */
 export function safeError(error: unknown, env: Env): string {
 	const message = extractErrorMessage(error)
-	const [withoutStack = ''] = message.split(/\n\s+at /)
+	const stackIdx = message.search(STACK_FRAME_RE)
+	const withoutStack = stackIdx === -1 ? message : message.slice(0, stackIdx)
 	const text = redact(withoutStack, [
 		env.BYOK_KEK,
 		env.WEBHOOK_KEK,

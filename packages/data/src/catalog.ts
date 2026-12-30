@@ -1,5 +1,5 @@
 import { type FetchedCatalog, ttsSpeakers } from '@hare/kit'
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { catalogFetchedAt } from './agents'
 import type { Db } from './index'
 import { modelCatalog, type modelKinds } from './schema'
@@ -54,34 +54,69 @@ function toChatRow(
 	}
 }
 
-function toRows(fetched: FetchedCatalog, fetchedAt: Date): CatalogRow[] {
-	const chat: CatalogRow[] = fetched.models.map((m) => toChatRow(m, 'workers-ai', fetchedAt))
-	const gateway: CatalogRow[] = (fetched.gatewayModels ?? []).map((m) =>
-		toChatRow(m, 'gateway', fetchedAt),
-	)
-	const voice = (kind: 'tts' | 'stt', list: FetchedCatalog['tts']): CatalogRow[] =>
-		list.map((m) => {
-			const speakers = kind === 'tts' ? ttsSpeakers(m.id) : []
-			return {
-				id: m.id,
-				kind,
-				source: 'workers-ai',
-				label: m.label,
-				price: m.price ? { [m.price.unit]: toMicroUsd(m.price.usd) } : null,
-				contextWindow: null,
-				functionCalling: false,
-				maxOutputTokens: null,
-				supportsVision: false,
-				supportsStructuredOutput: false,
-				supportsReasoning: false,
-				cacheWrite: null,
-				efforts: null,
-				voices: speakers.length > 0 ? [...speakers] : null,
-				deprecationDate: null,
-				fetchedAt,
-			}
+/**
+ * Rows per multi-row `INSERT ... ON CONFLICT DO UPDATE` statement in `refreshCatalog`.
+ * `model_catalog` has 16 columns, so 6 rows bind 96 parameters — safely within D1's 100-parameter limit
+ * while cutting batch statement count by 6×.
+ */
+const CATALOG_UPSERT_CHUNK = 6
+
+const CATALOG_CONFLICT_SET = {
+	kind: sql.raw('excluded.kind'),
+	source: sql.raw('excluded.source'),
+	label: sql.raw('excluded.label'),
+	price: sql.raw('excluded.price'),
+	contextWindow: sql.raw('excluded.context_window'),
+	functionCalling: sql.raw('excluded.function_calling'),
+	maxOutputTokens: sql.raw('excluded.max_output_tokens'),
+	supportsVision: sql.raw('excluded.supports_vision'),
+	supportsStructuredOutput: sql.raw('excluded.supports_structured_output'),
+	supportsReasoning: sql.raw('excluded.supports_reasoning'),
+	cacheWrite: sql.raw('excluded.cache_write'),
+	efforts: sql.raw('excluded.efforts'),
+	voices: sql.raw('excluded.voices'),
+	deprecationDate: sql.raw('excluded.deprecation_date'),
+	fetchedAt: sql.raw('excluded.fetched_at'),
+}
+
+function pushVoiceRows(
+	rows: CatalogRow[],
+	kind: 'tts' | 'stt',
+	list: FetchedCatalog['tts'],
+	fetchedAt: Date,
+) {
+	for (const m of list) {
+		const speakers = kind === 'tts' ? ttsSpeakers(m.id) : []
+		rows.push({
+			id: m.id,
+			kind,
+			source: 'workers-ai',
+			label: m.label,
+			price: m.price ? { [m.price.unit]: toMicroUsd(m.price.usd) } : null,
+			contextWindow: null,
+			functionCalling: false,
+			maxOutputTokens: null,
+			supportsVision: false,
+			supportsStructuredOutput: false,
+			supportsReasoning: false,
+			cacheWrite: null,
+			efforts: null,
+			voices: speakers.length > 0 ? [...speakers] : null,
+			deprecationDate: null,
+			fetchedAt,
 		})
-	return [...chat, ...gateway, ...voice('tts', fetched.tts), ...voice('stt', fetched.stt)]
+	}
+}
+
+function toRows(fetched: FetchedCatalog, fetchedAt: Date): CatalogRow[] {
+	const rows: CatalogRow[] = []
+	for (const m of fetched.models) rows.push(toChatRow(m, 'workers-ai', fetchedAt))
+	if (fetched.gatewayModels) {
+		for (const m of fetched.gatewayModels) rows.push(toChatRow(m, 'gateway', fetchedAt))
+	}
+	pushVoiceRows(rows, 'tts', fetched.tts, fetchedAt)
+	pushVoiceRows(rows, 'stt', fetched.stt, fetchedAt)
+	return rows
 }
 
 /**
@@ -98,31 +133,18 @@ export async function refreshCatalog(
 	if (!fetched) return 0
 	const rows = toRows(fetched, now)
 	if (rows.length === 0) return 0
-	const stmts = rows.map((row) =>
-		db
-			.insert(modelCatalog)
-			.values(row)
-			.onConflictDoUpdate({
-				target: modelCatalog.id,
-				set: {
-					kind: row.kind,
-					source: row.source,
-					label: row.label,
-					price: row.price,
-					contextWindow: row.contextWindow,
-					functionCalling: row.functionCalling,
-					maxOutputTokens: row.maxOutputTokens,
-					supportsVision: row.supportsVision,
-					supportsStructuredOutput: row.supportsStructuredOutput,
-					supportsReasoning: row.supportsReasoning,
-					cacheWrite: row.cacheWrite,
-					efforts: row.efforts,
-					voices: row.voices,
-					deprecationDate: row.deprecationDate,
-					fetchedAt: row.fetchedAt,
-				},
-			}),
-	)
+	const stmts = []
+	for (let i = 0; i < rows.length; i += CATALOG_UPSERT_CHUNK) {
+		stmts.push(
+			db
+				.insert(modelCatalog)
+				.values(rows.slice(i, i + CATALOG_UPSERT_CHUNK))
+				.onConflictDoUpdate({
+					target: modelCatalog.id,
+					set: CATALOG_CONFLICT_SET,
+				}),
+		)
+	}
 	const prunes = [
 		db
 			.delete(modelCatalog)
@@ -137,7 +159,7 @@ export async function refreshCatalog(
 	}
 	// Upserts stamp fetchedAt = now first, so the prune only hits rows this fetch did not list.
 	const [first, ...rest] = stmts
-	await db.batch([first!, ...rest, ...prunes])
+	await db.batch([first, ...rest, ...prunes])
 	return rows.length
 }
 
@@ -261,22 +283,22 @@ export async function validateVoiceConfig(options: {
 		return `TTS model ${ttsModel} is not offered.`
 	}
 
-	const neededKinds: Array<'stt' | 'tts'> = []
-	if (sttIsWorkersAi) neededKinds.push('stt')
-	if (ttsIsWorkersAi) neededKinds.push('tts')
+	const neededIds: string[] = []
+	if (sttIsWorkersAi) neededIds.push(sttModel)
+	if (ttsIsWorkersAi && (!sttIsWorkersAi || ttsModel !== sttModel)) neededIds.push(ttsModel)
 
-	if (neededKinds.length > 0) {
+	if (neededIds.length > 0) {
 		const today = now.toISOString().slice(0, 10)
-		const kindFilter =
-			neededKinds.length === 1
-				? eq(modelCatalog.kind, neededKinds[0]!)
-				: inArray(modelCatalog.kind, neededKinds)
+		const idFilter =
+			neededIds.length === 1
+				? eq(modelCatalog.id, neededIds[0])
+				: inArray(modelCatalog.id, neededIds)
 		const offered = await db
 			.select({ id: modelCatalog.id, kind: modelCatalog.kind })
 			.from(modelCatalog)
 			.where(
 				and(
-					kindFilter,
+					idFilter,
 					isNotNull(modelCatalog.price),
 					or(isNull(modelCatalog.deprecationDate), gte(modelCatalog.deprecationDate, today)),
 				),

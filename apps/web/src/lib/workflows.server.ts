@@ -21,6 +21,8 @@ async function unwrap<T>(options: {
 	}
 }
 
+const WorkflowRunSummaryList = z.array(WorkflowRunSummary)
+
 const runView = (reply: Promise<WorkflowRpcResponse<WorkflowRunView>>) =>
 	unwrap({ reply, schema: WorkflowRunView })
 
@@ -29,7 +31,7 @@ export const workflowsViaBinding: WorkflowRunner = {
 	list: (input) =>
 		unwrap({
 			reply: env.HARE_AGENTS.listWorkflowRuns(input),
-			schema: z.array(WorkflowRunSummary),
+			schema: WorkflowRunSummaryList,
 		}),
 	get: (input) => runView(env.HARE_AGENTS.getWorkflowRun(input)),
 	cancel: (input) => runView(env.HARE_AGENTS.cancelWorkflowRun(input)),

@@ -14,8 +14,15 @@ const upper = <T extends string>(layers: readonly T[] | undefined) =>
 
 /** Drops unset fields, and the whole group when nothing in it is set. */
 function group<T extends Record<string, unknown>>(fields: T): T | undefined {
-	const set = Object.entries(fields).filter(([, value]) => value !== undefined)
-	return set.length > 0 ? (Object.fromEntries(set) as T) : undefined
+	let out: Record<string, unknown> | undefined
+	for (const key in fields) {
+		if (!Object.hasOwn(fields, key)) continue
+		const value = fields[key]
+		if (value === undefined) continue
+		out ??= {}
+		out[key] = value
+	}
+	return out as T | undefined
 }
 
 /** The Google provider's per-file options for a validated slice. */
@@ -134,8 +141,8 @@ export function applyGeminiFileSlicing(prompt: LanguageModelV4Prompt): LanguageM
 
 /** Slices files for one `google/*` model leg. */
 export const geminiFileSlicingMiddleware: LanguageModelMiddleware = {
-	transformParams: async ({ params }) => {
+	transformParams: ({ params }) => {
 		const prompt = applyGeminiFileSlicing(params.prompt)
-		return prompt === params.prompt ? params : { ...params, prompt }
+		return Promise.resolve(prompt === params.prompt ? params : { ...params, prompt })
 	},
 }

@@ -16,6 +16,7 @@ import { z } from 'zod'
 import { assertOrganizationScope, defineOperation, OperationError } from './operation'
 
 const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1'
+const TRAILING_SLASH_RE = /\/+$/
 
 export const CreateLiveSessionBody = z.object({
 	/** WebRTC SDP offer (e.g. from ESP32 or browser WebRTC) for OpenAI Realtime SDP exchange. */
@@ -294,7 +295,8 @@ export const createLiveSessionOp = defineOperation({
 				: typeof payload.client_secret?.expires_at === 'number'
 					? payload.client_secret.expires_at
 					: null
-		const wsBase = baseUrl.replace(/^https:/, 'wss:')
+		// `normalizeOpenAIBaseUrl` guarantees an `https://` origin prefix.
+		const wsBase = `wss:${baseUrl.slice(6)}`
 		return {
 			transport: 'ephemeral',
 			provider: 'openai',
@@ -314,7 +316,7 @@ function normalizeOpenAIBaseUrl(baseUrl: string | null | undefined): string {
 	if (url.protocol !== 'https:') {
 		throw new OperationError('BAD_REQUEST', 'Provider base URL must use https://.')
 	}
-	const trimmed = url.pathname.replace(/\/+$/, '')
+	const trimmed = url.pathname.replace(TRAILING_SLASH_RE, '')
 	const path = trimmed.endsWith('/v1') ? trimmed : `${trimmed}/v1`
 	return `https://${url.host}${path}`
 }

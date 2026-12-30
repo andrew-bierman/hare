@@ -308,6 +308,53 @@ describe('offeredModels', () => {
 			}),
 		).toMatch(/stt/i)
 	})
+
+	it('validateVoiceConfig looks up Workers AI models by primary-key id and refreshCatalog batches multi-row upserts', async () => {
+		const queries: string[] = []
+		const wrappedD1 = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'prepare') {
+					return (sqlText: string) => {
+						queries.push(sqlText)
+						return target.prepare(sqlText)
+					}
+				}
+				const value: unknown = Reflect.get(target, prop, target)
+				return typeof value === 'function'
+					? (value as (...args: unknown[]) => unknown).bind(target)
+					: value
+			},
+		})
+		const countedDb = createDb(wrappedD1)
+		const now = new Date('2026-12-20T00:00:00.000Z')
+		expect(
+			await validateVoiceConfig({
+				db: countedDb,
+				sttModel: '@cf/deepgram/flux',
+				ttsModel: '@cf/deepgram/aura-1',
+				ttsSpeaker: 'asteria',
+				now,
+			}),
+		).toBeNull()
+		// Same Workers AI id for both fields still rejects the mismatched kind cleanly.
+		expect(
+			await validateVoiceConfig({
+				db: countedDb,
+				sttModel: '@cf/deepgram/flux',
+				ttsModel: '@cf/deepgram/flux',
+				ttsSpeaker: 'asteria',
+				now,
+			}),
+		).toMatch(/tts/i)
+		expect(queries).toHaveLength(2)
+		expect(queries[0]).toContain('"model_catalog"."id" in')
+		expect(queries[1]).toContain('"model_catalog"."id" =')
+
+		// 16 fixture models upsert in 3 multi-row chunks (6+6+4) plus 1 workers-ai prune.
+		queries.length = 0
+		expect(await refreshCatalog(countedDb, fetchedFixture, fetchedAt)).toBe(16)
+		expect(queries).toHaveLength(4)
+	})
 })
 
 describe('ensureFreshCatalog', () => {

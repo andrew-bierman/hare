@@ -18,21 +18,23 @@ export interface PushDeliveryResult {
  */
 const MAX_CONCURRENT_DELIVERIES = 8
 
+/** Maximum IDs per D1 `IN (...)` delete statement (D1 caps bound params at 100). */
+const EXPIRED_PRUNE_CHUNK = 90
+
 /** Runs `task` over `items` with at most `limit` of them in flight. `task` must not reject. */
 async function runWithConcurrency<T>(
 	items: readonly T[],
 	limit: number,
 	task: (item: T) => Promise<void>,
 ): Promise<void> {
-	const queue = [...items]
+	let nextIndex = 0
 	const worker = async () => {
-		for (;;) {
-			const item = queue.shift()
-			if (item === undefined) return
+		while (nextIndex < items.length) {
+			const item = items[nextIndex++]
 			await task(item)
 		}
 	}
-	const workers = Math.min(Math.max(limit, 1), queue.length)
+	const workers = Math.min(Math.max(limit, 1), items.length)
 	await Promise.all(Array.from({ length: workers }, worker))
 }
 
@@ -57,7 +59,13 @@ export async function deliverPushNotification(options: {
 	fetch?: PushFetch
 }): Promise<PushDeliveryResult> {
 	const rows = await options.db
-		.select()
+		.select({
+			id: pushSubscriptions.id,
+			endpoint: pushSubscriptions.endpoint,
+			p256dh: pushSubscriptions.p256dh,
+			auth: pushSubscriptions.auth,
+			preview: pushSubscriptions.preview,
+		})
 		.from(pushSubscriptions)
 		.where(and(eq(pushSubscriptions.userId, options.userId), eq(pushSubscriptions.enabled, true)))
 	const targets = options.allowEndpoint
@@ -104,13 +112,16 @@ export async function deliverPushNotification(options: {
 	const deliver = async (row: (typeof rows)[number]) => {
 		try {
 			const payload = payloadFor(row.preview)
-			const { body, headers } = await encryptPushPayload({
-				p256dh: row.p256dh,
-				auth: row.auth,
-				payload,
-			})
 			const audience = new URL(row.endpoint).origin
-			const jwt = await tokenFor(audience)
+			// Payload encryption (ECDH/HKDF/AES-GCM) and VAPID signing (ECDSA) are independent WebCrypto ops.
+			const [{ body, headers }, jwt] = await Promise.all([
+				encryptPushPayload({
+					p256dh: row.p256dh,
+					auth: row.auth,
+					payload,
+				}),
+				tokenFor(audience),
+			])
 			const response = await send(row.endpoint, {
 				method: 'POST',
 				headers: {
@@ -133,17 +144,20 @@ export async function deliverPushNotification(options: {
 	let pruned = 0
 	if (expiredIds.length === 1) {
 		try {
-			await options.db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, expiredIds[0]!))
+			await options.db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, expiredIds[0]))
 			pruned = 1
 		} catch (error) {
 			console.warn(`Web Push expired subscription prune failed for ${expiredIds[0]}`, error)
 		}
 	} else if (expiredIds.length > 1) {
-		try {
-			await options.db.delete(pushSubscriptions).where(inArray(pushSubscriptions.id, expiredIds))
-			pruned = expiredIds.length
-		} catch (error) {
-			console.warn('Web Push expired subscription batch prune failed', error)
+		for (let i = 0; i < expiredIds.length; i += EXPIRED_PRUNE_CHUNK) {
+			const chunk = expiredIds.slice(i, i + EXPIRED_PRUNE_CHUNK)
+			try {
+				await options.db.delete(pushSubscriptions).where(inArray(pushSubscriptions.id, chunk))
+				pruned += chunk.length
+			} catch (error) {
+				console.warn('Web Push expired subscription batch prune failed', error)
+			}
 		}
 	}
 	return { delivered, pruned }
