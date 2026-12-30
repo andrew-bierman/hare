@@ -127,6 +127,27 @@ final class ChatAgentUITests: XCTestCase {
 		assertNoConnectedAppsBanner(in: app)
 	}
 
+	/// Running tasks and finished results are rows in the thread; Stop ends a task where it shows.
+	@MainActor
+	func testRunningTaskStopsFromTheThread() throws {
+		let app = launchSignedInApp(
+			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareShowTasks", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		XCTAssertTrue(
+			app.scrollViews.descendants(matching: .any)["Research helper finished"].firstMatch
+				.waitForExistence(timeout: 8),
+			"The finished task should show as a result card")
+		let stop = app.scrollViews.buttons["runningTaskStop.stub-run-1"]
+		XCTAssertTrue(stop.waitForExistence(timeout: 8), "The running task should offer Stop inside the thread")
+		XCTAssertTrue(waitForEnabled(stop))
+		stop.tap()
+		XCTAssertTrue(waitForDisappearance(of: stop), "A stopped task should leave the running rows")
+	}
+
 	/// Retry sits under the message whose turn failed. A reply that worked only offers it in its context menu.
 	@MainActor
 	func testRetryBelongsToTheFailedMessage() throws {

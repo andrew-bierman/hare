@@ -220,6 +220,19 @@ func menuItemLabeled(_ label: String, in app: XCUIApplication, timeout: TimeInte
 	return app.menuItems[label]
 }
 
+/// Opens the chat's More menu and returns one of its actions.
+@MainActor
+func chatMoreItem(
+	_ label: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+) -> XCUIElement {
+	let more = app.descendants(matching: .any)["chatMoreMenu"].firstMatch
+	XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should offer the More menu", file: file, line: line)
+	select(more)
+	let item = menuItemLabeled(label, in: app, timeout: 8)
+	XCTAssertTrue(item.waitForExistence(timeout: 8), "More menu should offer \(label)", file: file, line: line)
+	return item
+}
+
 /// Taps an agent row and waits for its ChatView navigation title.
 @MainActor
 func openAgentChat(
