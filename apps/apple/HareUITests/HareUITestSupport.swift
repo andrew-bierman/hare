@@ -40,7 +40,7 @@ func launchSignedInApp(extraArguments: [String] = []) -> XCUIApplication {
 @MainActor
 func agentRow(_ name: String, in app: XCUIApplication) -> XCUIElement {
 	#if os(macOS)
-		app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name), ")).firstMatch
+		app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, "\(name), ")).firstMatch
 	#else
 		app.staticTexts[name].firstMatch
 	#endif
