@@ -12,6 +12,7 @@ import {
 	REASONING_EFFORTS,
 	type ReasoningEffort,
 	responseSchemaProblem,
+	RETIRED_LIVE_MODEL_IDS,
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit/browser'
 import { z } from 'zod'
@@ -53,6 +54,10 @@ export const LIVE_VAD_MODES = ['server_vad', 'semantic_vad', 'disabled'] as cons
 export type LiveVadMode = (typeof LIVE_VAD_MODES)[number]
 
 export const DEFAULT_DUAL_DELEGATION_INSTRUCTIONS =
+	'On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. Never say something is done, saved, sent or found until delegate_to_think has returned it. Then say the result briefly.'
+
+/** The first default. Saved versions hold a copy of it, and with it the voice claimed work it never delegated. */
+const RETIRED_DUAL_DELEGATION_INSTRUCTIONS =
 	'For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.'
 
 /** Which server-initiated prompts (`elicitation/create`) an MCP server may show in chat. */
@@ -279,7 +284,9 @@ export const AgentDefinitionV1 = z
 				mode: z.enum(VOICE_MODES).default('pipeline'),
 				live: z
 					.strictObject({
-						model: ModelId.default(DEFAULT_LIVE_MODEL_ID),
+						model: ModelId.overwrite((id) =>
+							RETIRED_LIVE_MODEL_IDS.has(id) ? DEFAULT_LIVE_MODEL_ID : id,
+						).default(DEFAULT_LIVE_MODEL_ID),
 						speaker: z.string().min(1).max(64).default(DEFAULT_LIVE_SPEAKER),
 						vad: z
 							.strictObject({
@@ -301,6 +308,11 @@ export const AgentDefinitionV1 = z
 								delegationInstructions: z
 									.string()
 									.max(1_000)
+									.overwrite((text) =>
+										text === RETIRED_DUAL_DELEGATION_INSTRUCTIONS
+											? DEFAULT_DUAL_DELEGATION_INSTRUCTIONS
+											: text,
+									)
 									.default(DEFAULT_DUAL_DELEGATION_INSTRUCTIONS),
 								thinkTimeoutMs: z.number().int().min(5_000).max(120_000).default(30_000),
 							})

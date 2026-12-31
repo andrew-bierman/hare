@@ -164,6 +164,7 @@ import { scheduleSchema } from 'agents/schedule'
 import { createCompactFunction } from 'agents/sessions'
 import { HareAttachmentStore, type StoredAttachmentMeta } from './hare-chat-attachments'
 import {
+	type StreamingTTSProvider,
 	type Transcriber,
 	type TTSProvider,
 	type VoiceTurnContext,
@@ -243,6 +244,8 @@ import {
 	createSkillTools,
 } from './native-tools'
 import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
+import { canStreamSpeech, streamWorkersAiSpeech } from './streaming-tts'
+import { warnIfSlow } from './voice-timing'
 import { type McpOwner, type McpToolDescriptor, mcpToolKey, proxiedMcpTools } from './subagent-mcp'
 import {
 	type ApprovalNeeded,
@@ -507,7 +510,7 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	// Built per spoken reply, so a definition change applies from the next reply.
-	override tts: TTSProvider = {
+	override tts: TTSProvider & Required<Pick<StreamingTTSProvider, 'synthesizeStream'>> = {
 		synthesize: async (text, signal) => {
 			this.#speaking++
 			try {
@@ -516,6 +519,40 @@ export class HareChat extends VoiceThink<Env> {
 				this.#speaking--
 			}
 		},
+		synthesizeStream: (text, signal) => this.#synthesizeStream(text, signal),
+	}
+
+	/** Speech in pieces as it is generated, or in one piece from a model that cannot stream. */
+	async *#synthesizeStream(text: string, signal?: AbortSignal): AsyncGenerator<ArrayBuffer> {
+		this.#speaking++
+		const startedAt = Date.now()
+		let firstAudioMs: number | null = null
+		let model = ''
+		try {
+			const { tts } = (this.#loaded ?? (await this.#load())).def.voice
+			model = tts.model
+			if (canStreamSpeech(model)) {
+				const pieces = streamWorkersAiSpeech({
+					ai: this.getAIBinding(),
+					model,
+					speaker: tts.speaker,
+					text,
+					gatewayId: resolveGatewayId(this.env),
+					signal,
+				})
+				for await (const piece of pieces) {
+					firstAudioMs ??= Date.now() - startedAt
+					yield piece
+				}
+			} else {
+				const audio = await this.#synthesize(text, signal)
+				firstAudioMs = Date.now() - startedAt
+				if (audio) yield audio
+			}
+		} finally {
+			this.#speaking--
+			if (!signal?.aborted) warnIfSlow('speech', { model, ms: firstAudioMs, chars: text.length })
+		}
 	}
 
 	async #synthesize(text: string, signal?: AbortSignal) {
@@ -550,6 +587,8 @@ export class HareChat extends VoiceThink<Env> {
 	#spokenTurns = new Map<string, number>()
 	/** Spoken turns still writing their reply, plus sentences being synthesized: an announcement waits for zero. */
 	#speaking = 0
+	/** Tasks a live call handed to Think that are still running. */
+	#delegated = 0
 	/** Announcements queued per connection, so they speak in order and never cut each other off. */
 	#announcements = new Map<string, Promise<void>>()
 	/** Active full-duplex Live Agent voice sessions, keyed by connection id. */
@@ -1451,7 +1490,7 @@ export class HareChat extends VoiceThink<Env> {
 			)
 			return
 		}
-		const { mode, live, turnInstructions } = loaded.def.voice
+		const { mode, live, turnInstructions, keyterms } = loaded.def.voice
 		if (mode === 'pipeline') return
 		let leg: ByokLeg
 		try {
@@ -1493,6 +1532,7 @@ export class HareChat extends VoiceThink<Env> {
 		const baseInstructions = [
 			loaded.def.instructions,
 			turnInstructions,
+			keyterms.length > 0 && `Names and terms the caller may say: ${keyterms.join(', ')}.`,
 			await this.#liveContext(loaded.def),
 		]
 			.filter(Boolean)
@@ -1544,7 +1584,14 @@ export class HareChat extends VoiceThink<Env> {
 				}
 				return (loaded.def.voice.plainSpeech ? speakable(text) : text) ?? text
 			})()
-			this.ctx.waitUntil(answer.catch(() => {}))
+			this.#delegated++
+			this.ctx.waitUntil(
+				answer
+					.catch(() => {})
+					.finally(() => {
+						this.#delegated--
+					}),
+			)
 			return answer
 		}
 		const session: LiveCall =
@@ -1804,6 +1851,11 @@ export class HareChat extends VoiceThink<Env> {
 		call.idleTimer = setTimeout(() => {
 			try {
 				if (!this.#calls.has(call.connection.id)) return
+				// The caller is quiet because they are waiting for an answer.
+				if (this.#speaking > 0 || this.#delegated > 0) {
+					this.#touchCall(call)
+					return
+				}
 				if (this.#liveCalls.has(call.connection.id)) {
 					void this.#endLiveCall(call.connection.id)
 				} else {
@@ -2101,6 +2153,8 @@ export class HareChat extends VoiceThink<Env> {
 			{ once: true },
 		)
 		this.#speaking++
+		const startedAt = Date.now()
+		let firstTextMs: number | null = null
 		const streamed = streamTurnText(async (callback) => {
 			try {
 				await this.runTurn({
@@ -2112,15 +2166,18 @@ export class HareChat extends VoiceThink<Env> {
 						...callback,
 						onEvent: (json) => {
 							const chunk = JSON.parse(json) as { type?: string; delta?: unknown }
-							if (chunk.type === 'text-delta' && typeof chunk.delta === 'string')
+							if (chunk.type === 'text-delta' && typeof chunk.delta === 'string') {
+								firstTextMs ??= Date.now() - startedAt
 								reply += chunk.delta
-							else if (chunk.type?.startsWith('tool-')) usedTool = true
+							} else if (chunk.type?.startsWith('tool-')) usedTool = true
 							return callback.onEvent(json)
 						},
 					},
 				})
 			} finally {
 				this.#speaking--
+				if (!signal.aborted)
+					warnIfSlow('first text', { model: loaded.def.model.id, ms: firstTextMs, usedTool })
 			}
 			// Its speech was cut off but it ran to the end. Small talk the caller has moved past stays unsaid.
 			const stale = !usedTool && this.#spokenTurns.get(connection.id) !== heard

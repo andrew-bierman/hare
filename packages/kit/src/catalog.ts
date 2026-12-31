@@ -288,7 +288,16 @@ export const NOVA3_STT_MODEL_ID = '@cf/deepgram/nova-3'
 export const GEMINI_LIVE_STT_MODEL_ID = 'google/gemini-transcribe-live-1'
 
 /** Default full-duplex live voice model and speaker (used when `voice.mode` is `live` or `dual`). */
-export const DEFAULT_LIVE_MODEL_ID = 'google/gemini-2.5-flash-native-audio-preview-12-2025'
+export const DEFAULT_LIVE_MODEL_ID = 'google/gemini-live-1'
+/**
+ * Live voice models Google has shut down or is retiring (2.5 native audio ends on 2027-03-31), all replaced by
+ * `gemini-live-1` on the same API: https://ai.google.dev/gemini-api/docs/deprecations. A stored definition that
+ * names one reads as the default.
+ */
+export const RETIRED_LIVE_MODEL_IDS: ReadonlySet<string> = new Set([
+	'google/gemini-2.5-flash-native-audio-preview-12-2025',
+	'google/gemini-live-2.5-flash-preview',
+])
 export const DEFAULT_LIVE_SPEAKER = 'Aoede'
 
 /** Default Whisper/transcribe model used by OpenAI Realtime `input_audio_transcription`. */
@@ -464,10 +473,8 @@ export const VENDOR_MODELS: Readonly<Record<VendorModelKind, readonly VendorMode
 		named('openai/whisper-1'),
 	],
 	live: [
-		named('google/gemini-live-1', GEMINI_VOICES),
-		named('google/gemini-4-live', GEMINI_VOICES),
-		// Google shuts it down on 2027-03-31.
 		named(DEFAULT_LIVE_MODEL_ID, GEMINI_VOICES),
+		named('google/gemini-4-live', GEMINI_VOICES),
 		named('openai/gpt-live-1.2', GPT_LIVE_VOICES),
 		named('openai/gpt-realtime', OPENAI_VOICES),
 		named('openai/gpt-realtime-mini', OPENAI_VOICES),

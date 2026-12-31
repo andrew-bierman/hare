@@ -895,7 +895,7 @@
 									"type": "object",
 									"properties": {
 										"model": {
-											"default": "google/gemini-2.5-flash-native-audio-preview-12-2025",
+											"default": "google/gemini-live-1",
 											"type": "string",
 											"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/(?:@(?:cf|hf)\\/)?[A-Za-z0-9][\\w.:@-]*){1,4})$"
 										},
@@ -966,7 +966,7 @@
 											"type": "object",
 											"properties": {
 												"delegationInstructions": {
-													"default": "For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.",
+													"default": "On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. Never say something is done, saved, sent or found until delegate_to_think has returned it. Then say the result briefly.",
 													"type": "string",
 													"maxLength": 1000
 												},
@@ -2454,7 +2454,7 @@
 													"type": "object",
 													"properties": {
 														"model": {
-															"default": "google/gemini-2.5-flash-native-audio-preview-12-2025",
+															"default": "google/gemini-live-1",
 															"type": "string",
 															"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/(?:@(?:cf|hf)\\/)?[A-Za-z0-9][\\w.:@-]*){1,4})$"
 														},
@@ -2525,7 +2525,7 @@
 															"type": "object",
 															"properties": {
 																"delegationInstructions": {
-																	"default": "For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.",
+																	"default": "On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. Never say something is done, saved, sent or found until delegate_to_think has returned it. Then say the result briefly.",
 																	"type": "string",
 																	"maxLength": 1000
 																},

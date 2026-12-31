@@ -718,4 +718,23 @@ describe('JSON Schema', () => {
 			'elicitation',
 		])
 	})
+
+	it('reads a saved copy of a retired live voice default as the current one, and keeps any other value', () => {
+		const base = { name: 'A', model: { id: '@cf/a/b' }, instructions: 'Hi.' }
+		const live = (model: string, delegationInstructions: string) =>
+			AgentDefinitionV1.parse({
+				...base,
+				voice: { live: { model, dual: { delegationInstructions } } },
+			}).voice.live
+		const current = AgentDefinitionV1.parse(base).voice.live
+		const read = live(
+			'google/gemini-2.5-flash-native-audio-preview-12-2025',
+			'For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.',
+		)
+		expect(read).toEqual(current)
+		expect(read.model).toBe('google/gemini-live-1')
+		const own = live('openai/gpt-realtime', 'Delegate everything.')
+		expect(own.model).toBe('openai/gpt-realtime')
+		expect(own.dual.delegationInstructions).toBe('Delegate everything.')
+	})
 })
