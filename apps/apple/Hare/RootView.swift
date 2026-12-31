@@ -10,15 +10,68 @@ import SwiftUI
 /// (`TabView`, `NavigationSplitView`, `NavigationStack`), so neither subtracts nor reapplies
 /// `GeometryProxy.safeAreaInsets`.
 struct RootView: View {
+	/// When true, this window shows only the dedicated agent's chat without the navigation shell.
+	private let isAgentWindow: Bool
+	private let agentID: Agent.ID?
 	@Environment(AppModel.self) private var model
+
+	init() {
+		self.isAgentWindow = false
+		self.agentID = nil
+	}
+
+	init(agentID: Agent.ID?) {
+		self.isAgentWindow = true
+		self.agentID = agentID
+	}
 
 	var body: some View {
 		if model.isSignedIn {
-			MainView()
+			if isAgentWindow {
+				AgentWindowView(agentID: agentID)
+					.task(id: model.selectedOrgID) {
+						await model.loadAgents()
+					}
+					.sharedAppPresentations()
+			} else {
+				MainView()
+			}
 		} else {
 			SignInView()
 		}
 	}
+}
+
+private struct AgentWindowView: View {
+	let agentID: Agent.ID?
+	@Environment(AppModel.self) private var model
+
+	private var agent: Agent? {
+		guard let agentID else { return nil }
+		return model.agents.first { $0.id == agentID }
+	}
+
+	var body: some View {
+		NavigationStack {
+			if let agent {
+				ChatView(agent: agent)
+					.id(agent.id)
+			} else if model.isLoadingAgents {
+				ProgressView("Loading agent…")
+			} else {
+				ContentUnavailableView(
+					"Agent Not Found",
+					systemImage: "person.crop.circle.badge.questionmark",
+					description: Text("This agent is not in the selected organization.")
+				)
+			}
+		}
+		.focusedSceneValue(\.selectedAgentID, agent?.id)
+	}
+}
+
+extension FocusedValues {
+	@Entry var selectedAgentID: Agent.ID?
 }
 
 /// The top-level destinations, shared by the iPhone tabs, the iPad sidebar and the Mac sidebar.
@@ -81,47 +134,86 @@ struct MainView: View {
 		.task(id: model.selectedOrgID) {
 			await model.loadAgents()
 		}
-		.sheet(
-			isPresented: Binding(
-				get: { model.isCallSheetPresented && model.activeCall != nil },
-				set: { presented in
-					if !presented { model.dismissCallSheet() }
-				}
-			)
-		) {
-			if let active = model.activeCall {
-				CallSheet(voice: active.session, agentName: active.agent.name)
+		.sharedAppPresentations()
+	}
+}
+
+extension View {
+	/// The call sheet, invite sheet and error alert are app-wide state: one window presents each.
+	func sharedAppPresentations() -> some View {
+		modifier(SharedAppPresentations())
+	}
+}
+
+private enum Presentation: CaseIterable {
+	case call, invite, error
+}
+
+/// The window that is active when a presentation turns on keeps it until it turns off or the window
+/// closes, so switching windows neither duplicates nor dismisses it.
+private struct SharedAppPresentations: ViewModifier {
+	@MainActor private static var owners: [Presentation: UUID] = [:]
+
+	@Environment(AppModel.self) private var model
+	@Environment(\.appearsActive) private var appearsActive
+	@State private var windowID = UUID()
+	@State private var owned: Set<Presentation> = []
+
+	private var pending: Set<Presentation> {
+		var pending: Set<Presentation> = []
+		if model.isCallSheetPresented && model.activeCall != nil { pending.insert(.call) }
+		if model.pendingInviteID != nil { pending.insert(.invite) }
+		if model.errorMessage != nil { pending.insert(.error) }
+		return pending
+	}
+
+	private func claim() {
+		for kind in Presentation.allCases {
+			if !pending.contains(kind) {
+				if Self.owners[kind] == windowID { Self.owners[kind] = nil }
+			} else if appearsActive, Self.owners[kind] == nil {
+				Self.owners[kind] = windowID
 			}
 		}
-		.sheet(
-			isPresented: Binding(
-				get: { model.pendingInviteID != nil },
-				set: { presented in
-					if !presented { model.pendingInviteID = nil }
-				}
-			)
-		) {
-			if let invitationID = model.pendingInviteID {
-				JoinInviteSheet(initialInviteID: invitationID, isDeepLink: true) {
-					model.pendingInviteID = nil
-				}
-				.environment(model)
+		owned = Set(Presentation.allCases.filter { Self.owners[$0] == windowID })
+	}
+
+	private func isPresented(_ kind: Presentation, dismiss: @escaping () -> Void) -> Binding<Bool> {
+		Binding(
+			get: { owned.contains(kind) && pending.contains(kind) },
+			set: { if !$0 { dismiss() } }
+		)
+	}
+
+	func body(content: Content) -> some View {
+		content
+			.onChange(of: pending, initial: true) { claim() }
+			.onChange(of: appearsActive) { claim() }
+			.onDisappear {
+				Self.owners = Self.owners.filter { $0.value != windowID }
+				owned = []
 			}
-		}
-		.alert(
-			"Something Went Wrong",
-			isPresented: Binding(
-				get: { model.errorMessage != nil },
-				set: { if !$0 { model.errorMessage = nil } }
-			)
-		) {
-			Button("OK") {}
-		} message: {
-			Text(model.errorMessage ?? "")
-		}
-		.hareSensoryFeedback(.error, trigger: model.errorMessage) { _, message in
-			message != nil
-		}
+			.sheet(isPresented: isPresented(.call) { model.dismissCallSheet() }) {
+				if let active = model.activeCall {
+					CallSheet(voice: active.session, agentName: active.agent.name)
+				}
+			}
+			.sheet(isPresented: isPresented(.invite) { model.pendingInviteID = nil }) {
+				if let invitationID = model.pendingInviteID {
+					JoinInviteSheet(initialInviteID: invitationID, isDeepLink: true) {
+						model.pendingInviteID = nil
+					}
+					.environment(model)
+				}
+			}
+			.alert("Something Went Wrong", isPresented: isPresented(.error) { model.errorMessage = nil }) {
+				Button("OK") {}
+			} message: {
+				Text(model.errorMessage ?? "")
+			}
+			.hareSensoryFeedback(.error, trigger: owned.contains(.error)) { _, isShown in
+				isShown
+			}
 	}
 }
 

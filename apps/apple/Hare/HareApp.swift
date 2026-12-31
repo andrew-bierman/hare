@@ -24,10 +24,6 @@ struct HareApp: App {
 				}
 				.task {
 					await model.restore()
-					#if DEBUG
-						// Screenshots: `-HareSelectAgent <id>` opens that agent's chat.
-						if let id = UserDefaults.standard.string(forKey: "HareSelectAgent") { model.selectedAgentID = id }
-					#endif
 				}
 		}
 		#if os(macOS)
@@ -39,6 +35,19 @@ struct HareApp: App {
 			InspectorCommands()
 			HareCommands(model: model)
 		}
+		WindowGroup(id: "agent", for: Agent.ID.self) { $agentID in
+			RootView(agentID: agentID)
+				.environment(model)
+				.onOpenURL { url in
+					_ = model.handleIncomingURL(url)
+				}
+				.task {
+					await model.restore()
+				}
+		}
+		#if os(macOS)
+			.defaultSize(width: 640, height: 760)
+		#endif
 		#if os(macOS)
 			Settings {
 				if model.isSignedIn {
@@ -54,11 +63,25 @@ struct HareApp: App {
 	}
 }
 
-/// Menu bar and keyboard shortcuts: refresh, and switching organizations.
+/// Menu bar and keyboard shortcuts: new chat window, refresh, and switching organizations.
 private struct HareCommands: Commands {
 	let model: AppModel
+	@FocusedValue(\.selectedAgentID) private var selectedAgentID
+	@Environment(\.openWindow) private var openWindow
+	@Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
 
 	var body: some Commands {
+		CommandGroup(after: .newItem) {
+			if supportsMultipleWindows {
+				Button("Open Chat in New Window") {
+					if let selectedAgentID {
+						openWindow(id: "agent", value: selectedAgentID)
+					}
+				}
+				.keyboardShortcut("o", modifiers: [.command, .shift])
+				.disabled(!model.isSignedIn || selectedAgentID == nil)
+			}
+		}
 		CommandGroup(after: .sidebar) {
 			Button("Refresh") { Task { await model.refresh() } }
 				.keyboardShortcut("r")
