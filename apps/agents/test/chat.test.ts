@@ -251,7 +251,7 @@ describe('HareChat', () => {
 		for (;;) {
 			const { done: isDone, value } = await reader.read()
 			if (isDone) break
-			parts.push(value as { type: string; delta?: string })
+			parts.push(value)
 		}
 		expect(parts.some((p) => p.type === 'reasoning-delta')).toBe(true)
 		expect(parts.some((p) => p.type === 'reasoning-end')).toBe(true)
@@ -1731,20 +1731,20 @@ describe('Tool approval', () => {
 		expect(action).toMatchObject({ method: 'web_search', args: { query: 'hare' } })
 
 		const stale = await call<{ status: string }>(ws, 'approveExecution', [
-			action!.executionId,
-			action!.seq + 1,
+			action.executionId,
+			action.seq + 1,
 		])
 		expect(stale.status).toBe('error')
 		expect((await stub.stubCallsForTest()).webSearch).toBe(before)
 
 		const outcome = await call<{ status: string; result: unknown }>(ws, 'approveExecution', [
-			action!.executionId,
-			action!.seq,
+			action.executionId,
+			action.seq,
 		])
 		expect(outcome).toMatchObject({ status: 'completed', result: 'result for hare' })
 		const again = await call<{ status: string }>(ws, 'approveExecution', [
-			action!.executionId,
-			action!.seq,
+			action.executionId,
+			action.seq,
 		])
 		expect(again.status).toBe('error')
 		expect((await stub.stubCallsForTest()).webSearch).toBe(before + 1)
@@ -1772,7 +1772,7 @@ describe('Tool approval', () => {
 			const req = sendChat(ws, runCode(SEARCH_CODE))
 			await done(frames, req.request)
 			const [action] = await call<PendingAction[]>(ws, 'pendingExecutions')
-			return [action!.executionId, action!.seq] as const
+			return [action.executionId, action.seq] as const
 		}
 
 		const [denied] = await pause()

@@ -1690,7 +1690,7 @@ export class HareChat extends VoiceThink<Env> {
 		const lines: string[] = []
 		let room = LIVE_HISTORY_CHARS
 		for (let i = this.messages.length - 1; i >= 0 && room > 0; i--) {
-			const { role, parts } = this.messages[i]!
+			const { role, parts } = this.messages[i]
 			const text = parts
 				.map((p) => (p.type === 'text' ? p.text : ''))
 				.join(' ')
@@ -3755,8 +3755,8 @@ export class HareChat extends VoiceThink<Env> {
 			throw new Error(failed.map((r) => `${r.name}: ${r.error}`).join('\n'))
 		if (batch) return results
 		const [only] = results
-		if (detached) return { runId: only!.runId, status: only!.status }
-		return only!.summary ?? ''
+		if (detached) return { runId: only.runId, status: only.status }
+		return only.summary ?? ''
 	}
 
 	/**
