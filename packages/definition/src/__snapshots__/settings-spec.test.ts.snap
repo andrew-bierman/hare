@@ -318,101 +318,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "label": "llama-4-scout-17b-16e-instruct",
             "value": "@cf/meta/llama-4-scout-17b-16e-instruct",
           },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-opus-5-6",
-            "value": "anthropic/claude-opus-5-6",
-          },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-fable-5-2",
-            "value": "anthropic/claude-fable-5-2",
-          },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-sonnet-5-6",
-            "value": "anthropic/claude-sonnet-5-6",
-          },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-haiku-5-5",
-            "value": "anthropic/claude-haiku-5-5",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6.3-astra",
-            "value": "openai/gpt-6.3-astra",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6.2-sol",
-            "value": "openai/gpt-6.2-sol",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6.1-terra",
-            "value": "openai/gpt-6.1-terra",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6-luna",
-            "value": "openai/gpt-6-luna",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-argon",
-            "value": "google/gemini-4-argon",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-carbon",
-            "value": "google/gemini-4-carbon",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-hydrogen",
-            "value": "google/gemini-4-hydrogen",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-neon",
-            "value": "google/gemini-4-neon",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-3.8-flash",
-            "value": "google/gemini-3.8-flash",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-3.5-flash-lite",
-            "value": "google/gemini-3.5-flash-lite",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M4",
-            "value": "minimax/MiniMax-M4",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M4-Highspeed",
-            "value": "minimax/MiniMax-M4-Highspeed",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M3.1-Flash",
-            "value": "minimax/MiniMax-M3.1-Flash",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M3",
-            "value": "minimax/MiniMax-M3",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M2.5",
-            "value": "minimax/MiniMax-M2.5",
-          },
         ],
         "value": {
           "$bindState": "/definition/model/fallbackId",
@@ -440,101 +345,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens · 200K context",
             "label": "llama-4-scout-17b-16e-instruct",
             "value": "@cf/meta/llama-4-scout-17b-16e-instruct",
-          },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-opus-5-6",
-            "value": "anthropic/claude-opus-5-6",
-          },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-fable-5-2",
-            "value": "anthropic/claude-fable-5-2",
-          },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-sonnet-5-6",
-            "value": "anthropic/claude-sonnet-5-6",
-          },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-haiku-5-5",
-            "value": "anthropic/claude-haiku-5-5",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6.3-astra",
-            "value": "openai/gpt-6.3-astra",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6.2-sol",
-            "value": "openai/gpt-6.2-sol",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6.1-terra",
-            "value": "openai/gpt-6.1-terra",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6-luna",
-            "value": "openai/gpt-6-luna",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-argon",
-            "value": "google/gemini-4-argon",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-carbon",
-            "value": "google/gemini-4-carbon",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-hydrogen",
-            "value": "google/gemini-4-hydrogen",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-neon",
-            "value": "google/gemini-4-neon",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-3.8-flash",
-            "value": "google/gemini-3.8-flash",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-3.5-flash-lite",
-            "value": "google/gemini-3.5-flash-lite",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M4",
-            "value": "minimax/MiniMax-M4",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M4-Highspeed",
-            "value": "minimax/MiniMax-M4-Highspeed",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M3.1-Flash",
-            "value": "minimax/MiniMax-M3.1-Flash",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M3",
-            "value": "minimax/MiniMax-M3",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M2.5",
-            "value": "minimax/MiniMax-M2.5",
           },
         ],
         "value": {
@@ -1530,101 +1340,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "label": "llama-4-scout-17b-16e-instruct",
             "value": "@cf/meta/llama-4-scout-17b-16e-instruct",
           },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-opus-5-6",
-            "value": "anthropic/claude-opus-5-6",
-          },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-fable-5-2",
-            "value": "anthropic/claude-fable-5-2",
-          },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-sonnet-5-6",
-            "value": "anthropic/claude-sonnet-5-6",
-          },
-          {
-            "detail": "Needs an active Anthropic key for this organization",
-            "label": "claude-haiku-5-5",
-            "value": "anthropic/claude-haiku-5-5",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6.3-astra",
-            "value": "openai/gpt-6.3-astra",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6.2-sol",
-            "value": "openai/gpt-6.2-sol",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6.1-terra",
-            "value": "openai/gpt-6.1-terra",
-          },
-          {
-            "detail": "Needs an active OpenAI key for this organization",
-            "label": "gpt-6-luna",
-            "value": "openai/gpt-6-luna",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-argon",
-            "value": "google/gemini-4-argon",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-carbon",
-            "value": "google/gemini-4-carbon",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-hydrogen",
-            "value": "google/gemini-4-hydrogen",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-neon",
-            "value": "google/gemini-4-neon",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-3.8-flash",
-            "value": "google/gemini-3.8-flash",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-3.5-flash-lite",
-            "value": "google/gemini-3.5-flash-lite",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M4",
-            "value": "minimax/MiniMax-M4",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M4-Highspeed",
-            "value": "minimax/MiniMax-M4-Highspeed",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M3.1-Flash",
-            "value": "minimax/MiniMax-M3.1-Flash",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M3",
-            "value": "minimax/MiniMax-M3",
-          },
-          {
-            "detail": "Needs an active MiniMax key for this organization",
-            "label": "MiniMax-M2.5",
-            "value": "minimax/MiniMax-M2.5",
-          },
         ],
         "value": {
           "$bindState": "/definition/subAgents/ephemeral/model",
@@ -2212,16 +1927,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "label": "Live model",
         "options": [
           {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-live-1",
-            "value": "google/gemini-live-1",
-          },
-          {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-4-live",
-            "value": "google/gemini-4-live",
-          },
-          {
             "detail": "Needs an active OpenAI key for this organization",
             "label": "gpt-live-1.2",
             "value": "openai/gpt-live-1.2",
@@ -2245,6 +1950,16 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "detail": "Needs an active OpenAI key for this organization",
             "label": "gpt-4o-mini-realtime-preview",
             "value": "openai/gpt-4o-mini-realtime-preview",
+          },
+          {
+            "detail": "Needs an active Google key for this organization",
+            "label": "gemini-live-1",
+            "value": "google/gemini-live-1",
+          },
+          {
+            "detail": "Needs an active Google key for this organization",
+            "label": "gemini-4-live",
+            "value": "google/gemini-4-live",
           },
         ],
         "resets": {
@@ -3415,11 +3130,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "value": "@cf/deepgram/flux",
           },
           {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-transcribe-live-1",
-            "value": "google/gemini-transcribe-live-1",
-          },
-          {
             "detail": "Needs an active OpenAI key for this organization",
             "label": "gpt-transcribe",
             "value": "openai/gpt-transcribe",
@@ -3438,6 +3148,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "detail": "Needs an active OpenAI key for this organization",
             "label": "whisper-1",
             "value": "openai/whisper-1",
+          },
+          {
+            "detail": "Needs an active Google key for this organization",
+            "label": "gemini-transcribe-live-1",
+            "value": "google/gemini-transcribe-live-1",
           },
         ],
         "value": {

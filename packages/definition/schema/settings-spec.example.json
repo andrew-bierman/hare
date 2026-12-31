@@ -29,99 +29,9 @@
 							"detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens · 200K context"
 						},
 						{
-							"value": "anthropic/claude-opus-5-6",
-							"label": "claude-opus-5-6",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "anthropic/claude-fable-5-2",
-							"label": "claude-fable-5-2",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "anthropic/claude-sonnet-5-6",
-							"label": "claude-sonnet-5-6",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "anthropic/claude-haiku-5-5",
-							"label": "claude-haiku-5-5",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "openai/gpt-6.3-astra",
-							"label": "gpt-6.3-astra",
+							"value": "openai/listed-chat",
+							"label": "listed-chat",
 							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "openai/gpt-6.2-sol",
-							"label": "gpt-6.2-sol",
-							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "openai/gpt-6.1-terra",
-							"label": "gpt-6.1-terra",
-							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "openai/gpt-6-luna",
-							"label": "gpt-6-luna",
-							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "google/gemini-4-argon",
-							"label": "gemini-4-argon",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-4-carbon",
-							"label": "gemini-4-carbon",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-4-hydrogen",
-							"label": "gemini-4-hydrogen",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-4-neon",
-							"label": "gemini-4-neon",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-3.8-flash",
-							"label": "gemini-3.8-flash",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-3.5-flash-lite",
-							"label": "gemini-3.5-flash-lite",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M4",
-							"label": "MiniMax-M4",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M4-Highspeed",
-							"label": "MiniMax-M4-Highspeed",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M3.1-Flash",
-							"label": "MiniMax-M3.1-Flash",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M3",
-							"label": "MiniMax-M3",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M2.5",
-							"label": "MiniMax-M2.5",
-							"detail": "Needs an active MiniMax key for this organization"
 						}
 					],
 					"custom": {
@@ -241,99 +151,9 @@
 							"detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens · 200K context"
 						},
 						{
-							"value": "anthropic/claude-opus-5-6",
-							"label": "claude-opus-5-6",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "anthropic/claude-fable-5-2",
-							"label": "claude-fable-5-2",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "anthropic/claude-sonnet-5-6",
-							"label": "claude-sonnet-5-6",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "anthropic/claude-haiku-5-5",
-							"label": "claude-haiku-5-5",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "openai/gpt-6.3-astra",
-							"label": "gpt-6.3-astra",
+							"value": "openai/listed-chat",
+							"label": "listed-chat",
 							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "openai/gpt-6.2-sol",
-							"label": "gpt-6.2-sol",
-							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "openai/gpt-6.1-terra",
-							"label": "gpt-6.1-terra",
-							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "openai/gpt-6-luna",
-							"label": "gpt-6-luna",
-							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "google/gemini-4-argon",
-							"label": "gemini-4-argon",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-4-carbon",
-							"label": "gemini-4-carbon",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-4-hydrogen",
-							"label": "gemini-4-hydrogen",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-4-neon",
-							"label": "gemini-4-neon",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-3.8-flash",
-							"label": "gemini-3.8-flash",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-3.5-flash-lite",
-							"label": "gemini-3.5-flash-lite",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M4",
-							"label": "MiniMax-M4",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M4-Highspeed",
-							"label": "MiniMax-M4-Highspeed",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M3.1-Flash",
-							"label": "MiniMax-M3.1-Flash",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M3",
-							"label": "MiniMax-M3",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M2.5",
-							"label": "MiniMax-M2.5",
-							"detail": "Needs an active MiniMax key for this organization"
 						}
 					],
 					"custom": {
@@ -1479,99 +1299,9 @@
 							"detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens · 200K context"
 						},
 						{
-							"value": "anthropic/claude-opus-5-6",
-							"label": "claude-opus-5-6",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "anthropic/claude-fable-5-2",
-							"label": "claude-fable-5-2",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "anthropic/claude-sonnet-5-6",
-							"label": "claude-sonnet-5-6",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "anthropic/claude-haiku-5-5",
-							"label": "claude-haiku-5-5",
-							"detail": "Needs an active Anthropic key for this organization"
-						},
-						{
-							"value": "openai/gpt-6.3-astra",
-							"label": "gpt-6.3-astra",
+							"value": "openai/listed-chat",
+							"label": "listed-chat",
 							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "openai/gpt-6.2-sol",
-							"label": "gpt-6.2-sol",
-							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "openai/gpt-6.1-terra",
-							"label": "gpt-6.1-terra",
-							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "openai/gpt-6-luna",
-							"label": "gpt-6-luna",
-							"detail": "Needs an active OpenAI key for this organization"
-						},
-						{
-							"value": "google/gemini-4-argon",
-							"label": "gemini-4-argon",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-4-carbon",
-							"label": "gemini-4-carbon",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-4-hydrogen",
-							"label": "gemini-4-hydrogen",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-4-neon",
-							"label": "gemini-4-neon",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-3.8-flash",
-							"label": "gemini-3.8-flash",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-3.5-flash-lite",
-							"label": "gemini-3.5-flash-lite",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M4",
-							"label": "MiniMax-M4",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M4-Highspeed",
-							"label": "MiniMax-M4-Highspeed",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M3.1-Flash",
-							"label": "MiniMax-M3.1-Flash",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M3",
-							"label": "MiniMax-M3",
-							"detail": "Needs an active MiniMax key for this organization"
-						},
-						{
-							"value": "minimax/MiniMax-M2.5",
-							"label": "MiniMax-M2.5",
-							"detail": "Needs an active MiniMax key for this organization"
 						}
 					],
 					"custom": {
@@ -1833,16 +1563,6 @@
 					},
 					"options": [
 						{
-							"value": "google/gemini-live-1",
-							"label": "gemini-live-1",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
-							"value": "google/gemini-4-live",
-							"label": "gemini-4-live",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
 							"value": "openai/gpt-live-1.2",
 							"label": "gpt-live-1.2",
 							"detail": "Needs an active OpenAI key for this organization"
@@ -1866,6 +1586,16 @@
 							"value": "openai/gpt-4o-mini-realtime-preview",
 							"label": "gpt-4o-mini-realtime-preview",
 							"detail": "Needs an active OpenAI key for this organization"
+						},
+						{
+							"value": "google/gemini-live-1",
+							"label": "gemini-live-1",
+							"detail": "Needs an active Google key for this organization"
+						},
+						{
+							"value": "google/gemini-4-live",
+							"label": "gemini-4-live",
+							"detail": "Needs an active Google key for this organization"
 						}
 					],
 					"custom": {
@@ -1876,70 +1606,6 @@
 					"resets": {
 						"path": "/definition/voice/live/speaker",
 						"options": {
-							"google/gemini-live-1": [
-								"Kore",
-								"Achernar",
-								"Achird",
-								"Algenib",
-								"Algieba",
-								"Alnilam",
-								"Aoede",
-								"Autonoe",
-								"Callirrhoe",
-								"Charon",
-								"Despina",
-								"Enceladus",
-								"Erinome",
-								"Fenrir",
-								"Gacrux",
-								"Iapetus",
-								"Laomedeia",
-								"Leda",
-								"Orus",
-								"Puck",
-								"Pulcherrima",
-								"Rasalgethi",
-								"Sadachbia",
-								"Sadaltager",
-								"Schedar",
-								"Sulafat",
-								"Umbriel",
-								"Vindemiatrix",
-								"Zephyr",
-								"Zubenelgenubi"
-							],
-							"google/gemini-4-live": [
-								"Kore",
-								"Achernar",
-								"Achird",
-								"Algenib",
-								"Algieba",
-								"Alnilam",
-								"Aoede",
-								"Autonoe",
-								"Callirrhoe",
-								"Charon",
-								"Despina",
-								"Enceladus",
-								"Erinome",
-								"Fenrir",
-								"Gacrux",
-								"Iapetus",
-								"Laomedeia",
-								"Leda",
-								"Orus",
-								"Puck",
-								"Pulcherrima",
-								"Rasalgethi",
-								"Sadachbia",
-								"Sadaltager",
-								"Schedar",
-								"Sulafat",
-								"Umbriel",
-								"Vindemiatrix",
-								"Zephyr",
-								"Zubenelgenubi"
-							],
 							"openai/gpt-live-1.2": [
 								"marin",
 								"yomna",
@@ -2040,6 +1706,70 @@
 								"cedar",
 								"marin",
 								"verse"
+							],
+							"google/gemini-live-1": [
+								"Kore",
+								"Achernar",
+								"Achird",
+								"Algenib",
+								"Algieba",
+								"Alnilam",
+								"Aoede",
+								"Autonoe",
+								"Callirrhoe",
+								"Charon",
+								"Despina",
+								"Enceladus",
+								"Erinome",
+								"Fenrir",
+								"Gacrux",
+								"Iapetus",
+								"Laomedeia",
+								"Leda",
+								"Orus",
+								"Puck",
+								"Pulcherrima",
+								"Rasalgethi",
+								"Sadachbia",
+								"Sadaltager",
+								"Schedar",
+								"Sulafat",
+								"Umbriel",
+								"Vindemiatrix",
+								"Zephyr",
+								"Zubenelgenubi"
+							],
+							"google/gemini-4-live": [
+								"Kore",
+								"Achernar",
+								"Achird",
+								"Algenib",
+								"Algieba",
+								"Alnilam",
+								"Aoede",
+								"Autonoe",
+								"Callirrhoe",
+								"Charon",
+								"Despina",
+								"Enceladus",
+								"Erinome",
+								"Fenrir",
+								"Gacrux",
+								"Iapetus",
+								"Laomedeia",
+								"Leda",
+								"Orus",
+								"Puck",
+								"Pulcherrima",
+								"Rasalgethi",
+								"Sadachbia",
+								"Sadaltager",
+								"Schedar",
+								"Sulafat",
+								"Umbriel",
+								"Vindemiatrix",
+								"Zephyr",
+								"Zubenelgenubi"
 							]
 						}
 					}
@@ -2058,310 +1788,6 @@
 					"optionsBy": {
 						"path": "/definition/voice/live/model",
 						"options": {
-							"google/gemini-live-1": [
-								{
-									"value": "Kore",
-									"label": "Kore",
-									"detail": null
-								},
-								{
-									"value": "Achernar",
-									"label": "Achernar",
-									"detail": null
-								},
-								{
-									"value": "Achird",
-									"label": "Achird",
-									"detail": null
-								},
-								{
-									"value": "Algenib",
-									"label": "Algenib",
-									"detail": null
-								},
-								{
-									"value": "Algieba",
-									"label": "Algieba",
-									"detail": null
-								},
-								{
-									"value": "Alnilam",
-									"label": "Alnilam",
-									"detail": null
-								},
-								{
-									"value": "Aoede",
-									"label": "Aoede",
-									"detail": null
-								},
-								{
-									"value": "Autonoe",
-									"label": "Autonoe",
-									"detail": null
-								},
-								{
-									"value": "Callirrhoe",
-									"label": "Callirrhoe",
-									"detail": null
-								},
-								{
-									"value": "Charon",
-									"label": "Charon",
-									"detail": null
-								},
-								{
-									"value": "Despina",
-									"label": "Despina",
-									"detail": null
-								},
-								{
-									"value": "Enceladus",
-									"label": "Enceladus",
-									"detail": null
-								},
-								{
-									"value": "Erinome",
-									"label": "Erinome",
-									"detail": null
-								},
-								{
-									"value": "Fenrir",
-									"label": "Fenrir",
-									"detail": null
-								},
-								{
-									"value": "Gacrux",
-									"label": "Gacrux",
-									"detail": null
-								},
-								{
-									"value": "Iapetus",
-									"label": "Iapetus",
-									"detail": null
-								},
-								{
-									"value": "Laomedeia",
-									"label": "Laomedeia",
-									"detail": null
-								},
-								{
-									"value": "Leda",
-									"label": "Leda",
-									"detail": null
-								},
-								{
-									"value": "Orus",
-									"label": "Orus",
-									"detail": null
-								},
-								{
-									"value": "Puck",
-									"label": "Puck",
-									"detail": null
-								},
-								{
-									"value": "Pulcherrima",
-									"label": "Pulcherrima",
-									"detail": null
-								},
-								{
-									"value": "Rasalgethi",
-									"label": "Rasalgethi",
-									"detail": null
-								},
-								{
-									"value": "Sadachbia",
-									"label": "Sadachbia",
-									"detail": null
-								},
-								{
-									"value": "Sadaltager",
-									"label": "Sadaltager",
-									"detail": null
-								},
-								{
-									"value": "Schedar",
-									"label": "Schedar",
-									"detail": null
-								},
-								{
-									"value": "Sulafat",
-									"label": "Sulafat",
-									"detail": null
-								},
-								{
-									"value": "Umbriel",
-									"label": "Umbriel",
-									"detail": null
-								},
-								{
-									"value": "Vindemiatrix",
-									"label": "Vindemiatrix",
-									"detail": null
-								},
-								{
-									"value": "Zephyr",
-									"label": "Zephyr",
-									"detail": null
-								},
-								{
-									"value": "Zubenelgenubi",
-									"label": "Zubenelgenubi",
-									"detail": null
-								}
-							],
-							"google/gemini-4-live": [
-								{
-									"value": "Kore",
-									"label": "Kore",
-									"detail": null
-								},
-								{
-									"value": "Achernar",
-									"label": "Achernar",
-									"detail": null
-								},
-								{
-									"value": "Achird",
-									"label": "Achird",
-									"detail": null
-								},
-								{
-									"value": "Algenib",
-									"label": "Algenib",
-									"detail": null
-								},
-								{
-									"value": "Algieba",
-									"label": "Algieba",
-									"detail": null
-								},
-								{
-									"value": "Alnilam",
-									"label": "Alnilam",
-									"detail": null
-								},
-								{
-									"value": "Aoede",
-									"label": "Aoede",
-									"detail": null
-								},
-								{
-									"value": "Autonoe",
-									"label": "Autonoe",
-									"detail": null
-								},
-								{
-									"value": "Callirrhoe",
-									"label": "Callirrhoe",
-									"detail": null
-								},
-								{
-									"value": "Charon",
-									"label": "Charon",
-									"detail": null
-								},
-								{
-									"value": "Despina",
-									"label": "Despina",
-									"detail": null
-								},
-								{
-									"value": "Enceladus",
-									"label": "Enceladus",
-									"detail": null
-								},
-								{
-									"value": "Erinome",
-									"label": "Erinome",
-									"detail": null
-								},
-								{
-									"value": "Fenrir",
-									"label": "Fenrir",
-									"detail": null
-								},
-								{
-									"value": "Gacrux",
-									"label": "Gacrux",
-									"detail": null
-								},
-								{
-									"value": "Iapetus",
-									"label": "Iapetus",
-									"detail": null
-								},
-								{
-									"value": "Laomedeia",
-									"label": "Laomedeia",
-									"detail": null
-								},
-								{
-									"value": "Leda",
-									"label": "Leda",
-									"detail": null
-								},
-								{
-									"value": "Orus",
-									"label": "Orus",
-									"detail": null
-								},
-								{
-									"value": "Puck",
-									"label": "Puck",
-									"detail": null
-								},
-								{
-									"value": "Pulcherrima",
-									"label": "Pulcherrima",
-									"detail": null
-								},
-								{
-									"value": "Rasalgethi",
-									"label": "Rasalgethi",
-									"detail": null
-								},
-								{
-									"value": "Sadachbia",
-									"label": "Sadachbia",
-									"detail": null
-								},
-								{
-									"value": "Sadaltager",
-									"label": "Sadaltager",
-									"detail": null
-								},
-								{
-									"value": "Schedar",
-									"label": "Schedar",
-									"detail": null
-								},
-								{
-									"value": "Sulafat",
-									"label": "Sulafat",
-									"detail": null
-								},
-								{
-									"value": "Umbriel",
-									"label": "Umbriel",
-									"detail": null
-								},
-								{
-									"value": "Vindemiatrix",
-									"label": "Vindemiatrix",
-									"detail": null
-								},
-								{
-									"value": "Zephyr",
-									"label": "Zephyr",
-									"detail": null
-								},
-								{
-									"value": "Zubenelgenubi",
-									"label": "Zubenelgenubi",
-									"detail": null
-								}
-							],
 							"openai/gpt-live-1.2": [
 								{
 									"value": "marin",
@@ -2824,6 +2250,310 @@
 								{
 									"value": "verse",
 									"label": "verse",
+									"detail": null
+								}
+							],
+							"google/gemini-live-1": [
+								{
+									"value": "Kore",
+									"label": "Kore",
+									"detail": null
+								},
+								{
+									"value": "Achernar",
+									"label": "Achernar",
+									"detail": null
+								},
+								{
+									"value": "Achird",
+									"label": "Achird",
+									"detail": null
+								},
+								{
+									"value": "Algenib",
+									"label": "Algenib",
+									"detail": null
+								},
+								{
+									"value": "Algieba",
+									"label": "Algieba",
+									"detail": null
+								},
+								{
+									"value": "Alnilam",
+									"label": "Alnilam",
+									"detail": null
+								},
+								{
+									"value": "Aoede",
+									"label": "Aoede",
+									"detail": null
+								},
+								{
+									"value": "Autonoe",
+									"label": "Autonoe",
+									"detail": null
+								},
+								{
+									"value": "Callirrhoe",
+									"label": "Callirrhoe",
+									"detail": null
+								},
+								{
+									"value": "Charon",
+									"label": "Charon",
+									"detail": null
+								},
+								{
+									"value": "Despina",
+									"label": "Despina",
+									"detail": null
+								},
+								{
+									"value": "Enceladus",
+									"label": "Enceladus",
+									"detail": null
+								},
+								{
+									"value": "Erinome",
+									"label": "Erinome",
+									"detail": null
+								},
+								{
+									"value": "Fenrir",
+									"label": "Fenrir",
+									"detail": null
+								},
+								{
+									"value": "Gacrux",
+									"label": "Gacrux",
+									"detail": null
+								},
+								{
+									"value": "Iapetus",
+									"label": "Iapetus",
+									"detail": null
+								},
+								{
+									"value": "Laomedeia",
+									"label": "Laomedeia",
+									"detail": null
+								},
+								{
+									"value": "Leda",
+									"label": "Leda",
+									"detail": null
+								},
+								{
+									"value": "Orus",
+									"label": "Orus",
+									"detail": null
+								},
+								{
+									"value": "Puck",
+									"label": "Puck",
+									"detail": null
+								},
+								{
+									"value": "Pulcherrima",
+									"label": "Pulcherrima",
+									"detail": null
+								},
+								{
+									"value": "Rasalgethi",
+									"label": "Rasalgethi",
+									"detail": null
+								},
+								{
+									"value": "Sadachbia",
+									"label": "Sadachbia",
+									"detail": null
+								},
+								{
+									"value": "Sadaltager",
+									"label": "Sadaltager",
+									"detail": null
+								},
+								{
+									"value": "Schedar",
+									"label": "Schedar",
+									"detail": null
+								},
+								{
+									"value": "Sulafat",
+									"label": "Sulafat",
+									"detail": null
+								},
+								{
+									"value": "Umbriel",
+									"label": "Umbriel",
+									"detail": null
+								},
+								{
+									"value": "Vindemiatrix",
+									"label": "Vindemiatrix",
+									"detail": null
+								},
+								{
+									"value": "Zephyr",
+									"label": "Zephyr",
+									"detail": null
+								},
+								{
+									"value": "Zubenelgenubi",
+									"label": "Zubenelgenubi",
+									"detail": null
+								}
+							],
+							"google/gemini-4-live": [
+								{
+									"value": "Kore",
+									"label": "Kore",
+									"detail": null
+								},
+								{
+									"value": "Achernar",
+									"label": "Achernar",
+									"detail": null
+								},
+								{
+									"value": "Achird",
+									"label": "Achird",
+									"detail": null
+								},
+								{
+									"value": "Algenib",
+									"label": "Algenib",
+									"detail": null
+								},
+								{
+									"value": "Algieba",
+									"label": "Algieba",
+									"detail": null
+								},
+								{
+									"value": "Alnilam",
+									"label": "Alnilam",
+									"detail": null
+								},
+								{
+									"value": "Aoede",
+									"label": "Aoede",
+									"detail": null
+								},
+								{
+									"value": "Autonoe",
+									"label": "Autonoe",
+									"detail": null
+								},
+								{
+									"value": "Callirrhoe",
+									"label": "Callirrhoe",
+									"detail": null
+								},
+								{
+									"value": "Charon",
+									"label": "Charon",
+									"detail": null
+								},
+								{
+									"value": "Despina",
+									"label": "Despina",
+									"detail": null
+								},
+								{
+									"value": "Enceladus",
+									"label": "Enceladus",
+									"detail": null
+								},
+								{
+									"value": "Erinome",
+									"label": "Erinome",
+									"detail": null
+								},
+								{
+									"value": "Fenrir",
+									"label": "Fenrir",
+									"detail": null
+								},
+								{
+									"value": "Gacrux",
+									"label": "Gacrux",
+									"detail": null
+								},
+								{
+									"value": "Iapetus",
+									"label": "Iapetus",
+									"detail": null
+								},
+								{
+									"value": "Laomedeia",
+									"label": "Laomedeia",
+									"detail": null
+								},
+								{
+									"value": "Leda",
+									"label": "Leda",
+									"detail": null
+								},
+								{
+									"value": "Orus",
+									"label": "Orus",
+									"detail": null
+								},
+								{
+									"value": "Puck",
+									"label": "Puck",
+									"detail": null
+								},
+								{
+									"value": "Pulcherrima",
+									"label": "Pulcherrima",
+									"detail": null
+								},
+								{
+									"value": "Rasalgethi",
+									"label": "Rasalgethi",
+									"detail": null
+								},
+								{
+									"value": "Sadachbia",
+									"label": "Sadachbia",
+									"detail": null
+								},
+								{
+									"value": "Sadaltager",
+									"label": "Sadaltager",
+									"detail": null
+								},
+								{
+									"value": "Schedar",
+									"label": "Schedar",
+									"detail": null
+								},
+								{
+									"value": "Sulafat",
+									"label": "Sulafat",
+									"detail": null
+								},
+								{
+									"value": "Umbriel",
+									"label": "Umbriel",
+									"detail": null
+								},
+								{
+									"value": "Vindemiatrix",
+									"label": "Vindemiatrix",
+									"detail": null
+								},
+								{
+									"value": "Zephyr",
+									"label": "Zephyr",
+									"detail": null
+								},
+								{
+									"value": "Zubenelgenubi",
+									"label": "Zubenelgenubi",
 									"detail": null
 								}
 							]
@@ -4048,11 +3778,6 @@
 							"detail": "$0.00 per minute"
 						},
 						{
-							"value": "google/gemini-transcribe-live-1",
-							"label": "gemini-transcribe-live-1",
-							"detail": "Needs an active Google key for this organization"
-						},
-						{
 							"value": "openai/gpt-transcribe",
 							"label": "gpt-transcribe",
 							"detail": "Needs an active OpenAI key for this organization"
@@ -4071,6 +3796,11 @@
 							"value": "openai/whisper-1",
 							"label": "whisper-1",
 							"detail": "Needs an active OpenAI key for this organization"
+						},
+						{
+							"value": "google/gemini-transcribe-live-1",
+							"label": "gemini-transcribe-live-1",
+							"detail": "Needs an active Google key for this organization"
 						}
 					],
 					"custom": {

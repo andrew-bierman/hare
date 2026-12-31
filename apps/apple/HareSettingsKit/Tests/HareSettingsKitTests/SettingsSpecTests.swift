@@ -114,7 +114,7 @@ struct SettingsSpecTests {
 	/// options and without duplicating them. Speech pickers keep their static catalog options.
 	@Test func liveProviderModelsJoinChatModelPickers() async throws {
 		let live = [
-			OrgProviderModelsResponse.ProviderModel(id: "openai/gpt-6.3-astra", label: "GPT Astra Listed"),
+			OrgProviderModelsResponse.ProviderModel(id: "openai/listed-chat", label: "Listed Chat Live"),
 			OrgProviderModelsResponse.ProviderModel(id: "openai/gpt-live", label: "GPT Live"),
 			OrgProviderModelsResponse.ProviderModel(id: "openai/gpt-live", label: "GPT Live Duplicate"),
 		]
@@ -133,9 +133,9 @@ struct SettingsSpecTests {
 			let rawOptions: [HareKit.JSONValue] = try #require(
 				SpecSettingsModel.convert(spec.elements[id]?.props["options"]))
 			let options = ProviderModelMerge.options(fromSpec: rawOptions)
-			let astra = options.filter { $0.id == "openai/gpt-6.3-astra" }
-			#expect(astra.count == 1, "\(id) should keep one static entry")
-			#expect(astra.first?.label == "gpt-6.3-astra", "\(id) should keep the static label")
+			let listed = options.filter { $0.id == "openai/listed-chat" }
+			#expect(listed.count == 1, "\(id) should keep one static entry")
+			#expect(listed.first?.label == "listed-chat", "\(id) should keep the static label")
 			let liveOption = try #require(options.first { $0.id == "openai/gpt-live" }, "\(id)")
 			#expect(liveOption.label == "GPT Live")
 			#expect(liveOption.detail == "openai/gpt-live")
@@ -181,7 +181,7 @@ struct SettingsSpecTests {
 		let spec = try #require(model.renderModel?.spec)
 		let rawOptions: [HareKit.JSONValue] = SpecSettingsModel.convert(spec.elements["model.id"]?.props["options"]) ?? []
 		let values = ProviderModelMerge.options(fromSpec: rawOptions).map(\.id)
-		#expect(values.contains("openai/gpt-6.3-astra"))
+		#expect(values.contains("openai/listed-chat"))
 		#expect(!values.contains("openai/gpt-live"))
 	}
 

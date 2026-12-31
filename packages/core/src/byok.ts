@@ -14,6 +14,7 @@ import {
 import { byokProviderNameProblem, isByokVendor, parseCloudflareGatewayUrl } from '@hare/definition'
 import * as z from 'zod'
 import { listProviderModels } from './byok-model-list'
+import { chatModelsOf } from './live-byok-models'
 import { probeProviderKey } from './byok-probe'
 import { defineOperation, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES } from './schemas'
@@ -357,7 +358,8 @@ export const checkProviderConnectionOp = defineOperation({
 
 export const listOrgProviderModelsOp = defineOperation({
 	name: 'listOrgProviderModels',
-	summary: 'List the models a provider or gateway offers on the org’s stored key, asked live',
+	summary:
+		'List the chat models a provider or gateway offers on the org’s stored key, asked live, newest first',
 	permission: { kind: 'org' },
 	mutates: false,
 	http: { method: 'GET', path: '/orgs/:orgId/provider-keys/:provider/models' },
@@ -374,7 +376,7 @@ export const listOrgProviderModelsOp = defineOperation({
 		if (key.status !== 'ok') {
 			return { models: [], detail: `The ${input.provider} key is ${key.status}.` }
 		}
-		return listProviderModels({
+		const list = await listProviderModels({
 			provider: input.provider,
 			apiKey: key.apiKey,
 			gatewayToken: key.gatewayToken,
@@ -382,6 +384,8 @@ export const listOrgProviderModelsOp = defineOperation({
 			hareHosts: ctx.hareHosts,
 			fetch: ctx.fetch,
 		})
+		const models = await chatModelsOf({ ctx, provider: input.provider, models: list.models })
+		return { models: models.map(({ id, label }) => ({ id, label })), detail: list.detail }
 	},
 })
 

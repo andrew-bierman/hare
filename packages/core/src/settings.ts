@@ -16,6 +16,7 @@ import {
 	apiV1SettingsSpec,
 	buildSettingsSpec,
 	byokModelProblem,
+	byokModels,
 	byokProvidersOf,
 	type CatalogModel,
 	effectiveEffort,
@@ -30,7 +31,8 @@ import { getTemplate, SETUP_STEPS } from '@hare/templates'
 import { and, asc, eq, inArray, max, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { ensureCatalogFresh } from './agents'
-import { byokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
+import { byokProvidersForOrg, ByokModelOptionOutput } from './byok-models'
+import { byokForOrg } from './live-byok-models'
 import { defineOperation, type OperationDeps, OperationError, type OrgRole } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput, SaveAgentInput } from './schemas'
 
@@ -316,15 +318,11 @@ export async function catalogProblem(options: {
 	})
 	if (samplingIssue) return samplingIssue
 	if (isLiveMode) {
-		const liveModel = byokOptions(byokProviders.activeProviders).live.find(
-			(m) => m.id === def.voice.live.model,
-		)
+		const liveModel = byokModels(byokProviders).live.find((m) => m.id === def.voice.live.model)
 		if (liveModel && !liveModel.speakers.includes(def.voice.live.speaker))
 			return `${liveModel.label} has no voice "${def.voice.live.speaker}".`
 	} else {
-		const speech =
-			tts ??
-			byokOptions(byokProviders.activeProviders).tts.find((m) => m.id === def.voice.tts.model)
+		const speech = tts ?? byokModels(byokProviders).tts.find((m) => m.id === def.voice.tts.model)
 		// A custom model's voices are known only to its provider.
 		if (speech && !speech.speakers.includes(def.voice.tts.speaker))
 			return `${speech.label} has no voice "${def.voice.tts.speaker}".`
@@ -462,24 +460,23 @@ export const getAgentSettingsOp = defineOperation({
 	run: async (ctx, input) => {
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-		const [{ templateId, result: data }, catalog, [billing], { activeProviders }, budget] =
-			await Promise.all([
-				loadAgentDefinition({
-					db: ctx.db,
-					organizationId: org.id,
-					agentId: input.agentId,
-					role: org.role,
-				}),
-				catalogOptions(ctx),
-				ctx.db
-					.select({ timezone: orgBilling.timezone })
-					.from(orgBilling)
-					.where(eq(orgBilling.organizationId, org.id))
-					.limit(1),
-				byokProvidersForOrg(ctx.db, org.id),
-				ctx.readSubrequestBudget?.() ?? null,
-			])
-		const options = { ...catalog, byok: byokOptions(activeProviders) }
+		const [{ templateId, result: data }, catalog, [billing], byok, budget] = await Promise.all([
+			loadAgentDefinition({
+				db: ctx.db,
+				organizationId: org.id,
+				agentId: input.agentId,
+				role: org.role,
+			}),
+			catalogOptions(ctx),
+			ctx.db
+				.select({ timezone: orgBilling.timezone })
+				.from(orgBilling)
+				.where(eq(orgBilling.organizationId, org.id))
+				.limit(1),
+			byokForOrg(ctx, org.id),
+			ctx.readSubrequestBudget?.() ?? null,
+		])
+		const options = { ...catalog, byok: byok.models }
 		const orgTimezone = spendTimeZone(billing?.timezone)
 		const setup = getTemplate(templateId)?.setup ?? []
 		return { ...data, options, orgTimezone, setup: [...setup], subrequestBudget: budget }
@@ -521,7 +518,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 			{ agent, canEdit, definition, sent },
 			{ chat, tts, stt },
 			[billing],
-			byokProviders,
+			byok,
 			availableSubAgents,
 			subrequestBudget,
 		] = await Promise.all([
@@ -537,7 +534,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 				.from(orgBilling)
 				.where(eq(orgBilling.organizationId, org.id))
 				.limit(1),
-			byokProvidersForOrg(ctx.db, org.id),
+			byokForOrg(ctx, org.id),
 			ctx.db
 				.select({ id: agents.id, name: agents.name })
 				.from(agents)
@@ -560,7 +557,8 @@ export const getAgentSettingsSpecOp = defineOperation({
 				sent,
 				catalog,
 				orgTimezone,
-				byokProviders,
+				byokProviders: byok.providers,
+				byokModels: byok.models,
 				availableSubAgents,
 				subrequestBudget,
 			}),

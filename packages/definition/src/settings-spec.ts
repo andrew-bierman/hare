@@ -4,8 +4,9 @@ import {
 	byokBillingText,
 	byokKeyNeededText,
 	type ByokModelOption,
-	byokModelOptions,
 	byokModelProblem,
+	type ByokModels,
+	byokModels as byokModelsOf,
 	byokProvidersOf,
 	type ByokProviders,
 } from './byok-models'
@@ -221,37 +222,26 @@ function stringSchemaOf(node: JsonSchemaNode): JsonSchemaNode | null {
 	return stringBranch && hasNull ? stringBranch : null
 }
 
-/** The suggested BYOK models of `kind` that the catalog does not already offer at a price. */
-function unlistedByokModels(options: {
-	kind: CatalogKind
-	models: readonly CatalogModel[]
-	activeByokProviders: ReadonlySet<string>
-}): ByokModelOption[] {
-	const listedIds = new Set(options.models.map((listed) => listed.id))
-	return byokModelOptions({
-		kind: options.kind,
-		activeProviders: options.activeByokProviders,
-	}).filter((m) => !listedIds.has(m.id))
-}
-
 interface SpecBuildCache {
 	primary: CatalogModel | undefined
 	primaryRec: ModelRecommendations
 	recommendationsByModel: Record<string, ModelRecommendations>
+	byokModels: ByokModels
 	unlistedByok: Map<CatalogKind, ByokModelOption[]>
 	baseCatalogOptions: Map<CatalogKind, PickerOption[]>
 }
 
+/** The own-key models of `kind` that the catalog does not already offer at a price. */
 function getUnlistedByok(
 	kind: CatalogKind,
 	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] },
-	activeByokProviders: ReadonlySet<string>,
 	cache: SpecBuildCache,
 ): ByokModelOption[] {
 	let hit = cache.unlistedByok.get(kind)
 	if (!hit) {
 		const models = kind === 'live' ? [] : catalog[kind]
-		hit = unlistedByokModels({ kind, models, activeByokProviders })
+		const listedIds = new Set(models.map((m) => m.id))
+		hit = cache.byokModels[kind].filter((m) => !listedIds.has(m.id))
 		cache.unlistedByok.set(kind, hit)
 	}
 	return hit
@@ -260,7 +250,6 @@ function getUnlistedByok(
 function getBaseCatalogOptions(
 	kind: CatalogKind,
 	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] },
-	activeByokProviders: ReadonlySet<string>,
 	cache: SpecBuildCache,
 ): PickerOption[] {
 	let hit = cache.baseCatalogOptions.get(kind)
@@ -277,7 +266,7 @@ function getBaseCatalogOptions(
 					: [price, context].filter(Boolean).join(' · ')
 			return { value: m.id, label: m.label, detail: detail || null }
 		})
-		for (const m of getUnlistedByok(kind, catalog, activeByokProviders, cache)) {
+		for (const m of getUnlistedByok(kind, catalog, cache)) {
 			options.push({
 				value: m.id,
 				label: m.label,
@@ -313,7 +302,6 @@ function buildFieldElement(options: {
 	cache: SpecBuildCache
 }): SettingsElement {
 	const { field, schema, definition, canEdit, sent, catalog, byokProviders, cache } = options
-	const { activeProviders: activeByokProviders } = byokProviders
 	const source = field.source ?? { kind: 'schema' }
 	const hint = resolveText(field.hint, options.context)
 	const baseProps: Record<string, unknown> = {
@@ -347,10 +335,8 @@ function buildFieldElement(options: {
 	if (source.kind === 'catalog') {
 		const kind = source.catalog
 		const models = kind === 'live' ? [] : catalog[kind]
-		const pickerOptions: PickerOption[] = [
-			...getBaseCatalogOptions(kind, catalog, activeByokProviders, cache),
-		]
-		const byok = getUnlistedByok(kind, catalog, activeByokProviders, cache)
+		const pickerOptions: PickerOption[] = [...getBaseCatalogOptions(kind, catalog, cache)]
+		const byok = getUnlistedByok(kind, catalog, cache)
 		if (source.inherit) {
 			pickerOptions.unshift({
 				value: 'inherit',
@@ -424,7 +410,7 @@ function buildFieldElement(options: {
 	if (source.kind === 'speaker') {
 		const kind = source.catalog ?? 'tts'
 		const models = kind === 'live' ? [] : catalog.tts
-		const byok = getUnlistedByok(kind, catalog, activeByokProviders, cache)
+		const byok = getUnlistedByok(kind, catalog, cache)
 		const byModel = Object.entries(speakersByModel({ models, byok })).map(([id, voices]) => [
 			id,
 			voices.map((voice): PickerOption => ({ value: voice, label: voice, detail: null })),
@@ -580,6 +566,8 @@ export function buildSettingsSpec(input: {
 	orgTimezone: string
 	/** Providers with an active BYOK key for the org; custom model IDs for these are valid. */
 	byokProviders?: ByokProviders
+	/** Models to offer on the organization's own keys; without them, only those Hare names itself. */
+	byokModels?: ByokModels
 	/** Sibling agents in the same organization that this agent may delegate to. */
 	availableSubAgents?: ReadonlyArray<{ id: string; name: string }>
 	subrequestBudget?: LayoutContext['subrequestBudget']
@@ -609,6 +597,7 @@ export function buildSettingsSpec(input: {
 		primary,
 		primaryRec,
 		recommendationsByModel,
+		byokModels: input.byokModels ?? byokModelsOf(byokProviders),
 		unlistedByok: new Map(),
 		baseCatalogOptions: new Map(),
 	}

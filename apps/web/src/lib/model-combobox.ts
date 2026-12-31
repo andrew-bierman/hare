@@ -1,4 +1,8 @@
-import { DEFAULT_LIVE_MODEL_ID, GEMINI_LIVE_STT_MODEL_ID, VENDOR_MODELS } from '@hare/kit/browser'
+import {
+	DEFAULT_LIVE_MODEL_ID,
+	GEMINI_LIVE_STT_MODEL_ID,
+	VENDOR_VOICE_MODELS,
+} from '@hare/kit/browser'
 import type { OrgByok } from '@/lib/byok'
 
 export type ModelKind = 'chat' | 'tts' | 'stt' | 'live'
@@ -7,18 +11,18 @@ export type ModelKind = 'chat' | 'tts' | 'stt' | 'live'
 const MAX_LIVE_MODELS = 50
 const UNSUPPORTED_TTS_PROVIDERS = new Set(['anthropic'])
 const UNSUPPORTED_STT_OR_LIVE_PROVIDERS = new Set(['anthropic', 'minimax'])
-const CHAT_GATEWAY_EXAMPLE =
-	VENDOR_MODELS.chat.find((m) => m.id.startsWith('anthropic/'))?.id ?? 'anthropic/<model>'
+const CHAT_GATEWAY_EXAMPLE = 'anthropic/<model>'
 const OPENAI_TTS_EXAMPLE =
-	VENDOR_MODELS.tts.find((m) => m.id.startsWith('openai/'))?.id.slice('openai/'.length) ?? '<model>'
+	VENDOR_VOICE_MODELS.tts.find((m) => m.id.startsWith('openai/'))?.id.slice('openai/'.length) ??
+	'<model>'
 const GOOGLE_TTS_EXAMPLE =
-	VENDOR_MODELS.tts.find((m) => m.id.startsWith('google/'))?.id ?? 'google/<model>'
+	VENDOR_VOICE_MODELS.tts.find((m) => m.id.startsWith('google/'))?.id ?? 'google/<model>'
 const MINIMAX_TTS_EXAMPLE =
-	VENDOR_MODELS.tts.find((m) => m.id.startsWith('minimax/'))?.id ?? 'minimax/<model>'
+	VENDOR_VOICE_MODELS.tts.find((m) => m.id.startsWith('minimax/'))?.id ?? 'minimax/<model>'
 const OPENAI_LIVE_EXAMPLE =
-	VENDOR_MODELS.live.find((m) => m.id.startsWith('openai/'))?.id ?? 'openai/<model>'
+	VENDOR_VOICE_MODELS.live.find((m) => m.id.startsWith('openai/'))?.id ?? 'openai/<model>'
 const OPENAI_STT_EXAMPLE =
-	VENDOR_MODELS.stt
+	VENDOR_VOICE_MODELS.stt
 		.find((m) => m.id.startsWith('openai/') && m.id.includes('whisper'))
 		?.id.slice('openai/'.length) ?? '<model>'
 

@@ -147,7 +147,10 @@ export interface OperationDeps {
 	mcpSecretKek?: string
 	/** Base64-encoded 32-byte AES-256-GCM key for BYOK provider keys; falls back to `webhookKek`. */
 	byokKek?: string
-	/** Outbound fetch for provider checks (the BYOK key probe and model list); the global `fetch` when omitted. */
+	/**
+	 * Outbound fetch for provider checks (the BYOK key probe and model list); the global `fetch` when omitted.
+	 * Model pickers read live lists only through it, so without it they offer just the models Hare names.
+	 */
 	fetch?: ProviderFetch
 	/** Public origin used to construct displayed inbound webhook URLs. */
 	webhookBaseUrl?: string

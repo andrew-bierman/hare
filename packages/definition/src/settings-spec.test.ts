@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import exampleFile from '../schema/settings-spec.example.json'
 import {
+	byokModels,
 	BROWSER_ENGINE_HINT,
 	BROWSER_ENGINE_LABELS,
 	SETTINGS_LAYOUT,
@@ -18,6 +19,12 @@ describe('buildSettingsSpec', () => {
 			catalog: fakeCatalog,
 			orgTimezone: 'UTC',
 			byokProviders: { activeProviders: new Set(['openai']), unifiedGateways: new Set() },
+			byokModels: byokModels({
+				activeProviders: new Set(['openai']),
+				listed: new Map([
+					['anthropic', { chat: [{ id: 'anthropic/new-model', label: 'New model' }] }],
+				]),
+			}),
 		})
 		const option = (path: string, value: string) =>
 			(spec.elements[path]?.props.options as { value: string }[]).find((o) => o.value === value)
@@ -26,7 +33,7 @@ describe('buildSettingsSpec', () => {
 			label: 'whisper-1',
 			detail: "Runs on your organization's own OpenAI key",
 		})
-		expect(option('model.id', 'anthropic/claude-opus-5-6')).toMatchObject({
+		expect(option('model.id', 'anthropic/new-model')).toMatchObject({
 			detail: 'Needs an active Anthropic key for this organization',
 		})
 		for (const path of ['model.id', 'model.fallbackId', 'voice.tts.model', 'voice.stt.model'])
