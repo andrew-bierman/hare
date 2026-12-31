@@ -95,6 +95,12 @@ export type ChainOfThoughtStepProps = ComponentProps<'div'> & {
 	status?: 'complete' | 'active' | 'pending'
 }
 
+const CHAIN_STEP_STATUS_STYLES = {
+	complete: 'text-muted-foreground',
+	active: 'text-foreground',
+	pending: 'text-muted-foreground/50',
+} as const
+
 export const ChainOfThoughtStep = memo(
 	({
 		className,
@@ -104,35 +110,27 @@ export const ChainOfThoughtStep = memo(
 		status = 'complete',
 		children,
 		...props
-	}: ChainOfThoughtStepProps) => {
-		const statusStyles = {
-			complete: 'text-muted-foreground',
-			active: 'text-foreground',
-			pending: 'text-muted-foreground/50',
-		}
-
-		return (
-			<div
-				className={cn(
-					'flex gap-2 text-sm',
-					statusStyles[status],
-					'fade-in-0 slide-in-from-top-2 animate-in',
-					className,
-				)}
-				{...props}
-			>
-				<div className="relative mt-0.5">
-					<Icon className="size-4" />
-					<div className="-mx-px absolute top-7 bottom-0 left-1/2 w-px bg-border" />
-				</div>
-				<div className="min-w-0 flex-1 space-y-2 overflow-hidden">
-					<div>{label}</div>
-					{description && <div className="text-muted-foreground text-xs">{description}</div>}
-					{children}
-				</div>
+	}: ChainOfThoughtStepProps) => (
+		<div
+			className={cn(
+				'flex gap-2 text-sm',
+				CHAIN_STEP_STATUS_STYLES[status],
+				'fade-in-0 slide-in-from-top-2 animate-in',
+				className,
+			)}
+			{...props}
+		>
+			<div className="relative mt-0.5">
+				<Icon className="size-4" />
+				<div className="-mx-px absolute top-7 bottom-0 left-1/2 w-px bg-border" />
 			</div>
-		)
-	},
+			<div className="min-w-0 flex-1 space-y-2 overflow-hidden">
+				<div>{label}</div>
+				{description && <div className="text-muted-foreground text-xs">{description}</div>}
+				{children}
+			</div>
+		</div>
+	),
 )
 
 export type ChainOfThoughtSearchResultsProps = ComponentProps<'div'>
