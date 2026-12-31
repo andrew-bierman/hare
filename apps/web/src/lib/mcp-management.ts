@@ -121,6 +121,8 @@ export function summarizeMcpFleet(input: {
 			case 'rejected':
 				failed += 1
 				break
+			case 'disconnected':
+				break
 			default:
 				connecting += 1
 				break

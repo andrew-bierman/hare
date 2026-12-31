@@ -5712,9 +5712,9 @@ export class HareChat extends VoiceThink<Env> {
 		return {
 			name: entry.name,
 			url: entry.url,
-			state: 'failed',
+			state: 'disconnected',
 			authUrl: null,
-			error: 'Disconnected by user.',
+			error: null,
 			transport: entry.transport,
 			lastCheckedAt: new Date().toISOString(),
 			toolCount: 0,

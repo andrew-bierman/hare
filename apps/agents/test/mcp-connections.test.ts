@@ -478,8 +478,8 @@ describe('HareAgents.getMcpConnections Workers RPC', () => {
 		expect(refreshed.lastCheckedAt).toBeTruthy()
 
 		const disconnected = await (await agent(agentId, 'user-1')).disconnectMcpServer('secure')
-		expect(disconnected.state).toBe('failed')
-		expect(disconnected.error).toBe('Disconnected by user.')
+		expect(disconnected.state).toBe('disconnected')
+		expect(disconnected.error).toBeNull()
 
 		const signedOut = await (await agent(agentId, 'user-1')).signOutMcpServer('secure')
 		expect(signedOut.name).toBe('secure')

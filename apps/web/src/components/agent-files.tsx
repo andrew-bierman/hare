@@ -129,6 +129,7 @@ const AgentFileRow = memo(function AgentFileRow({
 				</Button>
 				<ConfirmButton
 					label="Delete"
+					ariaLabel={`Delete ${file.filename}`}
 					icon={<Trash2Icon className="size-3.5" />}
 					variant="outline"
 					size="sm"

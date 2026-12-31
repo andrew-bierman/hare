@@ -73,6 +73,24 @@ const catalogEntries: McpCatalogEntry[] = [
 ]
 
 describe('summarizeMcpFleet', () => {
+	it('counts a server the member disconnected as neither failed nor connecting', () => {
+		const server: McpServerConfig = {
+			name: 'docs',
+			url: 'https://docs.example/mcp',
+			transport: 'auto',
+			approval: 'never',
+			elicitation: 'off',
+		}
+		const summary = summarizeMcpFleet({
+			servers: [server],
+			saved: [server],
+			statuses: [
+				{ name: 'docs', url: server.url, state: 'disconnected', authUrl: null, error: null },
+			],
+		})
+		expect(summary).toMatchObject({ saved: 1, connected: 0, connecting: 0, failed: 0 })
+	})
+
 	it('aggregates saved, unsaved, connected, auth, failed, connecting, and tool counts', () => {
 		const saved = [
 			serverConfig('github'),
