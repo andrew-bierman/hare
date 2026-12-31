@@ -5,6 +5,7 @@ import { env } from 'cloudflare:workers'
 import { enforceRateLimit } from '@hare/kit'
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
 import { isStaleServerFnMessage, STALE_HEADER } from './lib/app-version'
+import { PERSONA_ASSET_PATH, servePersonaAsset } from './lib/persona-asset'
 import { receiveTestMail } from './lib/test-inbox'
 
 const SERVER_FN_PREFIX = '/_serverFn/'
@@ -14,6 +15,7 @@ const entry = createServerEntry({
 		const { pathname } = new URL(request.url)
 		if (pathname.startsWith('/agents/') || pathname.startsWith('/hooks/'))
 			return env.HARE_AGENTS.fetch(request)
+		if (pathname === PERSONA_ASSET_PATH) return servePersonaAsset(env.HARE_ASSETS)
 		const rateLimited = await enforceRateLimit({ request, env })
 		if (rateLimited) return rateLimited
 		const response = await handler.fetch(request)
