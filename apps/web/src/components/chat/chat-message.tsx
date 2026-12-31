@@ -333,7 +333,7 @@ export const ChatMessage = memo(function ChatMessage({
 				>
 					{text && <CopyAction text={text} />}
 					{onRetry && (
-						<MessageAction tooltip="Retry" onClick={onRetry}>
+						<MessageAction tooltip="Retry" className="touch-target" onClick={onRetry}>
 							<RefreshCwIcon />
 						</MessageAction>
 					)}
@@ -366,6 +366,7 @@ export function QueuedNote({ messageId }: { messageId: string }) {
 			<Button
 				variant="ghost"
 				size="xs"
+				className="touch-target"
 				disabled={cancelQueued.isPending}
 				onClick={() => void cancelQueued.cancel(messageId)}
 				aria-label="Cancel queued message"
@@ -433,7 +434,7 @@ function MessageMenu({
 	return (
 		<DropdownMenu modal={false}>
 			<DropdownMenuTrigger asChild>
-				<MessageAction label="More" aria-label="More">
+				<MessageAction label="More" aria-label="More" className="touch-target">
 					<MoreHorizontalIcon />
 				</MessageAction>
 			</DropdownMenuTrigger>
@@ -480,6 +481,7 @@ function CopyAction({ text }: { text: string }) {
 	return (
 		<MessageAction
 			tooltip="Copy"
+			className="touch-target"
 			onClick={() =>
 				void copy(text).then((ok) => {
 					if (!ok) toast.error('Could not copy the message')

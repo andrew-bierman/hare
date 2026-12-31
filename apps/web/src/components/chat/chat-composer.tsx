@@ -92,6 +92,7 @@ export function ChatQueuedMessages({
 									<QueueItemActions>
 										<QueueItemAction
 											aria-label="Cancel queued message"
+											className="touch-target"
 											disabled={cancelling}
 											onClick={() => onCancel(qm.id)}
 										>
@@ -435,6 +436,7 @@ export function ChatComposer({
 				<div className="flex items-center gap-1">
 					<SpeechInput
 						size="icon-sm"
+						className="touch-target"
 						aria-label="Dictate message"
 						onTranscriptionChange={(transcript) =>
 							setInput((prev) => joinTranscript(prev, transcript))
@@ -474,7 +476,7 @@ function ComposerSubmitButton({
 		return (
 			<PromptInputButton
 				variant="default"
-				className="rounded-full"
+				className="touch-target rounded-full"
 				onClick={onStop}
 				title="Stop (Esc)"
 				aria-label="Stop"
@@ -485,7 +487,7 @@ function ComposerSubmitButton({
 	}
 	return (
 		<PromptInputSubmit
-			className="rounded-full"
+			className="touch-target rounded-full"
 			status={uploading ? 'submitted' : undefined}
 			disabled={empty || !connected || uploading}
 		/>

@@ -340,6 +340,7 @@ export function VoiceCall({
 		<Button
 			variant="ghost"
 			size="icon"
+			className="touch-target"
 			disabled={live}
 			title={other ? `In a call with ${other}` : `Call ${agentName}`}
 			aria-label={other ? `Call unavailable: in a call with ${other}` : 'Call'}

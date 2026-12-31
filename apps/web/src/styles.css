@@ -145,3 +145,10 @@
     overflow-y: hidden;
     }
 }
+
+@media (pointer: coarse) {
+  .touch-target {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
