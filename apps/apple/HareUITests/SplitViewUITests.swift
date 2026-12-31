@@ -107,12 +107,11 @@ final class SplitViewUITests: XCTestCase {
 		openAgentBesideList(named: "Assistant", in: app)
 		let send = app.buttons["Send"]
 		XCTAssertTrue(send.waitForExistence(timeout: 8), "Chat should show Send")
-		XCTAssertFalse(send.isEnabled, "Send should be disabled while the draft is empty")
 		let composer = waitForMessageComposer(in: app)
-		select(composer)
-		composer.typeText("Hello stub")
+		XCTAssertFalse(send.isEnabled, "Send should be disabled while the draft is empty")
+		focusAndType("Hello stub", into: composer, in: app)
 		XCTAssertTrue(waitForEnabled(send), "Send should enable once there is a message")
-		select(send)
+		XCTAssertTrue(tapSendUntilDisabled(send, in: app), "Send should disable after the draft is sent")
 
 		// Looked up by name: a Mac has numeric values, and XCTest hangs when a CONTAINS predicate meets one.
 		let reply = app.descendants(matching: .any)["Hello from the stub agent."].firstMatch
@@ -126,7 +125,7 @@ final class SplitViewUITests: XCTestCase {
 			select(composer)
 			composer.typeText("Hello again")
 			XCTAssertTrue(waitForEnabled(send), "Send should enable for a second message")
-			select(send)
+			XCTAssertTrue(tapSendUntilDisabled(send, in: app), "Send should disable after the second draft is sent")
 			XCTAssertTrue(
 				app.staticTexts["Hello again"].firstMatch.waitForExistence(timeout: 10),
 				"The second message should stay on screen\n\(app.debugDescription)")

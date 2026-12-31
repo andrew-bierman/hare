@@ -151,6 +151,9 @@ public final class ChatSession {
 		self.retryDelay = retryDelay
 		self.pingInterval = pingInterval
 		draftKey = "hare.draft.\(agentID)"
+		// `-HareResetDraft YES` (UI tests) starts each launch with an empty composer; the draft
+		// otherwise persists across launches and a previous test's text would enable Send at once.
+		if defaults.bool(forKey: "HareResetDraft") { defaults.removeObject(forKey: draftKey) }
 		draft = defaults.string(forKey: draftKey) ?? ""
 		if let orgID, let cached = cache.load(CachedChatSession.self, for: .chatSession(orgID: orgID, agentID: agentID)) {
 			messages = cached.messages
