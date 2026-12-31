@@ -543,7 +543,7 @@ describe('BYOK connection checks, stored key tests, and live model listing', () 
 			body: { models: [], detail: 'The openai key is missing.' },
 		})
 
-		// Active key returns parsed models
+		// Active key returns parsed models, newest version first
 		await callJson(api, 'PUT', `/orgs/${fx.orgId}/provider-keys/openai`, {
 			apiKey: 'sk-openai-models-3333',
 		})
@@ -551,8 +551,8 @@ describe('BYOK connection checks, stored key tests, and live model listing', () 
 			status: 200,
 			body: {
 				models: [
-					{ id: 'openai/chat-alpha', label: 'chat-alpha' },
 					{ id: 'openai/chat-beta', label: 'Chat Beta' },
+					{ id: 'openai/chat-alpha', label: 'chat-alpha' },
 				],
 				detail: null,
 			},
