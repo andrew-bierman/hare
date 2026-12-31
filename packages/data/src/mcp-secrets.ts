@@ -3,6 +3,10 @@ import { and, eq, inArray } from 'drizzle-orm'
 import type { Db } from './index'
 import { agentMcpServerSecrets } from './schema'
 
+function hasBatch(db: Db): boolean {
+	return typeof (db as Partial<Pick<Db, 'batch'>>).batch === 'function'
+}
+
 /** Status metadata safe to return to callers: never includes ciphertext, IV, or plaintext. */
 export interface McpServerSecretStatus {
 	configured: boolean
@@ -120,33 +124,62 @@ export async function getMcpServerSecrets(
 	db: Db,
 	options: { agentId: string; serverNames: readonly string[] },
 ): Promise<Map<string, McpServerSecretRecord>> {
-	const uniqueNames = [...new Set(options.serverNames)]
 	const byServer = new Map<string, McpServerSecretRecord>()
+	if (options.serverNames.length === 0) return byServer
+	const uniqueNames =
+		options.serverNames.length === 1 ? [options.serverNames[0]] : [...new Set(options.serverNames)]
 	if (uniqueNames.length === 0) return byServer
+	if (uniqueNames.length === 1) {
+		const [onlyName] = uniqueNames
+		const [row] = await db
+			.select({
+				serverName: agentMcpServerSecrets.serverName,
+				organizationId: agentMcpServerSecrets.organizationId,
+				headerName: agentMcpServerSecrets.headerName,
+				ciphertext: agentMcpServerSecrets.ciphertext,
+				iv: agentMcpServerSecrets.iv,
+				updatedAt: agentMcpServerSecrets.updatedAt,
+			})
+			.from(agentMcpServerSecrets)
+			.where(
+				and(
+					eq(agentMcpServerSecrets.agentId, options.agentId),
+					eq(agentMcpServerSecrets.serverName, onlyName),
+				),
+			)
+			.limit(1)
+		if (row) {
+			const { serverName, ...record } = row
+			byServer.set(serverName, record)
+		}
+		return byServer
+	}
 	const chunks: string[][] = []
 	for (let i = 0; i < uniqueNames.length; i += SECRET_LOOKUP_CHUNK) {
 		chunks.push(uniqueNames.slice(i, i + SECRET_LOOKUP_CHUNK))
 	}
-	const results = await Promise.all(
-		chunks.map((chunk) =>
-			db
-				.select({
-					serverName: agentMcpServerSecrets.serverName,
-					organizationId: agentMcpServerSecrets.organizationId,
-					headerName: agentMcpServerSecrets.headerName,
-					ciphertext: agentMcpServerSecrets.ciphertext,
-					iv: agentMcpServerSecrets.iv,
-					updatedAt: agentMcpServerSecrets.updatedAt,
-				})
-				.from(agentMcpServerSecrets)
-				.where(
-					and(
-						eq(agentMcpServerSecrets.agentId, options.agentId),
-						inArray(agentMcpServerSecrets.serverName, chunk),
-					),
+	const queries = chunks.map((chunk) =>
+		db
+			.select({
+				serverName: agentMcpServerSecrets.serverName,
+				organizationId: agentMcpServerSecrets.organizationId,
+				headerName: agentMcpServerSecrets.headerName,
+				ciphertext: agentMcpServerSecrets.ciphertext,
+				iv: agentMcpServerSecrets.iv,
+				updatedAt: agentMcpServerSecrets.updatedAt,
+			})
+			.from(agentMcpServerSecrets)
+			.where(
+				and(
+					eq(agentMcpServerSecrets.agentId, options.agentId),
+					inArray(agentMcpServerSecrets.serverName, chunk),
 				),
-		),
+			),
 	)
+	const results =
+		queries.length > 1 && hasBatch(db)
+			? await db.batch([queries[0], ...queries.slice(1)])
+			: await Promise.all(queries)
 	for (const rows of results) {
 		for (const { serverName, ...record } of rows) {
 			byServer.set(serverName, record)

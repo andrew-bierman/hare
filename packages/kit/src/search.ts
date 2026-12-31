@@ -12,6 +12,49 @@ export const MAX_SEARCH_LIMIT = 50
 const MAX_QUERY_CHARS = 200
 /** Characters of context kept on each side of the hit in a snippet. */
 const SNIPPET_CONTEXT = 80
+const IRREGULAR_WHITESPACE_RE = /[^\S ]| {2}/
+
+interface PreparedSnippetQuery {
+	rawLength: number
+	lowerQuery: string
+	stems: string[]
+}
+
+function prepareSnippetQuery(query: string): PreparedSnippetQuery {
+	const lowerQuery = query.toLowerCase()
+	const stems: string[] = []
+	for (const word of lowerQuery.split(/\s+/)) {
+		// A stemmed match shares at least the word's first few letters.
+		const stem = word.slice(0, Math.max(3, word.length - 3))
+		if (!stems.includes(stem)) stems.push(stem)
+	}
+	return { rawLength: query.length, lowerQuery, stems }
+}
+
+function snippetFromPrepared(content: string, prepared: PreparedSnippetQuery): string {
+	const flat = IRREGULAR_WHITESPACE_RE.test(content)
+		? content.replace(/\s+/g, ' ').trim()
+		: content.trim()
+	const lower = flat.toLowerCase()
+	let at = lower.indexOf(prepared.lowerQuery)
+	let length = prepared.rawLength
+	if (at < 0) {
+		for (const stem of prepared.stems) {
+			at = lower.indexOf(stem)
+			if (at >= 0) {
+				length = stem.length
+				break
+			}
+		}
+	}
+	if (at < 0) {
+		at = 0
+		length = 0
+	}
+	const start = Math.max(0, at - SNIPPET_CONTEXT)
+	const end = Math.min(flat.length, at + length + SNIPPET_CONTEXT)
+	return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`
+}
 
 export interface SearchableSession {
 	search(
@@ -56,13 +99,14 @@ export async function searchThread(
 		store,
 		results.map((result) => result.id),
 	)
+	const prepared = prepareSnippetQuery(text)
 	return results.map((result) => {
 		// The stored row's time; the search result itself does not carry one.
 		return {
 			id: result.id,
 			role: result.role,
 			createdAt: times[result.id] ?? null,
-			snippet: snippet(result.content, text),
+			snippet: snippetFromPrepared(result.content, prepared),
 		}
 	})
 }
@@ -73,27 +117,5 @@ export async function searchThread(
  * then the snippet is the text's start.
  */
 export function snippet(content: string, query: string) {
-	const flat = content.replace(/\s+/g, ' ').trim()
-	const lower = flat.toLowerCase()
-	const lowerQuery = query.toLowerCase()
-	let at = lower.indexOf(lowerQuery)
-	let length = query.length
-	if (at < 0) {
-		for (const word of lowerQuery.split(/\s+/)) {
-			// A stemmed match shares at least the word's first few letters.
-			const stem = word.slice(0, Math.max(3, word.length - 3))
-			at = lower.indexOf(stem)
-			if (at >= 0) {
-				length = stem.length
-				break
-			}
-		}
-	}
-	if (at < 0) {
-		at = 0
-		length = 0
-	}
-	const start = Math.max(0, at - SNIPPET_CONTEXT)
-	const end = Math.min(flat.length, at + length + SNIPPET_CONTEXT)
-	return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`
+	return snippetFromPrepared(content, prepareSnippetQuery(query))
 }
