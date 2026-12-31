@@ -76,6 +76,7 @@ export const ToolHeader = ({
 	...props
 }: ToolHeaderProps) => {
 	const derivedName = type === 'dynamic-tool' ? toolName : type.split('-').slice(1).join('-')
+	const displayName = title ?? derivedName
 
 	return (
 		<CollapsibleTrigger
@@ -84,7 +85,9 @@ export const ToolHeader = ({
 		>
 			<div className="flex min-w-0 flex-1 items-center gap-2">
 				<WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
-				<span className="truncate font-medium text-sm">{title ?? derivedName}</span>
+				<span className="truncate font-medium text-sm" title={displayName}>
+					{displayName}
+				</span>
 				{getStatusBadge(state)}
 			</div>
 			<ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
@@ -144,7 +147,7 @@ export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutpu
 			</h4>
 			<div
 				className={cn(
-					'overflow-x-auto rounded-md text-xs [&_table]:w-full',
+					'min-w-0 rounded-md text-xs wrap-anywhere [&_table]:w-full',
 					errorText ? 'bg-destructive/10 p-2 text-destructive' : 'bg-muted/50 text-foreground',
 				)}
 			>

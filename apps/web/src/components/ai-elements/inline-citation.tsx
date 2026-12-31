@@ -52,7 +52,10 @@ export const InlineCitationCardTrigger = ({
 	return (
 		<HoverCardTrigger asChild>
 			<Badge
-				className={cn('ml-1 min-w-0 max-w-full shrink cursor-pointer rounded-full', className)}
+				className={cn(
+					'ml-1 min-w-0 max-w-[calc(100%-0.25rem)] shrink cursor-pointer rounded-full',
+					className,
+				)}
 				variant="secondary"
 				title={sources[0]}
 				{...props}
@@ -241,19 +244,26 @@ export const InlineCitationSource = ({
 	...props
 }: InlineCitationSourceProps) => (
 	<div className={cn('space-y-1', className)} {...props}>
-		{title && <h4 className="truncate font-medium text-sm leading-tight">{title}</h4>}
+		{title && (
+			<h4 className="truncate font-medium text-sm leading-tight" title={title}>
+				{title}
+			</h4>
+		)}
 		{url && (
 			<a
 				className="block truncate text-muted-foreground text-xs underline-offset-2 hover:underline"
 				href={url}
 				rel="noreferrer"
 				target="_blank"
+				title={url}
 			>
 				{url}
 			</a>
 		)}
 		{description && (
-			<p className="line-clamp-3 text-muted-foreground text-xs leading-relaxed">{description}</p>
+			<p className="line-clamp-3 text-muted-foreground text-xs leading-relaxed" title={description}>
+				{description}
+			</p>
 		)}
 		{children}
 	</div>

@@ -224,7 +224,9 @@ export const AttachmentInfo = ({
 				{label}
 			</span>
 			{showMediaType && mediaType && (
-				<span className="block truncate text-[11px] text-muted-foreground">{mediaType}</span>
+				<span className="block truncate text-[11px] text-muted-foreground" title={mediaType}>
+					{mediaType}
+				</span>
 			)}
 		</div>
 	)

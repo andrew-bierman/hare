@@ -115,10 +115,19 @@ function ItemContent({ className, ...props }: React.ComponentProps<'div'>) {
 	)
 }
 
-function ItemTitle({ className, ...props }: React.ComponentProps<'div'>) {
+function ItemTitle({ className, title, ...props }: React.ComponentProps<'div'>) {
+	const ref = React.useRef<HTMLDivElement>(null)
+	React.useEffect(() => {
+		const el = ref.current
+		if (!el || title !== undefined) return
+		const text = el.textContent?.trim() ?? ''
+		if (text) el.setAttribute('title', text)
+	})
 	return (
 		<div
+			ref={ref}
 			data-slot="item-title"
+			title={title}
 			className={cn(
 				'line-clamp-1 flex min-w-0 max-w-full w-fit items-center gap-2 text-sm leading-snug font-medium underline-offset-4',
 				className,
