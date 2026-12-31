@@ -68,7 +68,7 @@ export function ChatPresenceRow({
 			{presence.state === 'approval' && (
 				<AgentPersona look={look} state="approval" label={agentName} className="size-9" />
 			)}
-			{text && <span>{text}</span>}
+			{text && <span className="min-w-0 wrap-anywhere">{text}</span>}
 			{wait === 'stuck' && !stopped && (
 				<Button size="sm" variant="ghost" onClick={onStop}>
 					Stop

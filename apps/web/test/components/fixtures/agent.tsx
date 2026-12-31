@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { vi } from 'vitest'
 import { page } from 'vitest/browser'
 import {
@@ -15,7 +15,7 @@ import { AgentConfigurePane } from '@/components/agent-configure-pane'
 import { ImportAgentDialog } from '@/components/agent-export-import'
 import { AgentFilePreviewDialog } from '@/components/agent-file-preview'
 import type { McpServerStatus } from '@hare/definition'
-import { AgentInspector } from '@/components/agent-inspector'
+import { AgentInspector, type InspectorTab } from '@/components/agent-inspector'
 import { MemoryEditorView } from '@/components/agent-memory'
 import { AgentSettingsForm } from '@/components/agent-settings'
 import { SkillEditorCard } from '@/components/agent-skill-editor'
@@ -68,6 +68,7 @@ const ordinary: McpServerStatus = {
 }
 
 function Inspector({ name = LONG_NAME, servers }: { name?: string; servers?: McpServerStatus[] }) {
+	const [tab, setTab] = useState<InspectorTab>('apps')
 	resetFake({
 		stub: {
 			getMcpStatus: servers ?? [
@@ -91,8 +92,8 @@ function Inspector({ name = LONG_NAME, servers }: { name?: string; servers?: Mcp
 				open
 				onOpenChange={noop}
 				triggerRef={{ current: null }}
-				tab="setup"
-				onTabChange={noop}
+				tab={tab}
+				onTabChange={setTab}
 			/>
 		</HareAgentProvider>
 	)

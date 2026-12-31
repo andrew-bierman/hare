@@ -158,7 +158,7 @@ function ImageAttachmentCard({
 						alt={label}
 						loading="lazy"
 						onError={() => setFailed(true)}
-						className="max-h-56 max-w-64 object-cover transition-transform duration-150 group-hover:scale-[1.02]"
+						className="max-h-56 max-w-64 object-cover transition-opacity duration-150 group-hover:opacity-90"
 					/>
 				</button>
 			)}

@@ -94,7 +94,7 @@ export function ChatEmptyState({
 					<h2 className="wrap-anywhere text-balance font-semibold text-2xl tracking-tight">
 						Hi, I'm {agentName}
 					</h2>
-					<p className="mx-auto max-w-sm text-balance text-muted-foreground">
+					<p className="mx-auto w-full max-w-sm text-balance text-muted-foreground wrap-anywhere">
 						{description || 'Ask me anything, or pick a place to start.'}
 					</p>
 				</div>

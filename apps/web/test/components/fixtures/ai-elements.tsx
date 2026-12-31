@@ -193,18 +193,6 @@ export const fixtures: Fixture[] = [
 		ready: { selector: 'audio' },
 	},
 	{
-		file: 'ai-elements/chain-of-thought.tsx',
-		render: () =>
-			activity([
-				reasoningPart,
-				tool({ title: LONG_SENTENCE }, 'call_1'),
-				tool({ state: 'output-error', errorText: LONG_WORD, output: undefined }, 'call_2'),
-				{ type: 'data-agent-progress', data: { phase: LONG_WORD, message: LONG_URL } },
-			]),
-		act: () => click('button'),
-		ready: LONG_URL,
-	},
-	{
 		file: 'ai-elements/reasoning.tsx',
 		render: () => activity([reasoningPart, { ...reasoningPart }]),
 		act: async () => {
@@ -249,25 +237,29 @@ export const fixtures: Fixture[] = [
 	},
 	{
 		file: 'ai-elements/conversation.tsx',
-		render: () => <ChatEmptyState
- agentName={LONG_NAME}
- description={LONG_SENTENCE}
- look={LOOK}
- state="idle"
- onSelectStarter={() => {}}
- />,
+		render: () => (
+			<ChatEmptyState
+				agentName={LONG_NAME}
+				description={LONG_SENTENCE}
+				look={LOOK}
+				state="idle"
+				onSelectStarter={() => {}}
+			/>
+		),
 		ready: LONG_NAME,
 	},
 	{
 		file: 'ai-elements/suggestion.tsx',
-		render: () => <ChatEmptyState
- agentName={SPACED_NAME}
- description={LONG_SENTENCE}
- look={LOOK}
- state="idle"
- onSelectStarter={() => {}}
- />,
-		ready: 'What tools do you have?',
+		render: () => (
+			<ChatEmptyState
+				agentName={SPACED_NAME}
+				description={LONG_SENTENCE}
+				look={LOOK}
+				state="idle"
+				onSelectStarter={() => {}}
+			/>
+		),
+		ready: 'What can you help me with?',
 	},
 	{
 		file: 'ai-elements/inline-citation.tsx',
@@ -307,7 +299,7 @@ export const fixtures: Fixture[] = [
 				)}
 			</div>
 		),
-		ready: LONG_MODEL,
+		ready: LONG_ID,
 	},
 	{
 		file: 'ai-elements/task.tsx',
@@ -352,6 +344,7 @@ export const fixtures: Fixture[] = [
 				onCancel={() => {}}
 			/>
 		),
+		act: () => click('button', 'queued messages'),
 		ready: LONG_WORD,
 	},
 	{

@@ -56,7 +56,7 @@ function PinnedAgent({
 			<SidebarMenuButton asChild tooltip={name} isActive={pathname === `/chat/${agentId}`}>
 				<Link to="/chat/$agentId" params={{ agentId }} search={{ setup: undefined }}>
 					<PersonaDot look={look} />
-					<span>{name}</span>
+					<span title={name}>{name}</span>
 				</Link>
 			</SidebarMenuButton>
 			<SidebarMenuAction showOnHover aria-label={`Unpin ${name}`} onClick={onUnpin}>
