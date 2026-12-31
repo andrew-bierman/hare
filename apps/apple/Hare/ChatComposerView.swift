@@ -203,6 +203,7 @@ struct ChatComposer: View {
 								: (session.isBusy ? "Queue message" : "Send")
 						)
 						.accessibilityHint(session.isBusy ? "Queues message behind the active reply" : "Sends message")
+						.accessibilityIdentifier("chatSend")
 						.help(session.isBusy ? "Queue message" : "Send message")
 					}
 				}

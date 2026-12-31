@@ -67,7 +67,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 		focusAndType("Stability check", into: composer, in: app)
 		XCTAssertTrue(waitForEnabled(send, timeout: 8))
 		select(send)
-		XCTAssertTrue(waitForDisabled(send, timeout: 8))
+		XCTAssertTrue(waitForDisabled(element("chatSend", in: app), timeout: 8))
 
 		let reply = app.descendants(matching: .any)
 			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))

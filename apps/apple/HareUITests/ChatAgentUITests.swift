@@ -21,6 +21,7 @@ final class ChatAgentUITests: XCTestCase {
 		let agree = app.buttons["Agree and Continue"]
 		let notNow = app.buttons["Not Now"]
 		scrollSheetToVisible(notNow, in: app)
+		attachScreenshot("chat-0-consent", of: app, in: self)
 		XCTAssertTrue(agree.exists, "Consent sheet should offer Agree")
 		XCTAssertTrue(notNow.exists && notNow.isHittable, "Consent sheet should offer Not Now")
 
@@ -74,7 +75,7 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(waitForEnabled(send, timeout: 8), "Send should enable once signed-in and connected")
 		RunLoop.current.run(until: Date().addingTimeInterval(0.4))
 		send.tap()
-		XCTAssertTrue(waitForDisabled(send, timeout: 8), "Send should disable again after the draft is sent")
+		XCTAssertTrue(waitForDisabled(element("chatSend", in: app), timeout: 8), "Send should disable again after the draft is sent")
 
 		let reply = app.descendants(matching: .any)
 			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
@@ -293,10 +294,12 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(
 			jumpToBottom.waitForExistence(timeout: 8),
 			"Scrolling up in a long thread should show Jump to bottom")
+		attachScreenshot("jump-1-scrolled-up", of: app, in: self)
 		jumpToBottom.tap()
 		XCTAssertTrue(
 			finalMessage.waitForExistence(timeout: 8) && finalMessage.isHittable,
 			"Tapping Jump to bottom should return to the newest message")
+		attachScreenshot("jump-2-bottom", of: app, in: self)
 	}
 
 	/// Flicking up from the bottom of a long thread must stay scrolled up after deceleration settles.

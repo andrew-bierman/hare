@@ -498,8 +498,7 @@ private struct ChatThread: View {
 										.font(HareTypography.body.weight(.semibold))
 										.frame(width: jumpButtonSize, height: jumpButtonSize)
 								}
-								.buttonStyle(.plain)
-								.hareGlassCapsule(style: .interactive)
+								.hareFloatingButtonStyle()
 								.shadow(radius: 4, y: 2)
 								.padding()
 								.accessibilityLabel("Jump to bottom")
@@ -522,6 +521,8 @@ private struct ChatThread: View {
 				ChatComposer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
 					.environment(\.skillAutocompleteAgentID, agent.id)
 			}
+			// iOS 26 gives a tap on a button drawn here to the thread behind it, so Send did nothing on an iPad.
+			.contentShape(Rectangle())
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 			.frame(maxWidth: .infinity)
 		}
