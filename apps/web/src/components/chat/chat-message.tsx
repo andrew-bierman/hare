@@ -76,11 +76,14 @@ function ChatMessageSources({
 					const title = part.title ?? url ?? 'Source'
 					if (!url) return null
 					return (
-						<InlineCitation key={`${messageId}-cite-${part.sourceId || url}`}>
+						<InlineCitation
+							key={`${messageId}-cite-${part.sourceId || url}`}
+							className="inline-flex min-w-0 max-w-full"
+						>
 							<InlineCitationCard>
 								<InlineCitationCardTrigger
 									sources={[url]}
-									className="h-auto max-w-full shrink whitespace-normal wrap-anywhere"
+									className="ml-0 h-auto max-w-full shrink"
 								/>
 								<InlineCitationCardBody>
 									<div className="p-3">

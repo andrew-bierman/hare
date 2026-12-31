@@ -120,8 +120,12 @@ function CallStrip({ target }: { target: ActiveCallTarget }) {
 			>
 				<AgentPersona look={target.look} state={presence.state} className="size-8" />
 				<span className="flex min-w-0 flex-col leading-tight">
-					<span className="truncate font-medium text-sm">{target.agentName}</span>
-					<span className="truncate text-muted-foreground text-xs">{label}</span>
+					<span className="truncate font-medium text-sm" title={target.agentName}>
+						{target.agentName}
+					</span>
+					<span className="truncate text-muted-foreground text-xs" title={label}>
+						{label}
+					</span>
 				</span>
 			</Link>
 			{inCall && <MuteButton />}

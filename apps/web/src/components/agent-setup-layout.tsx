@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { ReactNode } from 'react'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 /**
  * The just-created agent's configure and chat panes: side by side when the content area (not the
@@ -12,15 +12,15 @@ export function AgentSetupLayout({
 	configurePane,
 	chatPane,
 }: {
-	tab: "chat" | "configure";
-	onTabChange: (tab: "chat" | "configure") => void;
-	configurePane: ReactNode;
-	chatPane: ReactNode;
+	tab: 'chat' | 'configure'
+	onTabChange: (tab: 'chat' | 'configure') => void
+	configurePane: ReactNode
+	chatPane: ReactNode
 }) {
 	return (
 		<Tabs
 			value={tab}
-			onValueChange={(value) => onTabChange(value as "chat" | "configure")}
+			onValueChange={(value) => onTabChange(value as 'chat' | 'configure')}
 			className="@container flex min-h-0 flex-1 flex-col gap-0"
 		>
 			<div className="shrink-0 border-b px-4 py-2 @[720px]:hidden">
@@ -46,5 +46,5 @@ export function AgentSetupLayout({
 				</TabsContent>
 			</div>
 		</Tabs>
-	);
+	)
 }

@@ -62,11 +62,13 @@ export function VaultedToolOutputBanner({
 	const stats = formatToolOutputStats(outputRef)
 	return (
 		<div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs">
-			<div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+			<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
 				<FileTextIcon className="size-3.5 shrink-0" />
 				<span className="font-medium text-foreground">Full output vaulted</span>
 				{stats && <span>({stats})</span>}
-				<code className="truncate rounded bg-muted px-1 py-0.5 text-[11px]">{outputRef.id}</code>
+				<code className="min-w-0 max-w-full rounded bg-muted px-1 py-0.5 text-[11px] wrap-anywhere">
+					{outputRef.id}
+				</code>
 			</div>
 			<Button
 				type="button"

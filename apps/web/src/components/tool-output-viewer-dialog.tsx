@@ -113,14 +113,15 @@ export function VaultedToolOutputDialog({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="flex max-h-[85vh] flex-col sm:max-w-4xl">
-				<DialogHeader>
-					<DialogTitle className="flex items-center gap-2 text-base">
-						<span>
+				<DialogHeader className="min-w-0">
+					<DialogTitle className="flex min-w-0 items-center gap-2 text-base">
+						<span className="min-w-0 wrap-anywhere">
 							{data?.toolName ? `Vaulted output: ${data.toolName}` : 'Vaulted tool output'}
 						</span>
 					</DialogTitle>
-					<DialogDescription className="text-xs">
-						Handle <code className="rounded bg-muted px-1 py-0.5">{outputRef.id}</code>
+					<DialogDescription className="min-w-0 text-xs wrap-anywhere">
+						Handle{' '}
+						<code className="rounded bg-muted px-1 py-0.5 wrap-anywhere">{outputRef.id}</code>
 						{stats ? ` · ${stats}` : ''}
 					</DialogDescription>
 				</DialogHeader>
