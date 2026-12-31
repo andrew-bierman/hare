@@ -8,6 +8,7 @@ enum HareUITestSupport {
 	/// Launch arguments that keep the app signed in against the stub client.
 	static let signedInArguments = [
 		"-HareStubData", "YES",
+		"-HareResetDraft", "YES",
 		"-AppleLanguages", "(en)",
 		"-AppleLocale", "en_US",
 	]

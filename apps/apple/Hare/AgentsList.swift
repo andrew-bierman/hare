@@ -165,6 +165,7 @@ struct AgentsList: View {
 					.equatable()
 			}
 			.accessibilityLabel(agent.name)
+			.accessibilityValue(agent.modelId ?? "No version yet")
 			.agentActions(
 				agent,
 				settings: $settingsAgent,

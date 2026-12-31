@@ -107,10 +107,9 @@ final class SplitViewUITests: XCTestCase {
 		openAgentBesideList(named: "Assistant", in: app)
 		let send = app.buttons["Send"]
 		XCTAssertTrue(send.waitForExistence(timeout: 8), "Chat should show Send")
-		XCTAssertFalse(send.isEnabled, "Send should be disabled while the draft is empty")
 		let composer = waitForMessageComposer(in: app)
-		select(composer)
-		composer.typeText("Hello stub")
+		XCTAssertFalse(send.isEnabled, "Send should be disabled while the draft is empty")
+		focusAndType("Hello stub", into: composer, in: app)
 		XCTAssertTrue(waitForEnabled(send), "Send should enable once there is a message")
 		select(send)
 
