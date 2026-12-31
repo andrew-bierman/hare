@@ -412,8 +412,16 @@ export function withCachedJsonSchema<T extends StandardSchemaWithJSON>(schema: T
 		'~standard': {
 			...standard,
 			jsonSchema: {
-				input: (options) => (input ??= relaxAdditionalProperties(converter.input(options)) as Record<string, unknown>),
-				output: (options) => (output ??= relaxAdditionalProperties(converter.output(options)) as Record<string, unknown>),
+				input: (options) =>
+					(input ??= relaxAdditionalProperties(converter.input(options)) as Record<
+						string,
+						unknown
+					>),
+				output: (options) =>
+					(output ??= relaxAdditionalProperties(converter.output(options)) as Record<
+						string,
+						unknown
+					>),
 			},
 		},
 	} as T

@@ -18,7 +18,13 @@ const FULL_DEFINITION: Record<string, unknown> = {
 	subAgents: {
 		agents: [{ agentId: 'o', milestones: { names: ['a'], mode: 'narrate' } }],
 		workers: [
-			{ name: 'w', templateId: 'worker', description: 'd', modelId: '@cf/test/chat', maxConcurrent: 2 },
+			{
+				name: 'w',
+				templateId: 'worker',
+				description: 'd',
+				modelId: '@cf/test/chat',
+				maxConcurrent: 2,
+			},
 		],
 	},
 	voice: {
@@ -27,7 +33,13 @@ const FULL_DEFINITION: Record<string, unknown> = {
 		live: {
 			model: '@cf/test/live',
 			speaker: 'Kore',
-			vad: { mode: 'semantic_vad', threshold: 0.7, silenceDurationMs: 800, prefixPaddingMs: 100, interruptOnSpeech: true },
+			vad: {
+				mode: 'semantic_vad',
+				threshold: 0.7,
+				silenceDurationMs: 800,
+				prefixPaddingMs: 100,
+				interruptOnSpeech: true,
+			},
 			transcription: { enabled: false, model: 'gpt-4o-transcribe' },
 			dual: { delegationInstructions: 'x', thinkTimeoutMs: 45_000 },
 			ephemeral: { allowWebRtc: false, ttlSeconds: 600 },
@@ -41,7 +53,21 @@ const FULL_DEFINITION: Record<string, unknown> = {
 		turnInstructions: 'Speak.',
 	},
 	workflows: [
-		{ name: 'flow', steps: [{ id: 'draft', type: 'agent', prompt: 'Draft it.', needs: [], join: 'all', retries: 2, timeoutMinutes: 10, onError: 'fail' }] },
+		{
+			name: 'flow',
+			steps: [
+				{
+					id: 'draft',
+					type: 'agent',
+					prompt: 'Draft it.',
+					needs: [],
+					join: 'all',
+					retries: 2,
+					timeoutMinutes: 10,
+					onError: 'fail',
+				},
+			],
+		},
 	],
 	responseSchema: { type: 'object', properties: { ok: { type: 'boolean' } } },
 	tracing: { enabled: true, endpoint: 'https://otel.example.com/v1/traces', content: false },
@@ -53,7 +79,10 @@ function advertisedOutputSchema(name: string): Record<string, unknown> {
 	const output = mcpOutputSchemaFor(op)
 	if (!output) throw new Error(`Operation "${name}" has no output schema.`)
 	const wrapped = withCachedJsonSchema(output)
-	return wrapped['~standard'].jsonSchema.output({ target: 'draft-2020-12' }) as Record<string, unknown>
+	return wrapped['~standard'].jsonSchema.output({ target: 'draft-2020-12' }) as Record<
+		string,
+		unknown
+	>
 }
 
 function hasClosedObject(schema: unknown): boolean {
