@@ -14,7 +14,6 @@ export const EXCLUDED: Record<string, string> = {
 	'ui/kbd.tsx': 'Only fixed keys.',
 	'ui/label.tsx': 'Only fixed text.',
 	'ui/progress.tsx': 'No data slot.',
-	'ui/resizable.tsx': 'Unstyled wrapper.',
 	'ui/scroll-area.tsx': 'Wrapper; measured inside agent-inspector and ai-elements/queue.',
 	'ui/separator.tsx': 'No data slot.',
 	'ui/skeleton.tsx': 'No data slot.',
