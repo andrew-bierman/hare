@@ -154,7 +154,7 @@ const ByokKeysList = memo(function ByokKeysList({
 							{key.verifiedAt ? (
 								<span className="text-xs text-muted-foreground">Verified</span>
 							) : null}
-							<span className="ml-auto flex gap-2">
+							<span className="ml-auto flex flex-wrap justify-end gap-2">
 								<Button
 									type="button"
 									variant="outline"
