@@ -287,18 +287,18 @@ const SkillRowCard = memo(function SkillRowCard({
 		<Card size="sm">
 			<Collapsible open={open} onOpenChange={setOpen}>
 				<CardHeader className="gap-1">
-					<div className="flex items-start justify-between gap-2">
+					<div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
 						<CollapsibleTrigger asChild>
 							<button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left">
 								<SparklesIcon className="size-3.5 shrink-0 text-muted-foreground" />
-								<span className="shrink-0 font-mono text-xs">{skill.command}</span>
-								<CardTitle className="truncate text-sm">{skill.title}</CardTitle>
+								<span className="max-w-1/2 shrink-0 truncate font-mono text-xs" title={skill.command}>{skill.command}</span>
+								<CardTitle className="truncate text-sm" title={skill.title}>{skill.title}</CardTitle>
 								<ChevronDownIcon
 									className={`ml-auto size-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`}
 								/>
 							</button>
 						</CollapsibleTrigger>
-						<div className="flex shrink-0 items-center gap-1">
+						<div className="flex shrink-0 items-center gap-1 self-end sm:self-auto">
 							<Button
 								type="button"
 								size="xs"
