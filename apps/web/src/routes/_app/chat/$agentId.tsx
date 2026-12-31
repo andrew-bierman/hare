@@ -2,12 +2,13 @@ import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import type { PersonaLook } from '@hare/definition'
 import { useQuery } from '@tanstack/react-query'
 import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
-import { PauseIcon, PlayIcon, SettingsIcon, TriangleAlertIcon } from 'lucide-react'
+import { PauseIcon, PlayIcon, SettingsIcon } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 const loadAgentConfigurePane = () =>
 	import('@/components/agent-configure-pane').then((m) => ({ default: m.AgentConfigurePane }))
 const AgentConfigurePane = lazy(loadAgentConfigurePane)
 import { AgentInspector, type InspectorTab } from '@/components/agent-inspector'
+import { ConnectErrorView } from '@/components/connect-error'
 import { AgentSetupLayout } from '@/components/agent-setup-layout'
 import { AgentPersona } from '@/components/persona/agent-persona'
 import { Chat, type ChatHeaderPresence } from '@/components/chat'
@@ -307,26 +308,7 @@ function ChatError({ error, reset }: ErrorComponentProps) {
 	return (
 		<>
 			<SiteHeader title={name} />
-			<Empty>
-				<EmptyHeader>
-					<EmptyMedia variant="icon">
-						<TriangleAlertIcon />
-					</EmptyMedia>
-					<EmptyTitle>Could not open this chat</EmptyTitle>
-					<EmptyDescription>
-						{import.meta.env.DEV
-							? error instanceof Error
-								? error.message
-								: String(error)
-							: 'Try again in a moment.'}
-					</EmptyDescription>
-				</EmptyHeader>
-				<EmptyContent>
-					<Button variant="outline" onClick={reset}>
-						Try again
-					</Button>
-				</EmptyContent>
-			</Empty>
+			<ConnectErrorView error={error} onRetry={reset} />
 		</>
 	)
 }
