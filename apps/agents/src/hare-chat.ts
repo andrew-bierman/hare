@@ -4034,14 +4034,14 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** A reminder came due: submit it as a new turn, idempotent on the schedule id and fire time. */
 	async runReminder(payload: ReminderPayload, schedule: Schedule<ReminderPayload>) {
-		// A deleted agent cannot load: do not re-arm its cron series, or an isolated run instance
-		// (never destroyed, see delete-agent.ts) would fire refused turns forever. A transient
-		// load failure still re-arms below, using the payload's timezone.
+		// A deleted agent's cron series ends here, or an isolated run instance (never destroyed, see
+		// delete-agent.ts) would fire refused turns forever. Every other load failure, a pause
+		// included, still re-arms below.
 		let def: AgentDefinition | null
 		try {
 			def = (await this.#load()).def
 		} catch (error) {
-			if (error instanceof AgentUnavailableError) return
+			if (error instanceof AgentUnavailableError && error.status === 'NOT_FOUND') return
 			def = null
 		}
 		// Armed before anything can return or throw, so the series outlives a turn that fails or a setting that

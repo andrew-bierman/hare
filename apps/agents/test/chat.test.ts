@@ -800,6 +800,24 @@ describe('HareChat', () => {
 		expect(result).toContain('[truncated 2000 chars]')
 	})
 
+	it.each([
+		['re-arms a paused agent', "update agents set status = 'suspended' where id = ?", 1],
+		['ends the series of a deleted agent', 'delete from agents where id = ?', 0],
+	])('%s when a cron reminder comes due', async (_, sql, armed) => {
+		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
+		const stub = await agent(agentId)
+		await env.DB.prepare(sql).bind(agentId).run()
+		await stub.runReminder({ description: 'Check deploys', cron: '*/5 * * * *' }, {
+			id: 'reminder-cron',
+			callback: 'runReminder',
+			payload: { description: 'Check deploys', cron: '*/5 * * * *' },
+			type: 'delayed',
+			time: Math.floor(Date.now() / 1000),
+		} as never)
+		const schedules = await runInDurableObject(stub, (instance) => instance.listSchedules())
+		expect(schedules).toHaveLength(armed)
+	})
+
 	it('runs no reminder while reminders are turned off', async () => {
 		const agentId = await seedAgent(definition({ tools: { reminders: false } }))
 		await (
