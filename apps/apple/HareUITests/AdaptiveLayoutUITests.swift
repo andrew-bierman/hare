@@ -76,8 +76,8 @@ final class AdaptiveLayoutUITests: XCTestCase {
 		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open MCP Apps")
 
 		let restart = app.buttons["mcpServer.github.restart"]
-		XCTAssertTrue(restart.waitForExistence(timeout: 8), "A ready server should offer Restart")
-		XCTAssertEqual(restart.label, "Restart github", "Each action should name its server for VoiceOver")
+		XCTAssertTrue(restart.waitForExistence(timeout: 8), "A ready server should offer its controls")
+		XCTAssertEqual(restart.label, "Controls github", "Each action should name its server for VoiceOver")
 
 		let connect = app.buttons["mcpServer.linear.connect"]
 		XCTAssertTrue(connect.exists && connect.isEnabled, "A server awaiting sign-in should offer Connect")

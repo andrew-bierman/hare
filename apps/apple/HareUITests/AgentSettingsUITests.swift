@@ -134,8 +134,8 @@ final class AgentSettingsUITests: XCTestCase {
 		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open MCP Apps")
 
 		let restart = app.buttons["mcpServer.github.restart"]
-		XCTAssertTrue(restart.exists, "A ready server should offer Restart")
-		XCTAssertEqual(restart.label, "Restart github", "Each action should name its server for VoiceOver")
+		XCTAssertTrue(restart.exists, "A ready server should offer its controls")
+		XCTAssertEqual(restart.label, "Controls github", "Each action should name its server for VoiceOver")
 
 		let connect = app.buttons["mcpServer.linear.connect"]
 		XCTAssertTrue(connect.exists && connect.isEnabled, "A server awaiting sign-in should offer Connect")
@@ -166,6 +166,7 @@ final class AgentSettingsUITests: XCTestCase {
 		let restart = app.buttons["mcpServer.github.restart"]
 		XCTAssertTrue(restart.waitForExistence(timeout: 8))
 		restart.tap()
+		menuItemLabeled("Reconnect", in: app).tap()
 		let error = element("mcpConnectError", in: app)
 		XCTAssertTrue(error.waitForExistence(timeout: 8), "A failed restart should say so")
 

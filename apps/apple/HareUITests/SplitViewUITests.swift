@@ -93,9 +93,10 @@ final class SplitViewUITests: XCTestCase {
 
 		openAgentBesideList(named: "Assistant", in: app)
 		select(chatMoreItem("3 Connected Apps Need You", in: app))
+		// A ready server's controls are a menu, which a Mac does not expose as a button.
 		XCTAssertTrue(
-			app.buttons["mcpServer.github.restart"].waitForExistence(timeout: 10),
-			"A ready server should offer Restart")
+			app.descendants(matching: .any)["mcpServer.github.restart"].firstMatch.waitForExistence(timeout: 10),
+			"A ready server should offer its controls")
 		XCTAssertTrue(app.buttons["mcpServer.linear.connect"].exists, "A server awaiting sign-in should offer Connect")
 	}
 
