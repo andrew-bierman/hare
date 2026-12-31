@@ -284,11 +284,7 @@ export const fixtures: Fixture[] = [
 							createdAt: ISO_DATE,
 							createdBy: i % 2 ? LONG_EMAIL : LONG_NAME,
 							active: false,
-							changed: [
-								`mcp.servers.${LONG_TOOL}_${i}`,
-								LONG_URL,
-								LONG_WORD,
-							],
+							changed: [`mcp.servers.${LONG_TOOL}_${i}`, LONG_URL, LONG_WORD],
 						})),
 						{ number: 1, createdAt: ISO_DATE, createdBy: null, active: false, changed: [] },
 					],
