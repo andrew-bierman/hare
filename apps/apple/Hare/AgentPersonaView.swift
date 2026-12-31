@@ -31,6 +31,8 @@ struct AgentPersonaView: View {
 					// The orb does not repaint a new colour on a mounted view, so a new one remounts.
 					RivePersona(file: file, color: color, state: state, isStill: isStill)
 						.id(color)
+						// The file's `color` property is bound, but the native renderer shows no change, so tint the view.
+						.colorMultiply(color.tint)
 				} else {
 					Circle()
 						.fill(color.tint)

@@ -19,7 +19,8 @@ public enum SettingsArrangement {
 	private static let leadingFieldIndex: [String: (block: Int, order: Int)] = [
 		"name": (0, 0),
 		"description": (0, 1),
-		"timezone": (0, 2),
+		"persona.color": (0, 2),
+		"timezone": (0, 3),
 		"instructions": (1, 0),
 	]
 
