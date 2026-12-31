@@ -21,6 +21,10 @@ on:
         description: Bypass 60m upload cooldown and already-uploaded guards
         type: boolean
         default: false
+      skip_e2e:
+        description: Upload without the end-to-end gate
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -199,9 +203,23 @@ jobs:
               out.write(f"upload_ios={'true' if decisions['ios'] else 'false'}\n")
           PY
 
+  # The built app, driven on a simulator by the shared harness (andrew-bierman/dotfiles, e2e/).
+  e2e:
+    name: E2E gate
+    if: inputs.skip_e2e != true
+    runs-on: [self-hosted, macmini]
+    timeout-minutes: 150
+    steps:
+      - name: Run the hare-ios flow against this commit
+        run: |
+          export PATH="$HOME/.local/share/mise/shims:$PATH"
+          E2E_MAC=local E2E_SCOPE=gate bun "$HOME/Code/dotfiles/e2e/run.ts" hare-ios --ref "$GITHUB_SHA"
+
   ios:
-    needs: resolve-build-number
-    if: needs.resolve-build-number.outputs.upload_ios == 'true'
+    needs: [resolve-build-number, e2e]
+    if: >-
+      !cancelled() && needs.resolve-build-number.outputs.upload_ios == 'true' &&
+      (needs.e2e.result == 'success' || needs.e2e.result == 'skipped')
     uses: andrew-bierman/.github/.github/workflows/apple-testflight.yml@main
     with:
       platform: ios
@@ -280,8 +298,10 @@ jobs:
     secrets: inherit
 
   macos:
-    needs: resolve-build-number
-    if: needs.resolve-build-number.outputs.upload_macos == 'true'
+    needs: [resolve-build-number, e2e]
+    if: >-
+      !cancelled() && needs.resolve-build-number.outputs.upload_macos == 'true' &&
+      (needs.e2e.result == 'success' || needs.e2e.result == 'skipped')
     uses: andrew-bierman/.github/.github/workflows/apple-testflight.yml@main
     with:
       platform: macos
