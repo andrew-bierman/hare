@@ -1,0 +1,448 @@
+// Moodbots' clay shader (MIT), translated by apps/web/scripts/gen-mascots.ts. Do not edit.
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock
+{
+    float3 boxMin;
+    float3 boxSpan;
+    float2 voxelStep;
+    char _m3_pad[8];
+    packed_float3 pivot;
+    float radius;
+    float halfDepth;
+    float bottomY;
+    float pixelSize;
+    int isCapsule;
+    float2 capsuleDims;
+    float3x3 view;
+    float3 color;
+    float3 ink;
+    float4 eyeRegion[2];
+    float4 eyeSize[2];
+};
+
+struct clay_fragment_out
+{
+    float4 result [[color(0)]];
+};
+
+struct clay_fragment_in
+{
+    float2 vNdc [[user(locn0)]];
+};
+
+static inline __attribute__((always_inline))
+static float mapSDF(thread const float3& p, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& _76, texture3d<float> volumeField, sampler volumeFieldSmplr)
+{
+    if (_76.isCapsule == 1)
+    {
+        float3 q = p - float3(_76.pivot);
+        q.y -= fast::clamp(q.y, -_76.capsuleDims.y, _76.capsuleDims.y);
+        return length(q) - _76.capsuleDims.x;
+    }
+    float3 q_1 = float3(p.x, p.y, abs(p.z));
+    float3 boxMax = _76.boxMin + _76.boxSpan;
+    float3 cl = fast::clamp(q_1, _76.boxMin, boxMax);
+    float3 outVec = q_1 - cl;
+    float outDist = length(outVec);
+    float3 texSize = float3(int3(volumeField.get_width(), volumeField.get_height(), volumeField.get_depth()));
+    float3 norm = (cl - _76.boxMin) / _76.boxSpan;
+    float3 uvw = ((norm * (texSize - float3(1.0))) + float3(0.5)) / texSize;
+    float sdInsidePos = volumeField.sample(volumeFieldSmplr, uvw).x;
+    if (outDist > 9.9999997473787516355514526367188e-05)
+    {
+        return fast::max(-sdInsidePos, 0.0) + outDist;
+    }
+    return -sdInsidePos;
+}
+
+static inline __attribute__((always_inline))
+static bool marchSurface(thread const float2& screenXY, thread const float3x3& invView, thread float3& pHit, thread float3& rd, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& _76, texture3d<float> volumeField, sampler volumeFieldSmplr)
+{
+    float3 rdS = float3(0.0, 0.0, -1.0);
+    float3 roS = float3(screenXY, _76.radius * 1.25);
+    float3 ro = float3(_76.pivot) + (invView * roS);
+    rd = invView * rdS;
+    float3 oc = ro - float3(_76.pivot);
+    float b = dot(oc, rd);
+    float c = dot(oc, oc) - (_76.radius * _76.radius);
+    float disc = (b * b) - c;
+    if (disc < 0.0)
+    {
+        return false;
+    }
+    float tMin = fast::max(0.0, (-b) - sqrt(disc));
+    float tMax = (-b) + sqrt(disc);
+    float t = tMin;
+    float tPrev = tMin;
+    bool hit = false;
+    for (int i = 0; i < 64; i++)
+    {
+        float3 param = ro + (rd * t);
+        float d = mapSDF(param, _76, volumeField, volumeFieldSmplr);
+        if (d <= 0.0040000001899898052215576171875)
+        {
+            if (d <= 0.0)
+            {
+                hit = true;
+                break;
+            }
+            float tProbe = fast::min(tMax, t + 0.0599999986588954925537109375);
+            float3 param_1 = ro + (rd * tProbe);
+            if (mapSDF(param_1, _76, volumeField, volumeFieldSmplr) <= 0.0)
+            {
+                tPrev = t;
+                t = tProbe;
+                hit = true;
+                break;
+            }
+        }
+        tPrev = t;
+        t += fast::max(d * 0.819999992847442626953125, 0.07999999821186065673828125);
+        if (t > tMax)
+        {
+            break;
+        }
+    }
+    if (!hit)
+    {
+        return false;
+    }
+    float lo = tPrev;
+    float hi = t;
+    for (int i_1 = 0; i_1 < 6; i_1++)
+    {
+        float mid = 0.5 * (lo + hi);
+        float3 param_2 = ro + (rd * mid);
+        if (mapSDF(param_2, _76, volumeField, volumeFieldSmplr) <= 0.0)
+        {
+            hi = mid;
+        }
+        else
+        {
+            lo = mid;
+        }
+    }
+    pHit = ro + (rd * hi);
+    return true;
+}
+
+static inline __attribute__((always_inline))
+static float3 calcNormalStride(thread const float3& p, thread const float& mult, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& _76, texture3d<float> volumeField, sampler volumeFieldSmplr)
+{
+    if (_76.isCapsule == 1)
+    {
+        float3 param = p + float3(0.119999997317790985107421875, 0.0, 0.0);
+        float3 param_1 = p - float3(0.119999997317790985107421875, 0.0, 0.0);
+        float3 param_2 = p + float3(0.0, 0.119999997317790985107421875, 0.0);
+        float3 param_3 = p - float3(0.0, 0.119999997317790985107421875, 0.0);
+        float3 param_4 = p + float3(0.0, 0.0, 0.119999997317790985107421875);
+        float3 param_5 = p - float3(0.0, 0.0, 0.119999997317790985107421875);
+        return fast::normalize(float3(mapSDF(param, _76, volumeField, volumeFieldSmplr) - mapSDF(param_1, _76, volumeField, volumeFieldSmplr), mapSDF(param_2, _76, volumeField, volumeFieldSmplr) - mapSDF(param_3, _76, volumeField, volumeFieldSmplr), mapSDF(param_4, _76, volumeField, volumeFieldSmplr) - mapSDF(param_5, _76, volumeField, volumeFieldSmplr)));
+    }
+    float hx = _76.voxelStep.x * mult;
+    float hz = _76.voxelStep.y * mult;
+    float3 param_6 = p + float3(hx, 0.0, 0.0);
+    float3 param_7 = p - float3(hx, 0.0, 0.0);
+    float3 param_8 = p + float3(0.0, hx, 0.0);
+    float3 param_9 = p - float3(0.0, hx, 0.0);
+    float3 param_10 = p + float3(0.0, 0.0, hz);
+    float3 param_11 = p - float3(0.0, 0.0, hz);
+    float3 g = float3((mapSDF(param_6, _76, volumeField, volumeFieldSmplr) - mapSDF(param_7, _76, volumeField, volumeFieldSmplr)) / hx, (mapSDF(param_8, _76, volumeField, volumeFieldSmplr) - mapSDF(param_9, _76, volumeField, volumeFieldSmplr)) / hx, (mapSDF(param_10, _76, volumeField, volumeFieldSmplr) - mapSDF(param_11, _76, volumeField, volumeFieldSmplr)) / hz);
+    float len = length(g);
+    float3 _297;
+    if (len > 9.9999997473787516355514526367188e-06)
+    {
+        _297 = g / float3(len);
+    }
+    else
+    {
+        _297 = float3(0.0, 0.0, 1.0);
+    }
+    return _297;
+}
+
+static inline __attribute__((always_inline))
+static float3 calcNormal(thread const float3& p, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& _76, texture3d<float> volumeField, sampler volumeFieldSmplr)
+{
+    float3 param = p;
+    float param_1 = 0.89999997615814208984375;
+    return calcNormalStride(param, param_1, _76, volumeField, volumeFieldSmplr);
+}
+
+static inline __attribute__((always_inline))
+static float hash31(thread float3& p)
+{
+    p = fract(p * 0.103100001811981201171875);
+    p += float3(dot(p, p.yzx + float3(33.3300018310546875)));
+    return fract((p.x + p.y) * p.z);
+}
+
+static inline __attribute__((always_inline))
+static float _noise3(thread const float3& p)
+{
+    float3 i = floor(p);
+    float3 f = fract(p);
+    f = (f * f) * (float3(3.0) - (f * 2.0));
+    float3 param = i + float3(0.0);
+    float _766 = hash31(param);
+    float3 param_1 = i + float3(1.0, 0.0, 0.0);
+    float _770 = hash31(param_1);
+    float3 param_2 = i + float3(0.0, 1.0, 0.0);
+    float _778 = hash31(param_2);
+    float3 param_3 = i + float3(1.0, 1.0, 0.0);
+    float _783 = hash31(param_3);
+    float3 param_4 = i + float3(0.0, 0.0, 1.0);
+    float _793 = hash31(param_4);
+    float3 param_5 = i + float3(1.0, 0.0, 1.0);
+    float _798 = hash31(param_5);
+    float3 param_6 = i + float3(0.0, 1.0, 1.0);
+    float _806 = hash31(param_6);
+    float3 param_7 = i + float3(1.0);
+    float _811 = hash31(param_7);
+    return mix(mix(mix(_766, _770, f.x), mix(_778, _783, f.x), f.y), mix(mix(_793, _798, f.x), mix(_806, _811, f.x), f.y), f.z);
+}
+
+static inline __attribute__((always_inline))
+static float calcAO(thread const float3& pos, thread const float3& nor, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& _76, texture3d<float> volumeField, sampler volumeFieldSmplr)
+{
+    float occ = 0.0;
+    float sca = 1.0;
+    for (int i = 1; i <= 4; i++)
+    {
+        float h = 0.550000011920928955078125 * float(i);
+        float3 param = pos + (nor * h);
+        float d = mapSDF(param, _76, volumeField, volumeFieldSmplr);
+        occ += (fast::clamp(h - d, 0.0, h) * sca);
+        sca *= 0.62000000476837158203125;
+    }
+    return fast::clamp(1.0 - (0.180000007152557373046875 * occ), 0.449999988079071044921875, 1.0);
+}
+
+static inline __attribute__((always_inline))
+static float socketDistance(thread const float3& p, thread const float3& normal, thread float2& uv, thread float3& local, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& _76, texture2d<float> eyeField, sampler eyeFieldSmplr)
+{
+    uv = float2(0.0);
+    local = float3(0.0);
+    bool _503 = normal.z < 0.0500000007450580596923828125;
+    bool _510;
+    if (!_503)
+    {
+        _510 = p.z < 0.0;
+    }
+    else
+    {
+        _510 = _503;
+    }
+    if (_510)
+    {
+        return 3.7999999523162841796875;
+    }
+    for (int i = 0; i < 2; i++)
+    {
+        float4 e = _76.eyeRegion[i];
+        float2 delta = p.xy - e.xy;
+        bool _538 = e.z > 0.0;
+        bool _549;
+        if (_538)
+        {
+            _549 = p.z <= (e.w + 2.5);
+        }
+        else
+        {
+            _549 = _538;
+        }
+        bool _564;
+        if (_549)
+        {
+            _564 = fast::max(abs(delta.x), abs(delta.y)) < (e.z * 0.4900000095367431640625);
+        }
+        else
+        {
+            _564 = _549;
+        }
+        if (_564)
+        {
+            float2 coords = delta / float2(e.z);
+            float2 sampleUV = ((coords + float2(0.5)) + float2(float(i), 0.0)) * float2(0.5, 1.0);
+            float d = (eyeField.sample(eyeFieldSmplr, sampleUV, level(0.0)).x - 0.5) * 7.599999904632568359375;
+            if (d >= 3.599999904632568359375)
+            {
+                continue;
+            }
+            uv = sampleUV;
+            float2 _613 = (delta * 2.0) / fast::max(_76.eyeSize[i].xy, float2(0.00999999977648258209228515625));
+            local.x = _613.x;
+            local.y = _613.y;
+            local.z = smoothstep(0.3499999940395355224609375, 1.5, _76.eyeSize[i].y / fast::max(0.00999999977648258209228515625, _76.eyeSize[i].x));
+            return d;
+        }
+    }
+    return 3.7999999523162841796875;
+}
+
+static inline __attribute__((always_inline))
+static float softbox(thread const float3& dir, thread const float3& center, thread const float2& halfSize, thread const float& softness, thread const float& tilt)
+{
+    float3 c = fast::normalize(center);
+    float f = dot(dir, c);
+    if (f <= 0.0500000007450580596923828125)
+    {
+        return 0.0;
+    }
+    float3 up = select(float3(1.0, 0.0, 0.0), float3(0.0, -1.0, 0.0), bool3(abs(c.y) < 0.920000016689300537109375));
+    float3 u = fast::normalize(cross(up, c));
+    float3 v = cross(c, u);
+    float2 proj = float2(dot(dir, u), dot(dir, v)) / float2(fast::max(f, 0.25));
+    float ct = cos(tilt);
+    float st = sin(tilt);
+    proj = float2x2(float2(ct, -st), float2(st, ct)) * proj;
+    float2 q = abs(proj) - halfSize;
+    float dist = length(fast::max(q, float2(0.0))) + fast::min(fast::max(q.x, q.y), 0.0);
+    return 1.0 - smoothstep(-softness, softness, dist);
+}
+
+static inline __attribute__((always_inline))
+static float4 shadeClay(thread const float2& screenXY, thread const float3x3& invView, thread const float3& baseLin, thread const float3& inkLin, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& _76, texture3d<float> volumeField, sampler volumeFieldSmplr, texture2d<float> eyeField, sampler eyeFieldSmplr)
+{
+    float2 param = screenXY;
+    float3x3 param_1 = invView;
+    float3 param_2;
+    float3 param_3;
+    bool _876 = marchSurface(param, param_1, param_2, param_3, _76, volumeField, volumeFieldSmplr);
+    float3 p1 = param_2;
+    float3 rd = param_3;
+    if (!_876)
+    {
+        return float4(0.0);
+    }
+    float3 param_4 = p1;
+    float3 n1 = calcNormal(param_4, _76, volumeField, volumeFieldSmplr);
+    float3 gp = p1 * 0.4199999868869781494140625;
+    float3 param_5 = gp + float3(1.7000000476837158203125, 0.0, 0.0);
+    float3 param_6 = gp + float3(0.0, 3.099999904632568359375, 0.0);
+    float3 param_7 = gp + float3(0.0, 0.0, 5.30000019073486328125);
+    float3 grain = float3(_noise3(param_5) - 0.5, _noise3(param_6) - 0.5, _noise3(param_7) - 0.5);
+    float3 nClay = fast::normalize(n1 + (grain * 0.054999999701976776123046875));
+    float3 nS = fast::normalize(_76.view * nClay);
+    float3 param_8 = p1;
+    float3 param_9 = n1;
+    float ao = calcAO(param_8, param_9, _76, volumeField, volumeFieldSmplr);
+    float3 viewDirS = float3(0.0, 0.0, 1.0);
+    float ndotv = fast::clamp(dot(nS, viewDirS), 0.0, 1.0);
+    float3 keyL = float3(-0.4587173759937286376953125, -0.61827123165130615234375, 0.638215482234954833984375);
+    float3 fillL = float3(0.648897826671600341796875, -0.24957607686519622802734375, 0.718779087066650390625);
+    float3 rimL = float3(0.119570322334766387939453125, -0.777207076549530029296875, -0.6177799701690673828125);
+    float wrapKey = fast::clamp((dot(nS, keyL) + 0.4799999892711639404296875) / 1.480000019073486328125, 0.0, 1.0);
+    float wrapFill = fast::clamp((dot(nS, fillL) + 0.550000011920928955078125) / 1.5499999523162841796875, 0.0, 1.0);
+    float rim = powr(1.0 - ndotv, 2.599999904632568359375) * (0.449999988079071044921875 + (0.550000011920928955078125 * smoothstep(0.5, -0.699999988079071044921875, nS.y)));
+    float backRim = powr(fast::clamp((dot(nS, rimL) * 0.5) + 0.5, 0.0, 1.0), 3.0) * powr(1.0 - ndotv, 1.7999999523162841796875);
+    float3 warmShadow = (baseLin * baseLin) * 0.36000001430511474609375;
+    float3 diffuse = (baseLin * ((((float3(1.059999942779541015625, 1.019999980926513671875, 0.959999978542327880859375) * wrapKey) * 0.839999973773956298828125) + ((float3(0.86000001430511474609375, 0.930000007152557373046875, 1.03999996185302734375) * wrapFill) * 0.319999992847442626953125)) + float3(0.1599999964237213134765625))) + ((warmShadow * (1.0 - wrapKey)) * 0.550000011920928955078125);
+    float3 hKey = fast::normalize(keyL + viewDirS);
+    float sheen = powr(fast::clamp(dot(nS, hKey), 0.0, 1.0), 10.0) * 0.100000001490116119384765625;
+    float3 col = (diffuse * ao) + (mix(baseLin, float3(1.0), float3(0.550000011920928955078125)) * ((sheen + (rim * 0.23999999463558197021484375)) + (backRim * 0.1599999964237213134765625)));
+    if (_76.isCapsule == 0)
+    {
+        float3 param_10 = p1;
+        float3 param_11 = n1;
+        float2 param_12;
+        float3 param_13;
+        float _1079 = socketDistance(param_10, param_11, param_12, param_13, _76, eyeField, eyeFieldSmplr);
+        float2 eyeUV = param_12;
+        float3 local = param_13;
+        float dEye = _1079;
+        if (dEye < 1.7999999523162841796875)
+        {
+            float dimple = smoothstep(1.35000002384185791015625, 0.0500000007450580596923828125, dEye) * smoothstep(-0.07999999821186065673828125, 0.3499999940395355224609375, dEye);
+            col *= (1.0 - (dimple * 0.2800000011920928955078125));
+            if (dEye < 0.3499999940395355224609375)
+            {
+                float2 curve = fast::clamp(local.xy * 0.920000016689300537109375, float2(-0.959999978542327880859375), float2(0.959999978542327880859375));
+                float3 dome = fast::normalize(float3(curve, sqrt(fast::max(0.039999999105930328369140625, 1.0 - dot(curve, curve)))));
+                float3 beadN = fast::normalize(_76.view * dome);
+                float3 beadRefl = reflect(float3(0.0, 0.0, -1.0), beadN);
+                float3 param_14 = beadRefl;
+                float3 param_15 = float3(-0.4799999892711639404296875, -0.64999997615814208984375, 0.579999983310699462890625);
+                float2 param_16 = float2(0.20000000298023223876953125, 0.23999999463558197021484375);
+                float param_17 = 0.07999999821186065673828125;
+                float param_18 = -0.300000011920928955078125;
+                float spec1 = softbox(param_14, param_15, param_16, param_17, param_18);
+                float3 param_19 = beadRefl;
+                float3 param_20 = float3(0.550000011920928955078125, 0.4199999868869781494140625, 0.7200000286102294921875);
+                float2 param_21 = float2(0.100000001490116119384765625);
+                float param_22 = 0.100000001490116119384765625;
+                float param_23 = 0.20000000298023223876953125;
+                float spec2 = softbox(param_19, param_20, param_21, param_22, param_23);
+                float3 eyeCol = (inkLin * 0.1599999964237213134765625) + (float3(1.0) * ((spec1 * 1.35000002384185791015625) + (spec2 * 0.37999999523162841796875)));
+                float aa = fast::max(0.100000001490116119384765625, _76.pixelSize * 1.2000000476837158203125);
+                float eyeMask = 1.0 - smoothstep((-aa) * 0.5, aa * 0.5, dEye);
+                col = mix(col, eyeCol, float3(eyeMask));
+            }
+        }
+    }
+    col /= (float3(1.0) + (col * 0.2199999988079071044921875));
+    col = powr(fast::clamp(col, float3(0.0), float3(1.0)), float3(0.4545454680919647216796875));
+    return float4(col, 1.0);
+}
+
+fragment clay_fragment_out clay_fragment(clay_fragment_in in [[stage_in]], constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& _76 [[buffer(0)]], texture3d<float> volumeField [[texture(0)]], texture2d<float> eyeField [[texture(1)]], sampler volumeFieldSmplr [[sampler(0)]], sampler eyeFieldSmplr [[sampler(1)]])
+{
+    clay_fragment_out out = {};
+    float2 screenXY = float2(in.vNdc.x, -in.vNdc.y) * _76.radius;
+    float3x3 invView = transpose(_76.view);
+    float3 baseLin = powr(fast::clamp(_76.color, float3(0.0), float3(1.0)), float3(2.2000000476837158203125));
+    float3 inkLin = powr(fast::clamp(_76.ink, float3(0.0), float3(1.0)), float3(2.2000000476837158203125));
+    float3 probePos = float3(_76.pivot) + (invView * float3(screenXY, 0.0));
+    float3 param = probePos;
+    float edgeDist = abs(mapSDF(param, _76, volumeField, volumeFieldSmplr));
+    bool _1266 = _76.pixelSize < 0.85000002384185791015625;
+    bool _1275;
+    if (_1266)
+    {
+        _1275 = edgeDist < fast::max(2.2000000476837158203125, _76.pixelSize * 3.0);
+    }
+    else
+    {
+        _1275 = _1266;
+    }
+    if (_1275)
+    {
+        float2 o1 = float2(0.375, 0.125) * _76.pixelSize;
+        float2 o2 = float2(-0.125, 0.375) * _76.pixelSize;
+        float2 o3 = float2(-0.375, -0.125) * _76.pixelSize;
+        float2 o4 = float2(0.125, -0.375) * _76.pixelSize;
+        float2 param_1 = screenXY + o1;
+        float3x3 param_2 = invView;
+        float3 param_3 = baseLin;
+        float3 param_4 = inkLin;
+        float2 param_5 = screenXY + o2;
+        float3x3 param_6 = invView;
+        float3 param_7 = baseLin;
+        float3 param_8 = inkLin;
+        float2 param_9 = screenXY + o3;
+        float3x3 param_10 = invView;
+        float3 param_11 = baseLin;
+        float3 param_12 = inkLin;
+        float2 param_13 = screenXY + o4;
+        float3x3 param_14 = invView;
+        float3 param_15 = baseLin;
+        float3 param_16 = inkLin;
+        out.result = (((shadeClay(param_1, param_2, param_3, param_4, _76, volumeField, volumeFieldSmplr, eyeField, eyeFieldSmplr) + shadeClay(param_5, param_6, param_7, param_8, _76, volumeField, volumeFieldSmplr, eyeField, eyeFieldSmplr)) + shadeClay(param_9, param_10, param_11, param_12, _76, volumeField, volumeFieldSmplr, eyeField, eyeFieldSmplr)) + shadeClay(param_13, param_14, param_15, param_16, _76, volumeField, volumeFieldSmplr, eyeField, eyeFieldSmplr)) * 0.25;
+    }
+    else
+    {
+        float2 param_17 = screenXY;
+        float3x3 param_18 = invView;
+        float3 param_19 = baseLin;
+        float3 param_20 = inkLin;
+        out.result = shadeClay(param_17, param_18, param_19, param_20, _76, volumeField, volumeFieldSmplr, eyeField, eyeFieldSmplr);
+    }
+    return out;
+}
+

@@ -1,11 +1,21 @@
 // The agent's look, folded away: the avatar and colour in use show on the closed row. Opening it gives a
-// preview in every state, the avatar and the colours. Automatic is a choice like any other and names what
+// preview in every state, the avatar, the colours and, for a mascot, every option the library has. Automatic is a choice like any other and names what
 // it resolves to.
 import {
 	PERSONA_COLOR_LABELS,
+	PERSONA_COLOR_HEX,
 	PERSONA_COLORS,
+	PERSONA_DEPTH,
+	PERSONA_EXPRESSION_LABELS,
+	PERSONA_EXPRESSIONS,
+	PERSONA_EYE_COLOR_LABELS,
+	PERSONA_FINISH_LABELS,
+	PERSONA_FINISHES,
+	PERSONA_MASCOT_COLOR_LABELS,
 	PERSONA_MASCOT_LABELS,
 	PERSONA_MASCOTS,
+	PERSONA_MOOD_LABELS,
+	PERSONA_MOODS,
 	PERSONA_STYLE_LABELS,
 	PERSONA_STYLES,
 	resolvePersona,
@@ -16,18 +26,72 @@ import { AgentPersona, PersonaDot } from '@/components/persona/agent-persona'
 import { SettingsSection } from '@/components/settings-groups'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { PERSONA_STATE_LABELS, type PersonaState } from '@/lib/presence'
 import { cn } from '@/lib/utils'
+import { SearchPicker } from './search-picker'
 import type { SettingsForm } from './settings-form'
 
-const PREVIEW_STATES = Object.keys(PERSONA_STATE_LABELS) as PersonaState[]
+// The states an agent is in, then every expression the mascot library has.
+const AGENT_STATES = Object.entries(PERSONA_STATE_LABELS) as [PersonaState, string][]
+const EXPRESSIONS = PERSONA_EXPRESSIONS.map(
+	(value) => [value, PERSONA_EXPRESSION_LABELS[value]] as const,
+)
+
+/** Named colours as dots, and any other colour from the system's picker. */
+function Swatches({
+	legend,
+	name,
+	value,
+	labels,
+	dot,
+	onSelect,
+}: {
+	legend: string
+	name: string
+	value: string
+	labels: Record<string, string>
+	/** The colour a named choice shows. */
+	dot: (value: string) => string
+	onSelect: (value: string) => void
+}) {
+	const custom = !(value in labels)
+	return (
+		<fieldset className="flex flex-wrap items-center gap-1">
+			<legend className="mb-1 text-muted-foreground text-xs">{legend}</legend>
+			{Object.entries(labels).map(([option, label]) => (
+				<Choice
+					key={option}
+					name={name}
+					value={option}
+					checked={value === option}
+					onSelect={() => onSelect(option)}
+				>
+					<span
+						aria-hidden="true"
+						className="size-4 rounded-full ring-1 ring-border"
+						style={{ background: dot(option) }}
+					/>
+					{label}
+				</Choice>
+			))}
+			<label
+				className={cn(
+					'flex cursor-pointer items-center gap-2 rounded-full border border-transparent px-3 py-1.5 text-xs',
+					custom && 'border-border bg-muted font-medium',
+				)}
+			>
+				<input
+					type="color"
+					className="size-4 cursor-pointer rounded-full border-0 bg-transparent p-0"
+					value={custom ? value : '#8b5cf6'}
+					onChange={(event) => onSelect(event.target.value)}
+				/>
+				Custom
+			</label>
+		</fieldset>
+	)
+}
 
 /** One radio drawn as a pill. */
 function Choice({
@@ -72,7 +136,8 @@ export const PersonaSection = memo(function PersonaSection({
 	disabled: boolean
 	agentId: string
 }) {
-	const [state, setState] = useState<PersonaState>('idle')
+	// What the preview shows: one of the agent's states, or any expression.
+	const [preview, setPreview] = useState('state:idle')
 	const automatic = resolvePersona({ agentId })
 	return (
 		<SettingsSection
@@ -83,13 +148,22 @@ export const PersonaSection = memo(function PersonaSection({
 			<form.Subscribe selector={(s) => s.values.persona}>
 				{(choice) => {
 					const look = resolvePersona({ choice, agentId })
+					const set = (change: Partial<typeof choice>) =>
+						form.setFieldValue('persona', { ...choice, ...change })
+					const mascot = choice.style === 'mascot'
+					const [kind, name] = preview.split(':')
+					const state = mascot && kind === 'expression' ? 'idle' : (name as PersonaState)
+					const shown =
+						mascot && kind === 'expression'
+							? { ...look, expression: name as typeof look.expression }
+							: look
 					const chosen =
 						choice.color === 'auto'
 							? `Automatic (${PERSONA_COLOR_LABELS[look.color]})`
 							: PERSONA_COLOR_LABELS[look.color]
 					const avatar =
 						look.style === 'mascot'
-							? `${PERSONA_MASCOT_LABELS[look.mascot!]} mascot`
+							? `${PERSONA_MASCOT_LABELS[look.mascot!]} mascot, ${PERSONA_FINISH_LABELS[look.finish!].toLowerCase()}`
 							: PERSONA_STYLE_LABELS.orb
 					return (
 						<Collapsible>
@@ -109,24 +183,26 @@ export const PersonaSection = memo(function PersonaSection({
 							<CollapsibleContent className="flex flex-col gap-4 pt-4">
 								<div className="flex flex-col items-center gap-4 rounded-xl bg-muted/50 px-4 py-8">
 									<AgentPersona
-										look={look}
+										look={shown}
 										state={state}
 										label="Preview"
 										animated
-										className="size-32"
+										className="size-40"
 									/>
-									<Select value={state} onValueChange={(value) => setState(value as PersonaState)}>
-										<SelectTrigger size="sm" aria-label="Preview a state">
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{PREVIEW_STATES.map((option) => (
-												<SelectItem key={option} value={option}>
-													{PERSONA_STATE_LABELS[option]}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
+									<SearchPicker
+										label="Preview a state"
+										value={preview}
+										onChange={setPreview}
+										options={[
+											...AGENT_STATES.map(([value, label]) => [`state:${value}`, label] as const),
+											...(mascot
+												? EXPRESSIONS.map(
+														([value, label]) =>
+															[`expression:${value}`, `Expression: ${label}`] as const,
+													)
+												: []),
+										]}
+									/>
 								</div>
 								<fieldset className="flex flex-wrap gap-1">
 									<legend className="sr-only">Avatar</legend>
@@ -142,30 +218,101 @@ export const PersonaSection = memo(function PersonaSection({
 										</Choice>
 									))}
 								</fieldset>
-								{choice.style === 'mascot' && (
-									<fieldset className="flex flex-wrap gap-1">
-										<legend className="sr-only">Mascot</legend>
-										{(['auto', ...PERSONA_MASCOTS] as const).map((value) => (
-											<Choice
-												key={value}
-												name="persona-mascot"
-												value={value}
-												checked={choice.mascot === value}
-												onSelect={() => form.setFieldValue('persona', { ...choice, mascot: value })}
-											>
-												<AgentPersona
-													look={{ ...look, mascot: value === 'auto' ? automatic.mascot : value }}
-													className="size-7"
-												/>
-												{value === 'auto'
-													? `Automatic (${PERSONA_MASCOT_LABELS[automatic.mascot!]})`
-													: PERSONA_MASCOT_LABELS[value]}
-											</Choice>
-										))}
-									</fieldset>
+								{mascot && (
+									<>
+										<div className="flex flex-wrap items-center gap-2">
+											<span className="text-muted-foreground text-xs">Mascot</span>
+											<SearchPicker
+												label="Mascot"
+												value={choice.mascot}
+												onChange={(value) => set({ mascot: value as typeof choice.mascot })}
+												options={[
+													['auto', `Automatic (${PERSONA_MASCOT_LABELS[automatic.mascot!]})`],
+													...PERSONA_MASCOTS.map(
+														(value) => [value, PERSONA_MASCOT_LABELS[value]] as const,
+													),
+												]}
+											/>
+											<span className="text-muted-foreground text-xs">Resting expression</span>
+											<SearchPicker
+												label="Resting expression"
+												value={choice.expression}
+												onChange={(value) => set({ expression: value as typeof choice.expression })}
+												options={EXPRESSIONS}
+											/>
+										</div>
+										<fieldset className="flex flex-wrap gap-1">
+											<legend className="mb-1 text-muted-foreground text-xs">Finish</legend>
+											{PERSONA_FINISHES.map((value) => (
+												<Choice
+													key={value}
+													name="persona-finish"
+													value={value}
+													checked={choice.finish === value}
+													onSelect={() => set({ finish: value })}
+												>
+													{PERSONA_FINISH_LABELS[value]}
+												</Choice>
+											))}
+										</fieldset>
+										<Swatches
+											legend="Mascot colour"
+											name="persona-mascot-colour"
+											value={choice.mascotColor}
+											labels={PERSONA_MASCOT_COLOR_LABELS}
+											dot={(value) =>
+												value === 'persona'
+													? PERSONA_COLOR_HEX[look.color]
+													: value === 'own'
+														? 'conic-gradient(#f43f5e, #f59e0b, #22c55e, #6366f1, #f43f5e)'
+														: value
+											}
+											onSelect={(mascotColor) => set({ mascotColor })}
+										/>
+										<Swatches
+											legend="Eye colour"
+											name="persona-eye-colour"
+											value={choice.eyeColor}
+											labels={PERSONA_EYE_COLOR_LABELS}
+											dot={(value) => (value === 'default' ? '#151515' : value)}
+											onSelect={(eyeColor) => set({ eyeColor })}
+										/>
+										<fieldset className="flex flex-wrap gap-1">
+											<legend className="mb-1 text-muted-foreground text-xs">Mood</legend>
+											{PERSONA_MOODS.map((value) => (
+												<Choice
+													key={value}
+													name="persona-mood"
+													value={value}
+													checked={choice.mood === value}
+													onSelect={() => set({ mood: value })}
+												>
+													{PERSONA_MOOD_LABELS[value]}
+												</Choice>
+											))}
+										</fieldset>
+										<label className="flex items-center gap-3 text-xs">
+											<span className="text-muted-foreground">Depth</span>
+											<input
+												type="range"
+												min={PERSONA_DEPTH.min}
+												max={PERSONA_DEPTH.max}
+												value={choice.depth}
+												onChange={(event) => set({ depth: Number(event.target.value) })}
+											/>
+											{choice.depth}
+										</label>
+										<label className="flex items-center gap-3 text-xs">
+											<Switch
+												checked={choice.followPointer}
+												onCheckedChange={(followPointer) => set({ followPointer })}
+											/>
+											Turn towards the pointer
+										</label>
+									</>
 								)}
 								<fieldset className="flex flex-wrap gap-1">
-									<legend className="sr-only">Colour</legend>
+									<legend className="mb-1 text-muted-foreground text-xs">Colour</legend>
 									{(['auto', ...PERSONA_COLORS] as const).map((value) => (
 										<Choice
 											key={value}

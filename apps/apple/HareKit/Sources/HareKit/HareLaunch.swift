@@ -7,7 +7,8 @@ public enum HareLaunch {
 	/// `-HareStubDeleteAccountFails YES` refuses deletion.
 	/// `-HareStubActivity sample` fills Home with a busy week; `unsupported` acts as a server without activity.
 	/// `-HareStubFirstReplyFails YES` fails the first reply in a thread; a retry works.
-	/// `-HareStubMascot fox` gives the sample agents that mascot instead of the orb.
+	/// `-HareStubMascot fox` gives the sample agents that mascot instead of the orb, in the finish of
+	/// `-HareStubFinish clay` if given.
 	public static var client: any HareClient {
 		#if DEBUG
 			let defaults = UserDefaults.standard
@@ -35,7 +36,11 @@ public enum HareLaunch {
 					firstReplyFails: defaults.bool(forKey: "HareStubFirstReplyFails"),
 					thread: thread,
 					initialFrames: initialFrames,
-					mascot: defaults.string(forKey: "HareStubMascot").flatMap(PersonaMascot.init(rawValue:)))
+					mascot: defaults.string(forKey: "HareStubMascot").map { shape in
+						var mascot = PersonaMascot(shape: shape)
+						mascot.finish = defaults.string(forKey: "HareStubFinish") ?? mascot.finish
+						return mascot
+					})
 			}
 		#endif
 		return APIClient(baseURL: baseURL)

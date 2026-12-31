@@ -121,8 +121,7 @@ export const AgentPersona = memo(function AgentPersona({
 				{mounted && look.style === 'mascot' ? (
 					<Suspense fallback={dot}>
 						<Mascot
-							mascot={look.mascot ?? 'robot'}
-							color={look.color}
+							look={look}
 							state={state}
 							still={still}
 							// Props reach outside the avatar's own box.

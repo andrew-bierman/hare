@@ -3,7 +3,16 @@ import { compactionSummary, effectiveCompaction } from './compaction'
 import { subrequestBudgetSummary, type TurnSubrequestBudget } from './turn-budget'
 import { effortLabel, summaryEffort } from './effort'
 import { maskEndpointCredentials } from './mcp-url'
-import { PERSONA_COLOR_LABELS, PERSONA_MASCOT_LABELS, PERSONA_STYLE_LABELS } from './persona'
+import {
+	PERSONA_COLOR_LABELS,
+	PERSONA_EXPRESSION_LABELS,
+	PERSONA_EYE_COLOR_LABELS,
+	PERSONA_FINISH_LABELS,
+	PERSONA_MASCOT_COLOR_LABELS,
+	PERSONA_MASCOT_LABELS,
+	PERSONA_MOOD_LABELS,
+	PERSONA_STYLE_LABELS,
+} from './persona'
 import {
 	type NumericRecommendation,
 	overflowWarningForField,
@@ -63,6 +72,10 @@ export interface LayoutField {
 	step?: number
 	multiline?: boolean
 	options?: Record<string, string>
+	/** The options are colours; a client with a colour picker also takes any other. */
+	customColor?: boolean
+	/** Too many options to scroll: a client offers them in a list with a search field. */
+	searchable?: boolean
 	recommendation?: (context: LayoutContext) => NumericRecommendation | null
 	warning?: LayoutText
 }
@@ -404,11 +417,44 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						label: 'Mascot',
 						hint: 'Shown when the avatar is Mascot.',
 						options: { auto: AUTOMATIC, ...PERSONA_MASCOT_LABELS },
+						searchable: true,
 					},
 					{
 						path: 'persona.color',
 						label: 'Persona colour',
 						options: { auto: AUTOMATIC, ...PERSONA_COLOR_LABELS },
+					},
+					{
+						path: 'persona.finish',
+						label: 'Mascot finish',
+						hint: 'All but Flat look 3D.',
+						options: PERSONA_FINISH_LABELS,
+					},
+					{
+						path: 'persona.mascotColor',
+						label: 'Mascot colour',
+						options: PERSONA_MASCOT_COLOR_LABELS,
+						customColor: true,
+					},
+					{
+						path: 'persona.eyeColor',
+						label: 'Eye colour',
+						options: PERSONA_EYE_COLOR_LABELS,
+						customColor: true,
+					},
+					{ path: 'persona.mood', label: 'Mascot mood', options: PERSONA_MOOD_LABELS },
+					{
+						path: 'persona.expression',
+						label: 'Resting expression',
+						hint: 'What the mascot does while the agent is ready.',
+						options: PERSONA_EXPRESSION_LABELS,
+						searchable: true,
+					},
+					{ path: 'persona.depth', label: 'Mascot depth', hint: '0 is paper thin; 6 is natural.' },
+					{
+						path: 'persona.followPointer',
+						label: 'Eyes follow the pointer',
+						hint: 'On the web.',
 					},
 					{
 						path: 'limits.dailyCapUsd',

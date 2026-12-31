@@ -40,8 +40,26 @@ struct PersonaTests {
 		#expect(resolve(nil) == nil)
 		#expect(resolve(["persona": ["color": "green"]]) == nil)
 		#expect(resolve(["persona": ["style": "orb", "mascot": "owl"]]) == nil)
-		#expect(resolve(["persona": ["style": "mascot", "mascot": "owl"]]) == .owl)
-		#expect(resolve(["persona": ["style": "mascot"]]) == PersonaMascot.automatic(agentID: "agent-1"))
-		#expect(PersonaMascot.automatic(agentID: "agent-1") == .frog)
+		#expect(resolve(["persona": ["style": "mascot", "mascot": "owl"]]) == PersonaMascot(shape: "owl"))
+		#expect(resolve(["persona": ["style": "mascot"]])?.shape == "frog")
+		#expect(resolve(["persona": ["style": "mascot", "mascot": "auto"]])?.shape == "frog")
+	}
+
+	@Test func everyMascotOptionIsReadFromTheDefinition() {
+		let mascot = PersonaMascot.resolve(
+			definition: [
+				"persona": [
+					"style": "mascot", "mascot": "dragon", "finish": "clay", "mascotColor": "#123abc",
+					"eyeColor": "#ffffff", "mood": "happy", "depth": 9, "expression": "coding",
+				]
+			], agentID: "agent-1")
+		var expected = PersonaMascot(shape: "dragon")
+		expected.finish = "clay"
+		expected.color = "#123abc"
+		expected.eyeColor = "#ffffff"
+		expected.mood = "happy"
+		expected.depth = 9
+		expected.expression = "coding"
+		#expect(mascot == expected)
 	}
 }

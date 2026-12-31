@@ -1,0 +1,458 @@
+// Moodbots' fluffy shaders (MIT), translated by apps/web/scripts/gen-mascots.ts. Do not edit.
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+// Implementation of signed integer mod accurate to SPIR-V specification
+template<typename Tx, typename Ty>
+inline Tx spvSMod(Tx x, Ty y)
+{
+    Tx remainder = x - y * (x / y);
+    return select(Tx(remainder + y), remainder, remainder == 0 || (x >= 0) == (y >= 0));
+}
+
+struct vertUniforms
+{
+    float3x3 view;
+    float3 pivot;
+    packed_float3 extent;
+    float radius;
+    float shell;
+    float strandWidth;
+    int pass;
+    float4 eyeRegion[2];
+    float4 eyeSize[2];
+};
+
+struct fluffy_vert_out
+{
+    float3 P [[user(locn0)]];
+    float3 N [[user(locn1)]];
+    float3 V [[user(locn2)]];
+    float3 pilePosition [[user(locn3)]];
+    float3 lean [[user(locn4)]];
+    float tip [[user(locn5)]];
+    float variation [[user(locn6)]];
+    float across [[user(locn7)]];
+    float pocketDepth [[user(locn8)]];
+    float4 gl_Position [[position]];
+};
+
+struct fluffy_vert_in
+{
+    float3 position [[attribute(0)]];
+    float3 normal [[attribute(1)]];
+    float2 seed [[attribute(2)]];
+};
+
+static inline __attribute__((always_inline))
+static float socketDistance(thread const float3& p, thread const float3& normal, thread float2& uv, thread float3& local, constant vertUniforms& _61, texture2d<float> eyeField, sampler eyeFieldSmplr)
+{
+    uv = float2(0.0);
+    local = float3(0.0);
+    bool _28 = normal.z < 0.02999999932944774627685546875;
+    bool _36;
+    if (!_28)
+    {
+        _36 = p.z < (-0.0500000007450580596923828125);
+    }
+    else
+    {
+        _36 = _28;
+    }
+    if (_36)
+    {
+        return 3.7999999523162841796875;
+    }
+    for (int i = 0; i < 2; i++)
+    {
+        float4 e = _61.eyeRegion[i];
+        float2 delta = p.xy - e.xy;
+        bool _75 = e.z > 0.0;
+        bool _84;
+        if (_75)
+        {
+            _84 = p.z <= e.w;
+        }
+        else
+        {
+            _84 = _75;
+        }
+        bool _101;
+        if (_84)
+        {
+            _101 = fast::max(abs(delta.x), abs(delta.y)) < (e.z * 0.4900000095367431640625);
+        }
+        else
+        {
+            _101 = _84;
+        }
+        if (_101)
+        {
+            float2 coords = delta / float2(e.z);
+            float2 sampleUV = ((coords + float2(0.5)) + float2(float(i), 0.0)) * float2(0.5, 1.0);
+            float d = (eyeField.sample(eyeFieldSmplr, sampleUV, level(0.0)).x - 0.5) * 7.599999904632568359375;
+            if (d >= 3.769999980926513671875)
+            {
+                continue;
+            }
+            uv = sampleUV;
+            float2 _152 = (delta * 2.0) / fast::max(_61.eyeSize[i].xy, float2(0.00999999977648258209228515625));
+            local.x = _152.x;
+            local.y = _152.y;
+            local.z = smoothstep(0.3499999940395355224609375, 1.5, _61.eyeSize[i].y / fast::max(0.00999999977648258209228515625, _61.eyeSize[i].x));
+            return d * mix(1.5, 1.0, local.z);
+        }
+    }
+    return 3.7999999523162841796875;
+}
+
+vertex fluffy_vert_out fluffy_vert(fluffy_vert_in in [[stage_in]], constant vertUniforms& _61 [[buffer(0)]], texture2d<float> eyeField [[texture(0)]], sampler eyeFieldSmplr [[sampler(0)]], uint gl_VertexIndex [[vertex_id]])
+{
+    fluffy_vert_out out = {};
+    float3 n = fast::normalize(in.normal);
+    float3 p = in.position;
+    float3 rounded = (in.position - _61.pivot) / float3(_61.extent);
+    float3 shadingNormal = fast::normalize(n + (rounded * 0.7799999713897705078125));
+    out.pilePosition = in.position;
+    float wave = (0.20999999344348907470703125 * sin(dot(in.position, float3(0.10999999940395355224609375, 0.04500000178813934326171875, 0.07999999821186065673828125)))) + (0.14000000059604644775390625 * sin((0.12999999523162841796875 * in.position.y) - (0.070000000298023223876953125 * in.position.z)));
+    float angle = (0.2199999988079071044921875 + (0.939999997615814208984375 * (_61.view * shadingNormal).x)) + wave;
+    float3 sweep = transpose(_61.view) * float3(sin(angle), cos(angle), 0.180000007152557373046875);
+    out.lean = sweep - (n * dot(n, sweep));
+    float3 param = in.position;
+    float3 param_1 = n;
+    float2 param_2;
+    float3 param_3;
+    float _273 = socketDistance(param, param_1, param_2, param_3, _61, eyeField, eyeFieldSmplr);
+    float2 uv = param_2;
+    float3 local = param_3;
+    float d = _273;
+    float seat = fast::min(1.5499999523162841796875, fast::max(0.0, in.position.z) * 0.4000000059604644775390625);
+    float dome = sqrt(fast::max(0.0, 1.0 - dot(local.xy, local.xy)));
+    float cap = mix(smoothstep(0.0, 1.2999999523162841796875, -d), dome, local.z) * smoothstep(-0.1500000059604644775390625, 0.37999999523162841796875, -d);
+    float floorDepth = 1.0 - smoothstep(-0.1500000059604644775390625, 1.64999997615814208984375, d);
+    p.z += (seat * ((0.560000002384185791015625 * cap) - (0.980000019073486328125 * floorDepth)));
+    float loft = mix(0.070000000298023223876953125, 1.0, smoothstep(0.75, 3.7000000476837158203125, d));
+    float lip = smoothstep(-0.100000001490116119384765625, 1.0, d) * (1.0 - smoothstep(1.0, 2.849999904632568359375, d));
+    if (_61.pass == 0)
+    {
+        p.z += ((seat * 0.1500000059604644775390625) * lip);
+    }
+    out.pilePosition.z = p.z;
+    out.tip = 0.0;
+    out.variation = 0.5;
+    out.across = 0.0;
+    if (_61.pass == 1)
+    {
+        p += (((n * _61.shell) * 1.10000002384185791015625) * loft);
+        p += (out.lean * ((1.0499999523162841796875 * _61.shell) * loft));
+    }
+    if (_61.pass == 2)
+    {
+        out.tip = float(int(gl_VertexIndex) / 2) / 3.0;
+        out.across = (float(spvSMod(int(gl_VertexIndex), 2)) * 2.0) - 1.0;
+        float3 tangent = fast::normalize(cross(n, select(float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), bool3(abs(n.y) < 0.930000007152557373046875))));
+        float3 bitangent = cross(n, tangent);
+        float flow = (2.2999999523162841796875 * sin(((0.23999999463558197021484375 * p.x) + (0.12999999523162841796875 * p.z)) + sin(0.2199999988079071044921875 * p.y))) + (1.2999999523162841796875 * sin((0.319999992847442626953125 * p.y) - (0.1500000059604644775390625 * p.x)));
+        float angle_1 = flow + ((in.seed.x - 0.5) * 2.599999904632568359375);
+        float3 comb = out.lean + (((tangent * cos(angle_1)) + (bitangent * sin(angle_1))) * 0.23999999463558197021484375);
+        if (d < 3.5)
+        {
+            float2 radial = fast::normalize((local.xy * float2(1.7000000476837158203125, 1.0)) + float2(0.001000000047497451305389404296875));
+            float2 alongEdge = float2(-radial.y, radial.x);
+            float3 _498 = comb;
+            float3 _501 = comb;
+            float2 _515 = mix(_498.xy, alongEdge * ((dot(_501.xy, alongEdge) < 0.0) ? (-1.0) : 1.0), float2(0.87999999523162841796875 * (1.0 - smoothstep(0.4000000059604644775390625, 3.5, d))));
+            comb.x = _515.x;
+            comb.y = _515.y;
+        }
+        float3 bend = cross(n, comb);
+        float len = mix(1.60000002384185791015625, 3.7999999523162841796875, in.seed.y) * loft;
+        float3 direction = ((n * (0.300000011920928955078125 + (0.180000007152557373046875 * out.tip))) + (comb * (0.930000007152557373046875 - (0.119999997317790985107421875 * out.tip)))) + (((bend * (in.seed.x - 0.5)) * 0.449999988079071044921875) * out.tip);
+        out.pilePosition += (comb * ((0.699999988079071044921875 * len) * out.tip));
+        p += ((n * 0.519999980926513671875) * loft);
+        float width = (0.07299999892711639404296875 + (0.10999999940395355224609375 * in.seed.y)) * _61.strandWidth;
+        p += ((n * 0.064999997615814208984375) + (direction * (len * out.tip)));
+        float3 screenDir = _61.view * (direction + (comb * 0.0599999986588954925537109375));
+        float2 widthDir = fast::normalize(float2(-screenDir.y, screenDir.x) + float2(9.9999997473787516355514526367188e-05, 0.0));
+        p += (transpose(_61.view) * float3(((widthDir * out.across) * width) * (1.0 - (0.939999997615814208984375 * out.tip)), 0.0));
+        shadingNormal = fast::normalize(shadingNormal + (comb * 0.189999997615814208984375));
+        out.variation = in.seed.x;
+    }
+    float3 projected = _61.view * (p - _61.pivot);
+    out.pocketDepth = dot(in.position - p, n) / fast::max(0.00999999977648258209228515625, seat);
+    out.P = float3(p.xy, in.position.z);
+    out.N = _61.view * shadingNormal;
+    out.V = in.normal;
+    out.gl_Position = float4(projected.x, -projected.y, -projected.z, _61.radius) / float4(_61.radius);
+    out.gl_Position.z = (out.gl_Position.z + out.gl_Position.w) * 0.5;       // Adjust clip-space for Metal
+    return out;
+}
+
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct fragUniforms
+{
+    float3 color;
+    float3 ink;
+    float3x3 view;
+    int pass;
+    float shell;
+    float4 eyeRegion[2];
+    float4 eyeSize[2];
+};
+
+struct fluffy_frag_out
+{
+    float4 result [[color(0)]];
+};
+
+struct fluffy_frag_in
+{
+    float3 P [[user(locn0)]];
+    float3 N [[user(locn1)]];
+    float3 V [[user(locn2)]];
+    float3 pilePosition [[user(locn3)]];
+    float3 lean [[user(locn4)]];
+    float tip [[user(locn5)]];
+    float variation [[user(locn6)]];
+    float across [[user(locn7)]];
+    float pocketDepth [[user(locn8)]];
+};
+
+static inline __attribute__((always_inline))
+static float socketDistance(thread const float3& p, thread const float3& normal, thread float2& uv, thread float3& local, constant fragUniforms& _69, texture2d<float> eyeField, sampler eyeFieldSmplr)
+{
+    uv = float2(0.0);
+    local = float3(0.0);
+    bool _36 = normal.z < 0.02999999932944774627685546875;
+    bool _44;
+    if (!_36)
+    {
+        _44 = p.z < (-0.0500000007450580596923828125);
+    }
+    else
+    {
+        _44 = _36;
+    }
+    if (_44)
+    {
+        return 3.7999999523162841796875;
+    }
+    for (int i = 0; i < 2; i++)
+    {
+        float4 e = _69.eyeRegion[i];
+        float2 delta = p.xy - e.xy;
+        bool _83 = e.z > 0.0;
+        bool _92;
+        if (_83)
+        {
+            _92 = p.z <= e.w;
+        }
+        else
+        {
+            _92 = _83;
+        }
+        bool _109;
+        if (_92)
+        {
+            _109 = fast::max(abs(delta.x), abs(delta.y)) < (e.z * 0.4900000095367431640625);
+        }
+        else
+        {
+            _109 = _92;
+        }
+        if (_109)
+        {
+            float2 coords = delta / float2(e.z);
+            float2 sampleUV = ((coords + float2(0.5)) + float2(float(i), 0.0)) * float2(0.5, 1.0);
+            float d = (eyeField.sample(eyeFieldSmplr, sampleUV, level(0.0)).x - 0.5) * 7.599999904632568359375;
+            if (d >= 3.769999980926513671875)
+            {
+                continue;
+            }
+            uv = sampleUV;
+            float2 _160 = (delta * 2.0) / fast::max(_69.eyeSize[i].xy, float2(0.00999999977648258209228515625));
+            local.x = _160.x;
+            local.y = _160.y;
+            local.z = smoothstep(0.3499999940395355224609375, 1.5, _69.eyeSize[i].y / fast::max(0.00999999977648258209228515625, _69.eyeSize[i].x));
+            return d * mix(1.5, 1.0, local.z);
+        }
+    }
+    return 3.7999999523162841796875;
+}
+
+static inline __attribute__((always_inline))
+static float brushedHeight(thread float3& pilePosition, thread float3& lean, texture3d<float> brushedPile, sampler brushedPileSmplr)
+{
+    float3 uvw = pilePosition / float3(15.0);
+    float3 stepUV = lean * 0.01899999938905239105224609375;
+    float locks = 4.0 * brushedPile.sample(brushedPileSmplr, uvw).x;
+    for (int i = 1; i <= 3; i++)
+    {
+        float3 delta = stepUV * float(i);
+        locks += ((4.0 - float(i)) * (brushedPile.sample(brushedPileSmplr, (uvw + delta)).x + brushedPile.sample(brushedPileSmplr, (uvw - delta)).x));
+    }
+    float tuft = brushedPile.sample(brushedPileSmplr, (uvw * 0.4199999868869781494140625)).x;
+    return fast::clamp((0.5 + (1.64999997615814208984375 * ((locks / 16.0) - 0.5))) + (0.1599999964237213134765625 * (tuft - 0.5)), 0.0, 1.0);
+}
+
+static inline __attribute__((always_inline))
+static float fiberMap(thread const float3& p, thread const float3& n, texture2d<float> pile, sampler pileSmplr)
+{
+    float3 w = powr(abs(n), float3(5.0));
+    w /= float3(fast::max(0.001000000047497451305389404296875, (w.x + w.y) + w.z));
+    return dot(w, float3(pile.sample(pileSmplr, (p.zy / float2(16.0))).x, pile.sample(pileSmplr, (p.xz / float2(16.0))).x, pile.sample(pileSmplr, (p.xy / float2(16.0))).x));
+}
+
+fragment fluffy_frag_out fluffy_frag(fluffy_frag_in in [[stage_in]], constant fragUniforms& _69 [[buffer(0)]], texture2d<float> eyeField [[texture(0)]], texture2d<float> pile [[texture(1)]], texture3d<float> brushedPile [[texture(2)]], texture2d<float> dyeRamp [[texture(3)]], sampler eyeFieldSmplr [[sampler(0)]], sampler pileSmplr [[sampler(1)]], sampler brushedPileSmplr [[sampler(2)]], sampler dyeRampSmplr [[sampler(3)]])
+{
+    fluffy_frag_out out = {};
+    float3 n = fast::normalize(in.N);
+    float3 light = float3(-0.4485926926136016845703125, -0.716022908687591552734375, 0.53486049175262451171875);
+    float diffuse = dot(n, light);
+    float wrap = fast::clamp((diffuse + 0.64999997615814208984375) / 1.64999997615814208984375, 0.0, 1.0);
+    float facingLight = fast::clamp(0.660000026226043701171875 + (0.3400000035762786865234375 * diffuse), 0.0, 1.0);
+    float diffuseLevel = 0.87000000476837158203125 + (0.12999999523162841796875 * wrap);
+    float sheen = (0.01400000043213367462158203125 * wrap) * wrap;
+    float rimExposure = 1.0;
+    float3 param = in.P;
+    float3 param_1 = fast::normalize(in.V);
+    float2 param_2;
+    float3 param_3;
+    float _366 = socketDistance(param, param_1, param_2, param_3, _69, eyeField, eyeFieldSmplr);
+    float2 uv = param_2;
+    float3 local = param_3;
+    float d = _366;
+    if ((_69.pass == 1) && (d < 0.100000001490116119384765625))
+    {
+        discard_fragment();
+    }
+    bool _382 = _69.pass == 2;
+    bool _393;
+    if (_382)
+    {
+        _393 = d < (0.100000001490116119384765625 - (0.07999999821186065673828125 * in.variation));
+    }
+    else
+    {
+        _393 = _382;
+    }
+    if (_393)
+    {
+        discard_fragment();
+    }
+    float height = brushedHeight(in.pilePosition, in.lean, brushedPile, brushedPileSmplr);
+    float pileFill = 0.925000011920928955078125 + (0.07500000298023223876953125 * smoothstep(0.2199999988079071044921875, 0.810000002384185791015625, height));
+    if (_69.pass == 2)
+    {
+        float edge = fast::min(1.0, abs(in.across));
+        float glint = smoothstep(0.07999999821186065673828125, 0.819999992847442626953125, in.tip) * (1.0 - ((0.319999992847442626953125 * edge) * edge));
+        diffuseLevel *= ((0.935000002384185791015625 + (0.10999999940395355224609375 * in.variation)) + (0.0350000001490116119384765625 * fast::clamp(in.tip, 0.0, 1.0)));
+        sheen += (((0.01200000010430812835693359375 + (0.20000000298023223876953125 * glint)) * (0.439999997615814208984375 + (0.560000002384185791015625 * in.variation))) * facingLight);
+    }
+    else
+    {
+        float _462;
+        if (_69.pass == 1)
+        {
+            _462 = _69.shell;
+        }
+        else
+        {
+            _462 = 0.0;
+        }
+        float layer = _462;
+        bool _472 = _69.pass == 1;
+        bool _482;
+        if (_472)
+        {
+            _482 = height < (0.20999999344348907470703125 + (0.589999973773956298828125 * layer));
+        }
+        else
+        {
+            _482 = _472;
+        }
+        if (_482)
+        {
+            discard_fragment();
+        }
+        diffuseLevel *= ((0.894999980926513671875 + (0.1599999964237213134765625 * height)) + (0.0350000001490116119384765625 * layer));
+        sheen += (((0.01200000010430812835693359375 + (0.12999999523162841796875 * smoothstep(0.4099999964237213134765625, 0.86000001430511474609375, height))) + (0.02199999988079071044921875 * layer)) * facingLight);
+        rimExposure = 0.800000011920928955078125 + (0.3400000035762786865234375 * layer);
+    }
+    float grazing = 1.0 - smoothstep(0.0900000035762786865234375, 0.829999983310699462890625, abs(n.z));
+    float backlit = smoothstep(-0.20000000298023223876953125, 0.790000021457672119140625, dot(n.xy, float2(0.660000026226043701171875, -0.75)));
+    float upper = 0.0;
+    float crease = 0.0;
+    float pileRelief = 0.0;
+    float contact = 0.0;
+    float lipLight = 0.0;
+    if (d < 3.7000000476837158203125)
+    {
+        float2 texel = float2(1.0) / float2(int2(eyeField.get_width(), eyeField.get_height()));
+        float2 g = float2(eyeField.sample(eyeFieldSmplr, (uv + float2(texel.x, 0.0))).x - eyeField.sample(eyeFieldSmplr, (uv - float2(texel.x, 0.0))).x, eyeField.sample(eyeFieldSmplr, (uv + float2(0.0, texel.y))).x - eyeField.sample(eyeFieldSmplr, (uv - float2(0.0, texel.y))).x);
+        float2 outward = g / float2(fast::max(length(g), 0.001000000047497451305389404296875));
+        upper = dot(outward, float2(0.959999978542327880859375, -0.2800000011920928955078125));
+        float3 param_4 = in.P;
+        float3 param_5 = fast::normalize(in.V);
+        float fibers = fiberMap(param_4, param_5, pile, pileSmplr);
+        float buried = smoothstep(-0.119999997317790985107421875, 0.819999992847442626953125, in.pocketDepth);
+        crease = (1.0 - smoothstep(-0.119999997317790985107421875, (1.64999997615814208984375 + (1.2999999523162841796875 * upper)) + (0.60000002384185791015625 * (fibers - 0.5)), d)) * mix(0.23999999463558197021484375, 1.0, buried);
+        if (_69.pass == 2)
+        {
+            pileRelief = (((in.tip - 0.4600000083446502685546875) * 0.1599999964237213134765625) + ((fibers - 0.4799999892711639404296875) * 0.10999999940395355224609375)) * (1.0 - smoothstep(1.5, 3.650000095367431640625, d));
+        }
+        contact = (1.0 - smoothstep(-0.039999999105930328369140625, 0.37999999523162841796875, d)) * mix(0.3499999940395355224609375, 1.0, buried);
+        float lip = smoothstep(0.02999999932944774627685546875, 0.4900000095367431640625, d) * (1.0 - smoothstep(1.10000002384185791015625, 3.650000095367431640625, d));
+        float gathered = fast::clamp((0.2199999988079071044921875 - (0.519999980926513671875 * outward.x)) + (1.13999998569488525390625 * outward.y), 0.0, 1.2200000286102294921875);
+        float tipLight = 0.14000000059604644775390625 + (0.2199999988079071044921875 * fibers);
+        lipLight = ((tipLight * gathered) * lip) * mix(0.4000000059604644775390625, 1.0, local.z);
+    }
+    float occlusion = crease * (0.7599999904632568359375 + (0.180000007152557373046875 * upper));
+    float fiberLight = ((sheen + (((0.4600000083446502685546875 * grazing) * backlit) * rimExposure)) * (1.0 - crease)) + lipLight;
+    diffuseLevel = ((diffuseLevel * (1.0 - (0.4799999892711639404296875 * occlusion))) + pileRelief) * (1.0 - ((0.36000001430511474609375 + (0.039999999105930328369140625 * upper)) * contact));
+    float backing = diffuseLevel * pileFill;
+    float exposure = ((backing * backing) * (0.7200000286102294921875 + (0.38999998569488525390625 * wrap))) + ((1.4500000476837158203125 * fiberLight) * pileFill);
+    float4 ramp = dyeRamp.sample(dyeRampSmplr, float2(exposure / 2.400000095367431640625, 0.5));
+    float3 base = ramp.xyz;
+    if (ramp.w > 0.0)
+    {
+        float value = fast::max(_69.color.x, fast::max(_69.color.y, _69.color.z));
+        float3 dye = _69.color / float3(fast::max(value, 0.001000000047497451305389404296875));
+        float weakest = fast::min(dye.x, fast::min(dye.y, dye.z));
+        float3 scatter = ((float3(1.0) - dye) * (float3(0.0900000035762786865234375) + ((dye - float3(weakest)) * 0.910000026226043701171875))) * fast::clamp(1.85000002384185791015625 * fiberLight, 0.0, 1.0);
+        float brightness = fast::clamp((value * diffuseLevel) + ((0.3499999940395355224609375 + (0.64999997615814208984375 * value)) * fiberLight), 0.0, 1.0);
+        base = mix(base, ((dye + scatter) * brightness) * pileFill, float3(ramp.w));
+    }
+    if ((_69.pass == 0) && (d < 3.7000000476837158203125))
+    {
+        float2 curve = local.xy * 0.939999997615814208984375;
+        float3 dome = fast::normalize(float3(curve, sqrt(fast::max(0.0199999995529651641845703125, 1.0 - dot(curve, curve)))));
+        float3 beadNormal = fast::normalize(_69.view * dome);
+        float2 key = beadNormal.xy - float2(0.589999973773956298828125, -0.8650000095367431640625);
+        key = float2(key.x - (0.7599999904632568359375 * key.y), key.y) / float2(0.550000011920928955078125, 0.699999988079071044921875);
+        float2 fill = beadNormal.xy - float2(0.61000001430511474609375, -0.194999992847442626953125);
+        fill = float2(fill.x - (0.37000000476837158203125 * fill.y), fill.y) / float2(0.4699999988079071044921875, 1.0099999904632568359375);
+        float stripLight = 0.37999999523162841796875 * exp(-dot(key, key));
+        float sideLight = 0.12999999523162841796875 * exp(-dot(fill, fill));
+        float coatBounce = 0.0030000000260770320892333984375 + (0.017999999225139617919921875 * powr(1.0 - fast::clamp(beadNormal.z, 0.0, 1.0), 1.60000002384185791015625));
+        float inkValue = fast::max(_69.ink.x, fast::max(_69.ink.y, _69.ink.z));
+        float3 bead = ((_69.ink * sqrt(inkValue)) * ((0.4000000059604644775390625 + (0.23999999463558197021484375 * beadNormal.z)) + (0.23999999463558197021484375 * inkValue))) + (_69.color * coatBounce);
+        float3 reflection = (mix(float3(1.0), _69.color, float3(0.2800000011920928955078125)) * stripLight) + (mix(float3(1.0), _69.color, float3(0.7200000286102294921875)) * sideLight);
+        bead += (reflection * smoothstep(-0.119999997317790985107421875, 0.550000011920928955078125, -d));
+        float aa = fast::max(0.1500000059604644775390625, fwidth(d));
+        base = mix(bead, base, float3(smoothstep((-aa) * 0.5, aa * 0.5, d)));
+    }
+    out.result = float4(base, 1.0);
+    return out;
+}
+

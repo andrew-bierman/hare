@@ -4,6 +4,7 @@
 	"license": "AGPL-3.0-or-later",
 	"type": "module",
 	"scripts": {
+		"gen:mascots": "bun --conditions=moodbots/source scripts/gen-mascots.ts",
 		"build": "vite build",
 		"check-types": "tsc --noEmit",
 		"dev": "portless",
@@ -51,6 +52,7 @@
 		"jose": "catalog:",
 		"katex": "^0.19.1",
 		"lucide-react": "^1.94.0",
+		"moodbots": "github:kitze/moodbots#ef7ea48015574402114e91f29c031b853c33d4a6",
 		"motion": "^15.0.3",
 		"nanoid": "^6.0.2",
 		"next-themes": "^0.4.6",

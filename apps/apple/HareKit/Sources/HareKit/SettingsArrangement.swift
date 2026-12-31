@@ -21,8 +21,15 @@ public enum SettingsArrangement {
 		"description": (0, 1),
 		"persona.style": (0, 2),
 		"persona.mascot": (0, 3),
-		"persona.color": (0, 4),
-		"timezone": (0, 5),
+		"persona.finish": (0, 4),
+		"persona.color": (0, 5),
+		"persona.mascotColor": (0, 6),
+		"persona.eyeColor": (0, 7),
+		"persona.mood": (0, 8),
+		"persona.expression": (0, 9),
+		"persona.depth": (0, 10),
+		"persona.followPointer": (0, 11),
+		"timezone": (0, 12),
 		"instructions": (1, 0),
 	]
 

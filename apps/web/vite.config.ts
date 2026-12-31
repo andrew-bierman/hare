@@ -3,7 +3,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import react from '@vitejs/plugin-react'
 import agents from 'agents/vite'
-import { defineConfig } from 'vite'
+import { defaultClientConditions, defaultServerConditions, defineConfig } from 'vite'
 
 const buildId = process.env.WORKERS_CI_COMMIT_SHA ?? process.env.GITHUB_SHA ?? Date.now().toString()
 
@@ -22,7 +22,9 @@ export default defineConfig(({ command }) => {
 		define: {
 			__HARE_BUILD__: JSON.stringify(buildId),
 		},
-		resolve: { tsconfigPaths: true },
+		// Moodbots is a git dependency without built output; this condition of its own picks the source.
+		resolve: { tsconfigPaths: true, conditions: ['moodbots/source', ...defaultClientConditions] },
+		ssr: { resolve: { conditions: ['moodbots/source', ...defaultServerConditions] } },
 		plugins: [
 			// Transforms the agent classes' decorators in the auxiliary hare-agents Worker.
 			agents(),

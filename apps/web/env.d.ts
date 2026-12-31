@@ -1,6 +1,12 @@
 /** Build identifier injected at compile time by Vite (vite.config.ts). */
 declare const __HARE_BUILD__: string
 
+// Workers types give `Element.append` the HTMLRewriter signature; the browser's takes nodes too, which the
+// Moodbots source (type-checked with ours) relies on.
+interface Element {
+	append(...nodes: (Node | string)[]): void
+}
+
 // hare-web bindings and vars (wrangler.jsonc) and secrets (docs/revamp/auth-setup.md).
 declare namespace Cloudflare {
 	interface Env {

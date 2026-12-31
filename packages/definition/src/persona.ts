@@ -2,6 +2,13 @@
 // so it is versioned, exported and shared by every client. `auto` is picked from the agent id, the same
 // everywhere.
 
+import {
+	PERSONA_EXPRESSION_NAMES,
+	type PERSONA_EXPRESSIONS,
+	PERSONA_MASCOT_NAMES,
+	type PERSONA_MASCOTS,
+} from './persona-catalog'
+
 export const PERSONA_STYLES = ['orb', 'mascot'] as const
 
 export type PersonaStyle = (typeof PERSONA_STYLES)[number]
@@ -11,8 +18,16 @@ export const PERSONA_STYLE_LABELS: Record<PersonaStyle, string> = {
 	mascot: 'Mascot',
 }
 
-/** Avatars from the Moodbots gallery, by their id there. */
-export const PERSONA_MASCOTS = [
+/** Every Moodbots shape and state, by the library's own ids. */
+export { PERSONA_EXPRESSIONS, PERSONA_MASCOTS } from './persona-catalog'
+
+export type PersonaMascot = (typeof PERSONA_MASCOTS)[number]
+export type PersonaExpression = (typeof PERSONA_EXPRESSIONS)[number]
+export const PERSONA_MASCOT_LABELS: Record<PersonaMascot, string> = PERSONA_MASCOT_NAMES
+export const PERSONA_EXPRESSION_LABELS: Record<PersonaExpression, string> = PERSONA_EXPRESSION_NAMES
+
+/** What `auto` picks from: the characters, so an agent is never given a fire hydrant unasked. */
+export const PERSONA_AUTO_MASCOTS = [
 	'robot',
 	'cat',
 	'fox',
@@ -21,20 +36,66 @@ export const PERSONA_MASCOTS = [
 	'bunny',
 	'octopus',
 	'frog',
+] as const satisfies readonly PersonaMascot[]
+
+/** How a mascot's body is drawn. All but `flat` are 3D-looking, and need WebGL2. */
+export const PERSONA_FINISHES = [
+	'flat',
+	'fluffy',
+	'glass',
+	'pixel',
+	'clay',
+	'chrome',
+	'hologram',
 ] as const
 
-export type PersonaMascot = (typeof PERSONA_MASCOTS)[number]
+export type PersonaFinish = (typeof PERSONA_FINISHES)[number]
 
-export const PERSONA_MASCOT_LABELS: Record<PersonaMascot, string> = {
-	robot: 'Robot',
-	cat: 'Cat',
-	fox: 'Fox',
-	owl: 'Owl',
-	ghost: 'Ghost',
-	bunny: 'Bunny',
-	octopus: 'Octopus',
-	frog: 'Frog',
+export const PERSONA_FINISH_LABELS: Record<PersonaFinish, string> = {
+	flat: 'Flat',
+	fluffy: 'Fluffy',
+	glass: 'Glass',
+	pixel: 'Pixel',
+	clay: 'Clay',
+	chrome: 'Chrome',
+	hologram: 'Holo',
 }
+
+export const PERSONA_MOODS = ['neutral', 'happy'] as const
+
+export type PersonaMood = (typeof PERSONA_MOODS)[number]
+
+export const PERSONA_MOOD_LABELS: Record<PersonaMood, string> = {
+	neutral: 'Neutral',
+	happy: 'Happy',
+}
+
+/** The swatches of Moodbots' own editor. Any other hex colour is allowed too. */
+export const PERSONA_SWATCHES: Record<`#${string}`, string> = {
+	'#f4f4f4': 'White',
+	'#a8693f': 'Brown',
+	'#f2384b': 'Red',
+	'#ff6a1a': 'Orange',
+	'#f8a01c': 'Amber',
+	'#1fbf68': 'Green',
+	'#14b3a5': 'Teal',
+	'#1f7cf2': 'Blue',
+	'#8b5cf6': 'Purple',
+	'#ec4899': 'Pink',
+	'#7a7a7a': 'Gray',
+}
+
+/** A mascot's body colour: the persona colour, the shape's own, or a hex value. */
+export const PERSONA_MASCOT_COLOR_LABELS = {
+	persona: 'Persona colour',
+	own: 'The shape’s own',
+	...PERSONA_SWATCHES,
+}
+
+export const PERSONA_EYE_COLOR_LABELS = { default: 'Near black', ...PERSONA_SWATCHES }
+
+/** The library's natural volume, and its range. */
+export const PERSONA_DEPTH = { default: 6, min: 0, max: 14 } as const
 
 export const PERSONA_COLORS = ['graphite', 'indigo', 'teal', 'green', 'amber', 'rose'] as const
 
@@ -59,7 +120,32 @@ export const PERSONA_COLOR_HEX: Record<PersonaColor, `#${string}`> = {
 	rose: '#f43f5e',
 }
 
-export interface PersonaChoice {
+/** Everything about a mascot besides its shape. */
+export interface MascotLook {
+	finish: PersonaFinish
+	/** `persona`, `own` or a hex colour. */
+	mascotColor: string
+	/** `default` or a hex colour. */
+	eyeColor: string
+	mood: PersonaMood
+	depth: number
+	/** What it does while the agent is ready. */
+	expression: PersonaExpression
+	/** Eyes follow the pointer; web only. */
+	followPointer: boolean
+}
+
+export const DEFAULT_MASCOT_LOOK: MascotLook = {
+	finish: 'flat',
+	mascotColor: 'persona',
+	eyeColor: 'default',
+	mood: 'neutral',
+	depth: PERSONA_DEPTH.default,
+	expression: 'idle',
+	followPointer: false,
+}
+
+export interface PersonaChoice extends Partial<MascotLook> {
 	/** The orb when left out. */
 	style?: PersonaStyle
 	/** Which mascot, when the style is `mascot`. */
@@ -67,7 +153,7 @@ export interface PersonaChoice {
 	color: PersonaColor | 'auto'
 }
 
-export interface PersonaLook {
+export interface PersonaLook extends Partial<MascotLook> {
 	/** The orb when left out. */
 	style?: PersonaStyle
 	mascot?: PersonaMascot
@@ -95,10 +181,12 @@ export function resolvePersona({
 	agentId: string
 }): PersonaLook {
 	return {
+		...DEFAULT_MASCOT_LOOK,
+		...choice,
 		style: choice?.style ?? 'orb',
 		mascot:
 			!choice?.mascot || choice.mascot === 'auto'
-				? PERSONA_MASCOTS[hash(`mascot:${agentId}`) % PERSONA_MASCOTS.length]!
+				? PERSONA_AUTO_MASCOTS[hash(`mascot:${agentId}`) % PERSONA_AUTO_MASCOTS.length]!
 				: choice.mascot,
 		color:
 			!choice || choice.color === 'auto'

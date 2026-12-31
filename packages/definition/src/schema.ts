@@ -16,7 +16,16 @@ import {
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit/browser'
 import { z } from 'zod'
-import { PERSONA_COLORS, PERSONA_MASCOTS, PERSONA_STYLES } from './persona'
+import {
+	DEFAULT_MASCOT_LOOK,
+	PERSONA_COLORS,
+	PERSONA_DEPTH,
+	PERSONA_EXPRESSIONS,
+	PERSONA_FINISHES,
+	PERSONA_MASCOTS,
+	PERSONA_MOODS,
+	PERSONA_STYLES,
+} from './persona'
 import { ModelProviderOptions, ModelSampling } from './sampling'
 import { AgentWorkflowDefinition, WORKFLOW_LIMITS } from './workflow'
 
@@ -147,6 +156,24 @@ export const AgentDefinitionV1 = z
 				style: z.enum(PERSONA_STYLES).default('orb'),
 				mascot: z.enum(['auto', ...PERSONA_MASCOTS]).default('auto'),
 				color: z.enum(['auto', ...PERSONA_COLORS]).default('auto'),
+				finish: z.enum(PERSONA_FINISHES).default(DEFAULT_MASCOT_LOOK.finish),
+				mascotColor: z
+					.string()
+					.regex(/^(persona|own|#[0-9a-f]{6})$/)
+					.default(DEFAULT_MASCOT_LOOK.mascotColor),
+				eyeColor: z
+					.string()
+					.regex(/^(default|#[0-9a-f]{6})$/)
+					.default(DEFAULT_MASCOT_LOOK.eyeColor),
+				mood: z.enum(PERSONA_MOODS).default(DEFAULT_MASCOT_LOOK.mood),
+				depth: z
+					.number()
+					.int()
+					.min(PERSONA_DEPTH.min)
+					.max(PERSONA_DEPTH.max)
+					.default(DEFAULT_MASCOT_LOOK.depth),
+				expression: z.enum(PERSONA_EXPRESSIONS).default(DEFAULT_MASCOT_LOOK.expression),
+				followPointer: z.boolean().default(DEFAULT_MASCOT_LOOK.followPointer),
 			})
 			.prefault({}),
 		model: z.strictObject({

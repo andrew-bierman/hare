@@ -457,7 +457,8 @@ extension StubHareClient {
 		let (version, definition) = versions[agentId] ?? (1, [
 			"schema": "hare.agent/v1", "host": "chat", "name": .string(agent?.name ?? agentId), "description": "",
 			"persona": [
-				"style": mascot == nil ? "orb" : "mascot", "mascot": .string(mascot?.rawValue ?? "auto"), "color": "auto",
+				"style": mascot == nil ? "orb" : "mascot", "mascot": .string(mascot?.shape ?? "auto"), "color": "auto",
+				"finish": .string(mascot?.finish ?? "flat"), "mascotColor": "persona",
 			],
 			"model": [
 				"id": .string(agent?.modelId ?? "@cf/moonshotai/kimi-k2.6"), "fallbackId": "@cf/google/gemma-4-26b-a4b-it",
@@ -504,7 +505,7 @@ extension StubHareClient {
 			["value": "@cf/deepgram/flux", "label": "flux", "detail": .null],
 			["value": "openai/whisper-1", "label": "whisper-1", "detail": "Needs an active OpenAI key for this organization"],
 		]
-		let mascots: [JSONValue] = (["auto"] + PersonaMascot.allCases.map(\.rawValue)).map {
+		let mascots: [JSONValue] = (["auto"] + PersonaMascot.automaticShapes).map {
 			["value": .string($0), "label": .string($0.capitalized), "detail": .null]
 		}
 		let speakers: JSONValue = [
@@ -545,11 +546,19 @@ extension StubHareClient {
 				"model.sampling.temperature": field("Stepper", "model.sampling.temperature", "Temperature",
 					["min": 0, "max": 2, "step": 0.1, "scale": 1, "integer": false]),
 				"section-model-2": ["type": "Section", "props": ["title": "Agent", "footer": .null],
-					"children": ["name", "description", "persona.style", "persona.mascot"]],
+					"children": ["name", "description", "persona.style", "persona.mascot", "persona.finish", "persona.mascotColor"]],
 				"persona.style": field("Picker", "persona.style", "Avatar", ["options": [
 					["value": "orb", "label": "Orb", "detail": .null], ["value": "mascot", "label": "Mascot", "detail": .null],
 				]]),
-				"persona.mascot": field("Picker", "persona.mascot", "Mascot", ["options": .array(mascots)]),
+				"persona.mascot": field("Picker", "persona.mascot", "Mascot",
+					["options": .array(mascots), "searchable": true]),
+				"persona.finish": field("Picker", "persona.finish", "Mascot finish", ["options": [
+					["value": "flat", "label": "Flat"], ["value": "fluffy", "label": "Fluffy"], ["value": "clay", "label": "Clay"],
+					["value": "chrome", "label": "Chrome"],
+				]]),
+				"persona.mascotColor": field("Picker", "persona.mascotColor", "Mascot colour",
+					["options": [["value": "persona", "label": "Persona colour"], ["value": "own", "label": "The shape's own"]],
+						"customColor": true]),
 				"name": field("TextField", "name", "Name", ["multiline": false]),
 				"description": field("TextField", "description", "Description", ["multiline": true]),
 				"page-chat": ["type": "Page", "props": ["title": "Chat"], "children": ["section-chat-0"]],
