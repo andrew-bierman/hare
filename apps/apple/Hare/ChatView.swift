@@ -135,6 +135,9 @@ private struct AIDataSharingConsentSheet: View {
 		}
 		#if os(iOS)
 			.presentationDetents([.medium, .large])
+		#else
+			// A Mac sheet shrinks a list to one line, which hid the buttons.
+			.frame(width: 460, height: 400)
 		#endif
 	}
 }
