@@ -261,12 +261,7 @@ function PausedAgent(props: { orgId: string; agentId: string; name: string; canM
 				title={name}
 				leading={<AgentPersona look={look} state="asleep" className="size-8 shrink-0" />}
 			>
-				<Button asChild variant="outline" size="sm" className="max-sm:size-8 max-sm:px-0">
-					<Link to="/settings/$agentId" params={{ agentId }}>
-						<SettingsIcon />
-						<span className="sr-only sm:not-sr-only">Settings</span>
-					</Link>
-				</Button>
+				<SettingsLink agentId={agentId} />
 			</SiteHeader>
 			<Empty>
 				<EmptyHeader>
@@ -293,8 +288,20 @@ function PausedAgent(props: { orgId: string; agentId: string; name: string; canM
 	)
 }
 
+function SettingsLink({ agentId }: { agentId: string }) {
+	return (
+		<Button asChild variant="outline" size="sm" className="max-sm:size-8 max-sm:px-0">
+			<Link to="/settings/$agentId" params={{ agentId }}>
+				<SettingsIcon />
+				<span className="sr-only sm:not-sr-only">Settings</span>
+			</Link>
+		</Button>
+	)
+}
+
 function ChatError({ error, reset }: ErrorComponentProps) {
 	const { name } = useAgentInfo()
+	const { agentId } = Route.useParams()
 
 	if (isStaleDeployError(error)) {
 		return (
@@ -307,7 +314,9 @@ function ChatError({ error, reset }: ErrorComponentProps) {
 
 	return (
 		<>
-			<SiteHeader title={name} />
+			<SiteHeader title={name}>
+				<SettingsLink agentId={agentId} />
+			</SiteHeader>
 			<ConnectErrorView error={error} onRetry={reset} />
 		</>
 	)

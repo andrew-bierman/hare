@@ -107,7 +107,11 @@ describe('MCP output schemas tolerate fields added after a client cached tools/l
 		const schema = advertisedOutputSchema('getAgentDefinition')
 		// Simulate a client that cached tools/list before `tools.selfSettings` existed (#1218):
 		// drop the property from its copy of the schema, keep the rest.
-		const stale: any = structuredClone(schema)
+		const stale = structuredClone(schema) as {
+			properties: {
+				definition: { properties: { tools: { properties: Record<string, unknown> } } }
+			}
+		}
 		delete stale.properties.definition.properties.tools.properties.selfSettings
 		const validator = fromJsonSchema(stale as unknown as JsonSchemaType)
 		const result = await validator['~standard'].validate({
