@@ -179,7 +179,7 @@ final class SplitViewUITests: XCTestCase {
 
 /// Launches on the sample data at regular width, or skips on an iPhone.
 @MainActor
-private func launchSplitView(extraArguments: [String]) throws -> XCUIApplication {
+private func launchSplitView(extraArguments: [String] = []) throws -> XCUIApplication {
 	let app = launchSignedInApp(extraArguments: extraArguments)
 	do {
 		try skipUnlessRegularWidth(app)

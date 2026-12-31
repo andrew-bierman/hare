@@ -4,14 +4,14 @@ import Testing
 @testable import HareKit
 
 struct PersonaTests {
-	@Test func automaticColoursMatchTheWebHash() {
-		// Values computed from the TypeScript FNV-1a hash in packages/definition/src/persona.ts.
+	@Test func automaticColoursFollowTheSharedHashAndAreNeverGraphite() {
+		// The FNV-1a hash of packages/definition/src/persona.ts, over the colours after graphite.
 		let cases: [(agentID: String, color: PersonaColor)] = [
-			("agent-1", .indigo),
-			("agent-123", .graphite),
-			("test", .graphite),
-			("a", .rose),
-			("my-agent", .teal),
+			("agent-1", .rose),
+			("agent-123", .rose),
+			("test", .teal),
+			("a", .teal),
+			("my-agent", .indigo),
 			("123e4567-e89b-12d3-a456-426614174000", .amber),
 			("agent_42", .teal),
 		]
@@ -24,10 +24,11 @@ struct PersonaTests {
 		func resolve(_ definition: JSONValue?) -> PersonaColor {
 			PersonaColor.resolve(definition: definition, agentID: "agent-1")
 		}
-		#expect(resolve(["persona": ["color": "rose"]]) == .rose)
-		#expect(resolve(["persona": ["color": "auto"]]) == .indigo)
-		#expect(resolve(["persona": ["color": "not-a-colour"]]) == .indigo)
-		#expect(resolve(["name": "Hare"]) == .indigo)
-		#expect(resolve(nil) == .indigo)
+		#expect(resolve(["persona": ["color": "green"]]) == .green)
+		#expect(resolve(["persona": ["color": "graphite"]]) == .graphite)
+		#expect(resolve(["persona": ["color": "auto"]]) == .rose)
+		#expect(resolve(["persona": ["color": "not-a-colour"]]) == .rose)
+		#expect(resolve(["name": "Hare"]) == .rose)
+		#expect(resolve(nil) == .rose)
 	}
 }

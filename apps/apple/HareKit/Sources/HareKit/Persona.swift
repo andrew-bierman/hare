@@ -39,13 +39,15 @@ public enum PersonaColor: String, CaseIterable, Hashable, Sendable {
 		definition?["persona"]?["color"]?.string.flatMap(PersonaColor.init(rawValue:)) ?? automatic(agentID: agentID)
 	}
 
-	/// Picked from the agent id: FNV-1a over UTF-16 code units, exactly as the web picks.
+	/// Picked from the agent id: FNV-1a over UTF-16 code units, as the web hashes it. Graphite reads as
+	/// grey, so only a definition that names it gets it.
 	public static func automatic(agentID: String) -> PersonaColor {
 		var hash: UInt32 = 0x811c9dc5
 		for unit in "color:\(agentID)".utf16 {
 			hash = (hash ^ UInt32(unit)) &* 0x01000193
 		}
-		return allCases[Int(hash % UInt32(allCases.count))]
+		let hues = allCases.filter { $0 != .graphite }
+		return hues[Int(hash % UInt32(hues.count))]
 	}
 }
 

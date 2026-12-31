@@ -45,6 +45,8 @@ struct CallSheet: View {
 	@Environment(AppModel.self) private var app
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
+	@State private var detent = PresentationDetent.large
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
 	/// Set once the measured width crosses the split threshold, so resizing does not update it every step.
 	@State private var measuredSplitLayout: Bool?
@@ -111,7 +113,7 @@ struct CallSheet: View {
 			// Keep vertical bar chrome off the transcript.
 			.duoDisablesVerticalToolbar()
 		}
-		.presentationDetents([.medium, .large])
+		.presentationDetents([.medium, .large], selection: $detent)
 	}
 
 	/// Starts from the size class so the first frame picks the right layout, then follows the measured
@@ -125,13 +127,20 @@ struct CallSheet: View {
 		#endif
 	}
 
-	/// iPhone and narrow sheets: one scrolling column with the controls in a bottom inset, unchanged.
+	/// iPhone and narrow sheets: the transcript scrolls above the persona and the call controls, so the
+	/// persona never slides under the sheet's header. At accessibility sizes it scrolls with the transcript.
 	private var compactLayout: some View {
-		transcriptScroll(includingStatus: true)
+		let statusScrolls = dynamicTypeSize.isAccessibilitySize
+		return transcriptScroll(includingStatus: statusScrolls)
 			.safeAreaInset(edge: .bottom) {
-				controls
-					.padding()
-					.background(.bar)
+				VStack(spacing: HareSpacing.md) {
+					if !statusScrolls {
+						statusRows(personaSize: 96)
+					}
+					controls
+				}
+				.padding()
+				.background(.bar)
 			}
 	}
 
@@ -177,7 +186,7 @@ struct CallSheet: View {
 
 	private var sidePanelContent: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.lg) {
-			statusRows
+			statusRows(personaSize: 140)
 			Spacer(minLength: 0)
 			controls
 		}
@@ -188,7 +197,7 @@ struct CallSheet: View {
 		ScrollView {
 			LazyVStack(alignment: .leading, spacing: HareSpacing.md) {
 				if includingStatus {
-					statusRows
+					statusRows(personaSize: 96)
 				}
 				transcriptRows
 			}
@@ -209,10 +218,10 @@ struct CallSheet: View {
 	}
 
 	@ViewBuilder
-	private var statusRows: some View {
+	private func statusRows(personaSize: CGFloat) -> some View {
 		VStack(spacing: HareSpacing.sm) {
 			AgentPersonaView(
-				agentID: app.activeCall?.agent.id ?? agentName, state: personaState, size: 140, animated: true,
+				agentID: app.activeCall?.agent.id ?? agentName, state: personaState, size: personaSize, animated: true,
 				label: agentName)
 			Text(statusText)
 				.font(HareTypography.headline)
@@ -302,6 +311,7 @@ struct CallSheet: View {
 				}
 			}
 		}
+		.labelStyle(CallControlLabelStyle())
 		.hareSensoryFeedback(.selection, trigger: voice.isMuted)
 		.hareSensoryFeedback(.impact, trigger: voice.phase)
 	}
@@ -338,6 +348,18 @@ struct CallSheet: View {
 			case .thinking: return "Thinking…"
 			case .listening, .idle: return "Listening"
 			}
+		}
+	}
+}
+
+/// Icon over title, so three controls fit across a phone without breaking a word.
+private struct CallControlLabelStyle: LabelStyle {
+	func makeBody(configuration: Configuration) -> some View {
+		VStack(spacing: HareSpacing.xs) {
+			configuration.icon
+			configuration.title
+				.lineLimit(1)
+				.minimumScaleFactor(0.8)
 		}
 	}
 }
