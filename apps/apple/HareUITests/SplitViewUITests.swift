@@ -132,6 +132,25 @@ final class SplitViewUITests: XCTestCase {
 		#endif
 	}
 
+	#if os(iOS)
+	/// The "/" menu floats over the thread: a tap on a skill must reach it, not the thread behind.
+	@MainActor
+	func testSkillMenuTakesTapsOverTheThread() throws {
+		let app = try launchSplitView()
+		defer { app.terminate() }
+
+		openAgentBesideList(named: "Assistant", in: app)
+		let composer = waitForMessageComposer(in: app)
+		focusAndType("/week", into: composer, in: app)
+		let skill = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Weekly Status")).firstMatch
+		XCTAssertTrue(skill.waitForExistence(timeout: 8), "Typing / should offer matching skills")
+		skill.tap()
+		let filled = XCTNSPredicateExpectation(
+			predicate: NSPredicate(format: "value BEGINSWITH %@", "/weekly-status"), object: composer)
+		XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: 5), .completed, "Tapping a skill should fill it in")
+	}
+	#endif
+
 	@MainActor
 	func testAgentSettingsSaveBesideTheChat() throws {
 		let app = try launchSplitView()
