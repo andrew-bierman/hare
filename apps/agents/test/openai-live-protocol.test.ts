@@ -77,6 +77,26 @@ describe('openai-live-protocol', () => {
 		expect(resampled[1]).toBe(667)
 		expect(resampled[2]).toBe(1000)
 
+		// Verify odd, even, negative, full-scale, and 20ms (320-sample) chunks match exact linear interpolation.
+		for (const length of [1, 2, 3, 4, 5, 319, 320]) {
+			const pcm = new Int16Array(length)
+			for (let i = 0; i < length; i++) {
+				pcm[i] = i % 3 === 0 ? -32768 + ((i * 211) % 65535) : 32767 - ((i * 197) % 65535)
+			}
+			const actual = new Int16Array(resample16kTo24k(pcm.buffer))
+			const expectedLen = Math.floor((length * 3) / 2)
+			expect(actual.length).toBe(expectedLen)
+			for (let i = 0; i < expectedLen; i++) {
+				const idx = Math.floor((i * 2) / 3)
+				const s0 = pcm[idx]
+				const s1 = idx < length - 1 ? pcm[idx + 1] : s0
+				const rem = (i * 2) % 3
+				const expected =
+					rem === 0 ? s0 : rem === 2 ? Math.round((s0 + s1 * 2) / 3) : Math.round((s0 * 2 + s1) / 3)
+				expect(actual[i]).toBe(expected)
+			}
+		}
+
 		const append = JSON.parse(openaiAudioAppendFrame(input))
 		expect(append.type).toBe('input_audio_buffer.append')
 		expect(Buffer.from(append.audio, 'base64').byteLength).toBe(6)

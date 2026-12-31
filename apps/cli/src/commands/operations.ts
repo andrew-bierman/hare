@@ -44,16 +44,19 @@ function access({ annotations }: Operation) {
 /** The operation as named, or the closest thing to a correction. */
 function findOperation(operations: readonly Operation[], name: string) {
 	const lower = name.toLowerCase()
-	const found =
-		operations.find((op) => op.name === name) ??
-		operations.find((op) => op.name.toLowerCase() === lower.replaceAll('-', ''))
-	if (found) return found
-	const close = operations.filter((op) => op.name.toLowerCase().includes(lower)).slice(0, 5)
+	const compact = lower.replaceAll('-', '')
+	let normalizedMatch: Operation | undefined
+	const close: string[] = []
+	for (const op of operations) {
+		if (op.name === name) return op
+		const opLower = op.name.toLowerCase()
+		if (!normalizedMatch && opLower === compact) normalizedMatch = op
+		if (close.length < 5 && opLower.includes(lower)) close.push(op.name)
+	}
+	if (normalizedMatch) return normalizedMatch
 	throw usageError(
 		`There is no operation "${name}".`,
-		close.length > 0
-			? `Did you mean ${close.map((op) => op.name).join(', ')}?`
-			: 'Run `hare ops` to list them.',
+		close.length > 0 ? `Did you mean ${close.join(', ')}?` : 'Run `hare ops` to list them.',
 	)
 }
 
@@ -102,15 +105,16 @@ hare ops lists the operations, and hare call <operation> --help shows one's fiel
 		// The fields are only known once the server has listed them, and so is which server to ask.
 		await withApi(ctx, serverFlag(rest), async (api) => {
 			const operation = findOperation(await api.operations(), name)
-			const { own, input: flags } = parseOperationArgs(operation, rest)
+			const fields = operationFields(operation)
+			const { own, input: flags } = parseOperationArgs(operation, rest, fields)
 			if (own.help) return printOperation(ctx.io, operation)
 			const input: Record<string, unknown> = {
 				...(own.args === undefined ? {} : await readArgs(ctx.io, own.args)),
 				...flags,
 			}
-			const takesOrg = operationFields(operation).some((field) => field.name === 'orgId')
+			const takesOrg = fields.some((field) => field.name === 'orgId')
 			if (takesOrg) input.orgId ??= own.org ?? (await api.organizationId())
-			requireFields(operation, input)
+			requireFields(operation, input, fields)
 			if (operation.annotations?.destructiveHint && !own.yes) {
 				if (!ctx.io.interactive) {
 					throw usageError(`${operation.name} is destructive. Pass --yes to run it.`)

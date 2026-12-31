@@ -37,9 +37,9 @@ const OWN_FLAGS = {
 	yes: { type: 'boolean', short: 'y' },
 } as const
 const RESERVED = new Set([...Object.keys(OWN_FLAGS), 'server', 'json', 'help'])
+const CAMEL_TO_KEBAB_RE = /([a-z0-9])([A-Z])/g
 
-export const flagName = (field: string) =>
-	field.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+export const flagName = (field: string) => field.replace(CAMEL_TO_KEBAB_RE, '$1-$2').toLowerCase()
 
 const typesOf = ({ type }: JsonSchema) => (Array.isArray(type) ? type : type ? [type] : [])
 
@@ -122,35 +122,55 @@ function fieldValue(field: Field, raw: FlagValues[string]): unknown {
 
 /** Accepts a field's own name (`--agentId`) and an explicit boolean (`--paused=false`) as well. */
 function normalize(argv: readonly string[], fields: readonly Field[]) {
-	const byName = new Map(
-		fields.flatMap((field) => [[field.name, field] as const, [field.flag, field]]),
-	)
+	const byName = new Map<string, Field>()
+	for (const field of fields) {
+		byName.set(field.name, field)
+		byName.set(field.flag, field)
+	}
 	const end = argv.indexOf('--')
-	return argv.map((arg, index) => {
-		if (!arg.startsWith('--') || arg === '--' || (end !== -1 && index > end)) return arg
-		const [, name, value] = /^--([^=]+)(?:=([\s\S]*))?$/.exec(arg) ?? []
-		const field = byName.get(name)
-		if (!field || RESERVED.has(field.flag)) return arg
-		if (field.kind === 'boolean' && (value === 'true' || value === 'false')) {
-			return value === 'true' ? `--${field.flag}` : `--no-${field.flag}`
+	const out = new Array<string>(argv.length)
+	for (let index = 0; index < argv.length; index++) {
+		const arg = argv[index]
+		if (!arg.startsWith('--') || arg === '--' || (end !== -1 && index > end)) {
+			out[index] = arg
+			continue
 		}
-		return value === undefined ? `--${field.flag}` : `--${field.flag}=${value}`
-	})
+		const eq = arg.indexOf('=')
+		const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq)
+		const value = eq === -1 ? undefined : arg.slice(eq + 1)
+		const field = name ? byName.get(name) : undefined
+		if (!field || RESERVED.has(field.flag)) {
+			out[index] = arg
+			continue
+		}
+		if (field.kind === 'boolean' && (value === 'true' || value === 'false')) {
+			out[index] = value === 'true' ? `--${field.flag}` : `--no-${field.flag}`
+		} else {
+			out[index] = value === undefined ? `--${field.flag}` : `--${field.flag}=${value}`
+		}
+	}
+	return out
 }
 
 /** Reads one operation's input from flags, on top of the object given by `--args`. */
-export function parseOperationArgs(operation: Operation, argv: readonly string[]) {
-	const fields = operationFields(operation)
-	const settable = fields.filter((field) => !RESERVED.has(field.flag))
+export function parseOperationArgs(
+	operation: Operation,
+	argv: readonly string[],
+	precomputedFields?: readonly Field[],
+) {
+	const fields = precomputedFields ?? operationFields(operation)
+	const settable: Field[] = []
+	const optionDefs: Record<string, { type: 'boolean' } | { type: 'string'; multiple: boolean }> = {}
+	for (const field of fields) {
+		if (RESERVED.has(field.flag)) continue
+		settable.push(field)
+		optionDefs[field.flag] =
+			field.kind === 'boolean'
+				? { type: 'boolean' }
+				: { type: 'string', multiple: field.kind === 'array' }
+	}
 	const { values, positionals } = parseFlags(normalize(argv, settable), {
-		...Object.fromEntries(
-			settable.map((field) => [
-				field.flag,
-				field.kind === 'boolean'
-					? { type: 'boolean' as const }
-					: { type: 'string' as const, multiple: field.kind === 'array' },
-			]),
-		),
+		...optionDefs,
 		...OWN_FLAGS,
 	})
 	if (positionals.length > 0) {
@@ -160,6 +180,11 @@ export function parseOperationArgs(operation: Operation, argv: readonly string[]
 		)
 	}
 	const flags = values as FlagValues
+	const input: Record<string, unknown> = {}
+	for (const field of settable) {
+		const raw = flags[field.flag]
+		if (raw !== undefined) input[field.name] = fieldValue(field, raw)
+	}
 	return {
 		own: {
 			args: flags.args as string | undefined,
@@ -168,12 +193,7 @@ export function parseOperationArgs(operation: Operation, argv: readonly string[]
 			help: flags.help === true,
 			json: flags.json === true,
 		},
-		input: Object.fromEntries(
-			settable.flatMap((field) => {
-				const raw = flags[field.flag]
-				return raw === undefined ? [] : [[field.name, fieldValue(field, raw)]]
-			}),
-		),
+		input,
 	}
 }
 
@@ -186,13 +206,19 @@ export function parseArgsObject(text: string): Record<string, unknown> {
 	return value as Record<string, unknown>
 }
 
-export function requireFields(operation: Operation, input: Record<string, unknown>) {
-	const missing = operationFields(operation).filter(
-		(field) => field.required && input[field.name] === undefined,
-	)
+export function requireFields(
+	operation: Operation,
+	input: Record<string, unknown>,
+	precomputedFields?: readonly Field[],
+) {
+	const fields = precomputedFields ?? operationFields(operation)
+	const missing: string[] = []
+	for (const field of fields) {
+		if (field.required && input[field.name] === undefined) missing.push(`--${field.flag}`)
+	}
 	if (missing.length === 0) return
 	throw usageError(
-		`${operation.name} needs ${missing.map((field) => `--${field.flag}`).join(', ')}.`,
+		`${operation.name} needs ${missing.join(', ')}.`,
 		`See \`hare call ${operation.name} --help\`.`,
 	)
 }

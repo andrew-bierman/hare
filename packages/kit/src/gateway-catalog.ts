@@ -16,6 +16,7 @@ import {
 } from './catalog-helpers'
 
 const GATEWAY_MODEL_ID_PATTERN = /^(?!dynamic\/)[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*$/
+const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/
 
 /** Whether `id` is an AI Gateway catalog model id (`<author>/<model>`, never `@...` or `dynamic/...`). */
 export function isGatewayModelId(id: string): boolean {
@@ -189,7 +190,13 @@ function customProviderPrice(rule: GatewayCustomProviderPrice): ModelPrice | nul
 	const output = perMillion(rule.outputPerToken)
 	const cachedInput =
 		rule.cachedInputPerToken === null ? input : perMillion(rule.cachedInputPerToken)
-	const priced = [input, cachedInput, output].every((usd) => Number.isFinite(usd) && usd >= 1e-6)
+	const priced =
+		Number.isFinite(input) &&
+		input >= 1e-6 &&
+		Number.isFinite(cachedInput) &&
+		cachedInput >= 1e-6 &&
+		Number.isFinite(output) &&
+		output >= 1e-6
 	return priced ? { input, cachedInput, output, cacheWrite: null } : null
 }
 
@@ -206,7 +213,8 @@ export function customProviderModels(options: {
 	providers: readonly GatewayCustomProvider[]
 	prices: readonly GatewayCustomProviderPrice[]
 }): CatalogModel[] {
-	const providersById = new Map(options.providers.map((provider) => [provider.id, provider]))
+	const providersById = new Map<string, GatewayCustomProvider>()
+	for (const provider of options.providers) providersById.set(provider.id, provider)
 	// Store the sole rule per `(providerId, model)`, or `null` once a duplicate makes it ambiguous.
 	const rulesByModel = new Map<string, GatewayCustomProviderPrice | null>()
 	for (const rule of options.prices) {
@@ -250,7 +258,8 @@ export function withCustomProviderModels(
 	models: CatalogModel[],
 	custom: CatalogModel[],
 ): CatalogModel[] {
-	const byId = new Map(models.map((model) => [model.id, model]))
+	const byId = new Map<string, CatalogModel>()
+	for (const model of models) byId.set(model.id, model)
 	for (const model of custom) {
 		const listed = byId.get(model.id)
 		if (!listed) byId.set(model.id, model)
@@ -368,6 +377,7 @@ export function parseGatewayCatalog(raw: unknown): CatalogModel[] {
 			fcProp !== undefined ? flag(fcProp) : caps ? caps.includes('function_calling') : true
 		const maxOutput = amount(props.get('max_output_tokens') ?? entry.max_output_tokens)
 		const price = gatewayPriceOf(entry, props)
+		const structuredOutputProp = props.get('structured_output') ?? entry.structured_output
 		models.push({
 			id,
 			label: typeof entry.label === 'string' && entry.label ? entry.label : labelFor(id),
@@ -380,8 +390,8 @@ export function parseGatewayCatalog(raw: unknown): CatalogModel[] {
 			supportsVision:
 				flag(props.get('vision') ?? entry.vision) || (caps?.includes('vision') ?? false),
 			supportsStructuredOutput:
-				(props.get('structured_output') ?? entry.structured_output) !== undefined
-					? flag(props.get('structured_output') ?? entry.structured_output)
+				structuredOutputProp !== undefined
+					? flag(structuredOutputProp)
 					: (caps?.includes('structured_output') ?? false) || supportsStructuredOutput(id),
 			supportsReasoning:
 				flag(props.get('reasoning') ?? entry.reasoning) ||
@@ -389,7 +399,7 @@ export function parseGatewayCatalog(raw: unknown): CatalogModel[] {
 				(caps?.includes('reasoning') ?? false),
 			cacheWrite: price?.cacheWrite ?? null,
 			deprecationDate:
-				typeof deprecation === 'string' && /^\d{4}-\d{2}-\d{2}/.test(deprecation)
+				typeof deprecation === 'string' && ISO_DATE_PREFIX_RE.test(deprecation)
 					? deprecation.slice(0, 10)
 					: null,
 			requiresWorkersPaid: false,
