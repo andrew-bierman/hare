@@ -184,6 +184,8 @@ struct HomeView: View {
 					AgentRow(agent: agent)
 						.equatable()
 				}
+				.accessibilityLabel(agent.name)
+				.accessibilityValue(agent.modelId ?? "No version yet")
 				.agentActions(
 					agent,
 					settings: $settingsAgent,
