@@ -254,6 +254,48 @@ jobs:
       - name: Run unit tests
         run: bun run test
 
+  # Layout needs a real browser, which neither workerd nor jsdom has. See apps/web/test/components.
+  component-overflow:
+    name: Component Overflow
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock*') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install headless Chromium
+        working-directory: apps/web
+        run: bunx playwright install --with-deps --only-shell chromium
+
+      - name: Run component overflow tests
+        working-directory: apps/web
+        run: bun run test:components
+
   e2e-hare-web:
     name: E2E (hare-web ${{ matrix.shard }}/4)
     needs: [changes]
@@ -500,7 +542,8 @@ jobs:
     name: Test Status
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, lint, typecheck, unit-tests, e2e-hare-web, ios-e2e, apple-platforms]
+    needs:
+      [changes, lint, typecheck, unit-tests, component-overflow, e2e-hare-web, ios-e2e, apple-platforms]
     if: always()
     steps:
       - name: Check all required jobs succeeded
@@ -516,6 +559,7 @@ jobs:
             "lint:${{ needs.lint.result }}" \
             "typecheck:${{ needs.typecheck.result }}" \
             "unit-tests:${{ needs.unit-tests.result }}" \
+            "component-overflow:${{ needs.component-overflow.result }}" \
             "e2e-hare-web:${{ needs.e2e-hare-web.result }}" \
             "ios-e2e:${{ needs.ios-e2e.result }}" \
             "apple-platforms:${{ needs.apple-platforms.result }}"; do
@@ -526,7 +570,7 @@ jobs:
                 echo "$name skipped (${EVENT_NAME}; runs after merge)."
                 continue
               fi
-              if [[ ( "$name" == "typecheck" || "$name" == "unit-tests" ) && "$WEB_CHANGED" == "false" ]]; then
+              if [[ ( "$name" == "typecheck" || "$name" == "unit-tests" || "$name" == "component-overflow" ) && "$WEB_CHANGED" == "false" ]]; then
                 echo "$name skipped (no web/package/config changes)."
                 continue
               fi

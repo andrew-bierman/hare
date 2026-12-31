@@ -52,6 +52,9 @@ from a shell.
 
 - Vitest runs inside `workerd`. Tests sit in `apps/*/test`, `packages/*/test` or beside the source as
   `*.test.ts`.
+- Component layout runs in real Chromium: `bun run --cwd apps/web test:components`. Every file in
+  `apps/web/src/components` needs a fixture in `apps/web/test/components/fixtures`, or a reason in
+  `exclusions.ts`. Fix a new overflow; `known-failures.ts` only shrinks.
 - Playwright drives the real web app against both Workers and a local D1. Only outside
   services are stubbed, in [`apps/agents/test/worker.ts`](apps/agents/test/worker.ts): models,
   speech, web search and the browser. [`stub.ts`](apps/agents/test/stub.ts) lists the prompts the stub
