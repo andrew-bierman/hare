@@ -256,27 +256,29 @@ private struct ChatThread: View {
 						} else if session.status == .connected, session.hasThread, !session.isBusy {
 							// Scrolls when large text or a short window leaves no room.
 							ScrollView {
-								ContentUnavailableView {
-									Label {
+								// The persona sits above, not in the label's icon: on iPhone the icon slot never draws it.
+								VStack(spacing: 0) {
+									AgentPersonaView(agentID: agent.id, size: 128, animated: true)
+									ContentUnavailableView {
 										Text("Say hi to \(agentName)")
-									} icon: {
-										AgentPersonaView(agentID: agent.id, size: 128, animated: true)
-									}
-								} description: {
-									Text("Type a message below or pick a starter.")
-								} actions: {
-									HareAISuggestionsBar(
-										suggestions: hareDefaultPromptSuggestions(agentName: agentName),
-										layout: .wrapping
-									) { suggestion in
-										session.draft = suggestion.prompt
-										if aiConsentAcknowledged, session.canSendDraft {
-											Task { await session.send() }
+											.font(HareTypography.title3.bold())
+									} description: {
+										Text("Type a message below or pick a starter.")
+									} actions: {
+										HareAISuggestionsBar(
+											suggestions: hareDefaultPromptSuggestions(agentName: agentName),
+											layout: .wrapping
+										) { suggestion in
+											session.draft = suggestion.prompt
+											if aiConsentAcknowledged, session.canSendDraft {
+												Task { await session.send() }
+											}
 										}
+										.equatable()
+										.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 									}
-									.equatable()
-									.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 								}
+								.frame(maxWidth: .infinity)
 							}
 							.defaultScrollAnchor(.center, for: .alignment)
 						} else if session.status != .connected, let error = session.connectionError {
