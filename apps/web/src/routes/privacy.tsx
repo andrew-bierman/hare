@@ -158,9 +158,9 @@ function PrivacyPage() {
 					</CardHeader>
 					<CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
 						<p>
-							Chat and voice data is sent to third-party providers when you send a message or start a
-							call. Hare for iPhone, iPad, and Mac says so under Account. Organization administrators
-							control which models and voice providers an agent uses.
+							Chat and voice data is sent to third-party providers when you send a message or start
+							a call. Hare for iPhone, iPad, and Mac says so under Account. Organization
+							administrators control which models and voice providers an agent uses.
 						</p>
 						<p>
 							We keep your information while your account is active so the service works as you

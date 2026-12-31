@@ -157,9 +157,7 @@ describe('destructive confirmation dialogs', () => {
 		await page.getByRole('button', { name: 'Revoke' }).click()
 		const dialog = page.getByRole('dialog')
 		await expect.element(dialog).toBeVisible()
-		await expect
-			.element(dialog.getByRole('heading', { name: new RegExp(LONG_NAME) }))
-			.toBeVisible()
+		await expect.element(dialog.getByRole('heading', { name: new RegExp(LONG_NAME) })).toBeVisible()
 		expect(onRevoke).not.toHaveBeenCalled()
 
 		await expectNoDialogOverflow()
@@ -207,9 +205,7 @@ describe('destructive confirmation dialogs', () => {
 		await page.getByRole('button', { name: 'Suspend' }).click()
 		const dialog = page.getByRole('dialog')
 		await expect.element(dialog).toBeVisible()
-		await expect
-			.element(dialog.getByRole('heading', { name: 'Suspend Acme Corp?' }))
-			.toBeVisible()
+		await expect.element(dialog.getByRole('heading', { name: 'Suspend Acme Corp?' })).toBeVisible()
 		expect(onToggleSuspend).not.toHaveBeenCalled()
 
 		await expectNoDialogOverflow()
