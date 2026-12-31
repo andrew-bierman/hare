@@ -2,14 +2,14 @@ import HareKit
 import HareUI
 import SwiftUI
 
-/// Who the agent is: the AI Elements Persona orb in the agent's colour, as the web draws it. Large and
-/// moving in an empty chat and in calls, small and still everywhere else. A dot of the same colour
+/// Who the agent is: the AI Elements Persona orb in the agent's colour, as the web draws it. Large in an
+/// empty chat and in calls, small elsewhere, and moving only while a large one has something to show. A dot of the same colour
 /// stands in while the orb loads or when it cannot.
 struct AgentPersonaView: View {
 	let agentID: Agent.ID
 	var state: PersonaState = .idle
 	let size: CGFloat
-	/// Keep moving; only where the persona is large.
+	/// May move; only where the persona is large. An idle one still settles to a held frame.
 	var animated = false
 	/// Names the persona for VoiceOver; decorative when nil.
 	var label: String?
@@ -20,7 +20,8 @@ struct AgentPersonaView: View {
 	private var color: PersonaColor { model.personaColor(for: agentID) }
 
 	private var isStill: Bool {
-		!animated || reduceMotion || scenePhase != .active || state == .asleep || state == .error
+		// A looping idle orb keeps the app busy enough that taps on an empty chat's Send miss.
+		!animated || reduceMotion || scenePhase != .active || state == .idle || state == .asleep || state == .error
 	}
 
 	var body: some View {
