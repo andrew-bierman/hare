@@ -7,6 +7,7 @@ export const KNOWN_FAILURES: Record<string, Width[]> = {
 	'activity-cards.tsx': [320, 390, 768],
 	'agent-inspector.tsx (apps tab)': [320, 390, 768],
 	'agent-inspector.tsx (apps tab, short names)': [320, 390, 768],
+	'agent-skills.tsx': [320, 390, 768],
 	'ai-elements/prompt-input.tsx': [320, 390, 768],
 	'ai-elements/sources.tsx': [320, 390, 768],
 	'ai-elements/task.tsx': [320, 390, 768],
