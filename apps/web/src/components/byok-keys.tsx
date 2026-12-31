@@ -54,7 +54,9 @@ function errorMessage(error: unknown, form?: ByokKeyFormState): string {
 function KeyEndpoint({ baseUrl }: { baseUrl: string }) {
 	const gateway = parseCloudflareGatewayUrl(baseUrl)
 	if (!gateway) {
-		return <span className="font-mono text-xs text-muted-foreground">{baseUrl}</span>
+		return (
+			<span className="min-w-0 font-mono text-xs text-muted-foreground break-all">{baseUrl}</span>
+		)
 	}
 	return (
 		<>
@@ -152,7 +154,7 @@ const ByokKeysList = memo(function ByokKeysList({
 							{key.verifiedAt ? (
 								<span className="text-xs text-muted-foreground">Verified</span>
 							) : null}
-							<span className="ml-auto flex gap-2">
+							<span className="ml-auto flex flex-wrap justify-end gap-2">
 								<Button
 									type="button"
 									variant="outline"
@@ -274,7 +276,7 @@ export function ByokKeysCardView({
 					onChange={(patch) => onFormChange?.(patch)}
 					onSubmit={() => onSubmit?.()}
 				/>
-				<Field orientation="horizontal">
+				<Field orientation="horizontal" className="flex-wrap">
 					<Button type="button" disabled={locked} onClick={() => onSubmit?.()}>
 						{submitting && <Spinner />}
 						{rotating ? 'Rotate key' : 'Add key'}

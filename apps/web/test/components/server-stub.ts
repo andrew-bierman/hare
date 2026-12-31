@@ -23,3 +23,7 @@ export function getApi(): never {
 export function getAuth(): never {
 	throw new Error('Auth only runs on the server.')
 }
+
+export function getCookie(): undefined {
+	return undefined
+}

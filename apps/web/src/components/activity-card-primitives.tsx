@@ -92,7 +92,9 @@ export function Row({
 		<li className="flex items-center gap-3 py-2.5 text-sm">
 			{icon}
 			<div className="min-w-0 flex-1">
-				<div className="truncate font-medium">{title}</div>
+				<div className="truncate font-medium" title={typeof title === 'string' ? title : undefined}>
+					{title}
+				</div>
 				<div className="line-clamp-2 text-muted-foreground wrap-anywhere">{detail}</div>
 			</div>
 			{hasValue || hasNote ? (
@@ -113,7 +115,12 @@ export const AgentLink = memo(function AgentLink({
 	agentName: string
 }) {
 	return (
-		<Link to="/chat/$agentId" params={{ agentId }} className="hover:underline">
+		<Link
+			to="/chat/$agentId"
+			params={{ agentId }}
+			title={agentName}
+			className="block truncate hover:underline"
+		>
 			{agentName}
 		</Link>
 	)

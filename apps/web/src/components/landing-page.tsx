@@ -252,7 +252,7 @@ function PricingSection({ data }: { data: Extract<LandingData, { launched: true 
 										{index > 0 ? <Separator /> : null}
 										<div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center">
 											<div className="min-w-0">
-												<div className="font-medium">{model.label}</div>
+												<div className="font-medium wrap-anywhere">{model.label}</div>
 												<div className="break-all text-xs text-muted-foreground">{model.id}</div>
 											</div>
 											<div className="text-sm text-muted-foreground sm:text-right">
@@ -282,7 +282,7 @@ function PricingSection({ data }: { data: Extract<LandingData, { launched: true 
 										<div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center">
 											<div className="min-w-0">
 												<div className="flex flex-wrap items-center gap-2">
-													<span className="font-medium">{model.label}</span>
+													<span className="font-medium wrap-anywhere">{model.label}</span>
 													<Badge variant="outline">{model.kind.toUpperCase()}</Badge>
 												</div>
 												<div className="break-all text-xs text-muted-foreground">{model.id}</div>
