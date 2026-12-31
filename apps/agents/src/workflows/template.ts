@@ -23,13 +23,17 @@ function readOwnSegment(current: unknown, key: string): unknown {
 
 /** Reads a dot path from JSON-like data. Own properties and array indexes only, so prototypes stay out of reach. */
 export function getPath({ value, path }: { value: unknown; path: string }): unknown {
-	if (!path.includes('.')) return readOwnSegment(value, path)
+	let dot = path.indexOf('.')
+	if (dot === -1) return readOwnSegment(value, path)
 	let current = value
-	for (const key of path.split('.')) {
+	let start = 0
+	for (;;) {
+		const key = dot === -1 ? path.slice(start) : path.slice(start, dot)
 		current = readOwnSegment(current, key)
-		if (current === undefined) return undefined
+		if (current === undefined || dot === -1) return current
+		start = dot + 1
+		dot = path.indexOf('.', start)
 	}
-	return current
 }
 
 /** Cuts to `limit` UTF-16 units, dropping one more rather than splitting a surrogate pair. */

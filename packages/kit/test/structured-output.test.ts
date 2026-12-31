@@ -243,6 +243,40 @@ describe('buildStructuredOutput & runtime validation', () => {
 		})
 	})
 
+	it('preserves schema properties literally named __proto__ when rebasing array items', async () => {
+		const properties: Record<string, unknown> = {}
+		Object.defineProperty(properties, '__proto__', {
+			value: { type: 'string' },
+			enumerable: true,
+			writable: true,
+			configurable: true,
+		})
+		const schema = {
+			type: 'array' as const,
+			items: {
+				type: 'object' as const,
+				properties,
+				additionalProperties: false,
+			},
+		}
+		expect(validateResponseSchema(schema).ok).toBe(true)
+		const out = buildStructuredOutput(schema)
+		const format = await out.responseFormat
+		expect(format?.type).toBe('json')
+		if (format?.type !== 'json' || !format.schema || typeof format.schema !== 'object') {
+			throw new Error('expected JSON schema response format')
+		}
+		const rootProperties = format.schema.properties as Record<string, unknown>
+		const elements = rootProperties.elements as {
+			items?: { properties?: Record<string, unknown> }
+		}
+		expect(Object.getOwnPropertyDescriptor(elements.items?.properties, '__proto__')?.value).toEqual(
+			{
+				type: 'string',
+			},
+		)
+	})
+
 	it('validateStructuredValue reports invalid paths and reuses compiled validators across calls', () => {
 		const schema = {
 			type: 'object',

@@ -60,14 +60,31 @@ function mapVoiceModels(
 	rows: Awaited<ReturnType<typeof offeredModels>>,
 	markupBps: number,
 ): PricedVoiceModel[] {
-	return rows.flatMap((row) => {
-		if (!row.price) return []
-		const price = Object.fromEntries(
-			Object.entries(row.price).map(([unit, raw]) => [unit, applyMarkup(raw, markupBps)]),
-		)
-		if (Object.keys(price).length === 0) return []
-		return [{ id: row.id, label: row.label, kind, price }]
-	})
+	const models: PricedVoiceModel[] = []
+	for (const row of rows) {
+		const rawPrice = row.price
+		if (!rawPrice) continue
+		const price: Record<string, number> = {}
+		let hasEntries = false
+		for (const unit in rawPrice) {
+			if (!Object.hasOwn(rawPrice, unit)) continue
+			const markedUp = applyMarkup(rawPrice[unit], markupBps)
+			// Assignment would trigger Object.prototype.__proto__ for a unit with that name.
+			if (unit === '__proto__') {
+				Object.defineProperty(price, unit, {
+					value: markedUp,
+					enumerable: true,
+					writable: true,
+					configurable: true,
+				})
+			} else {
+				price[unit] = markedUp
+			}
+			hasEntries = true
+		}
+		if (hasEntries) models.push({ id: row.id, label: row.label, kind, price })
+	}
+	return models
 }
 
 export async function loadLandingData(options: {
@@ -79,23 +96,23 @@ export async function loadLandingData(options: {
 	const markupBps = DEFAULT_MARKUP_BPS
 	const { chat: chatRows, tts: ttsRows, stt: sttRows } = await offeredModelsByKind(options.db)
 
-	const chat: PricedChatModel[] = chatRows.flatMap((row) => {
-		if (!row.price || row.price.input === undefined || row.price.output === undefined) return []
-		return [
-			{
-				id: row.id,
-				label: row.label,
-				kind: 'chat' as const,
-				price: {
-					input: applyMarkup(row.price.input, markupBps),
-					...(row.price.cachedInput !== undefined
-						? { cachedInput: applyMarkup(row.price.cachedInput, markupBps) }
-						: {}),
-					output: applyMarkup(row.price.output, markupBps),
-				},
+	const chat: PricedChatModel[] = []
+	for (const row of chatRows) {
+		const rawPrice = row.price
+		if (!rawPrice || rawPrice.input === undefined || rawPrice.output === undefined) continue
+		chat.push({
+			id: row.id,
+			label: row.label,
+			kind: 'chat',
+			price: {
+				input: applyMarkup(rawPrice.input, markupBps),
+				...(rawPrice.cachedInput !== undefined
+					? { cachedInput: applyMarkup(rawPrice.cachedInput, markupBps) }
+					: {}),
+				output: applyMarkup(rawPrice.output, markupBps),
 			},
-		]
-	})
+		})
+	}
 
 	return {
 		launched: true,
