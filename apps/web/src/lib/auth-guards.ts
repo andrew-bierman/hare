@@ -12,10 +12,35 @@ import { APIError } from 'better-auth/api'
 import { type Auth, createAuth } from './auth'
 
 let cached: Auth | undefined
-/** The Better Auth instance for this Worker (env is fixed per isolate). */
-export function getAuth() {
-	cached ??= createAuth(env, { waitUntil })
-	return cached
+let contextSettled = false
+/**
+ * The Better Auth instance for this Worker (env is fixed per isolate).
+ *
+ * `createAuth` starts an async init whose promise (`$context`) is created inside whichever
+ * request first calls this. On Workers, a promise created by a request that ended before it
+ * settled can never settle, so awaiting it in a later request throws "This promise was
+ * created by a request that has since ended" — every auth call in the isolate then 500s.
+ * Only reuse an instance whose init has settled; an unsettled one (aborted first request,
+ * or a concurrent request still in flight) is replaced, which is safe because init is
+ * idempotent (the oauth-provider resource seed and native-client insert are both guarded).
+ */
+export function getAuth(factory: () => Auth = () => createAuth(env, { waitUntil })) {
+	if (cached && contextSettled) return cached
+	const auth = factory()
+	cached = auth
+	contextSettled = false
+	auth.$context.then(
+		() => {
+			if (cached === auth) contextSettled = true
+		},
+		() => {
+			if (cached === auth) {
+				cached = undefined
+				contextSettled = false
+			}
+		},
+	)
+	return auth
 }
 
 /** Enforces IP and (when signed in) per-user rate limits on `/api/auth/*` and `/api/auth/oauth2/*`. */
