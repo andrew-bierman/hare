@@ -149,17 +149,14 @@ export const ContextTrigger = memo(function ContextTrigger({
 
 export type ContextContentProps = ComponentProps<typeof HoverCardContent>
 
-export const ContextContent = memo(function ContextContent({
-	className,
-	...props
-}: ContextContentProps) {
+export function ContextContent({ className, ...props }: ContextContentProps) {
 	return (
 		<HoverCardContent
 			className={cn('min-w-60 divide-y overflow-hidden p-0', className)}
 			{...props}
 		/>
 	)
-})
+}
 
 export type ContextContentHeaderProps = ComponentProps<'div'>
 
@@ -176,8 +173,11 @@ export const ContextContentHeader = memo(function ContextContentHeader({
 	const remaining = Math.max(0, maxTokens - usedTokens)
 	const tone = contextFillTone(usedTokens, maxTokens)
 	const compactHeadroom =
-		compactAfterTokens !== undefined && compactAfterTokens !== null && compactAfterTokens > 0
-			? compactAfterTokens - usedTokens
+		compactAfterTokens !== undefined &&
+		compactAfterTokens !== null &&
+		compactAfterTokens > 0 &&
+		compactAfterTokens < maxTokens
+			? Math.min(compactAfterTokens, maxTokens) - usedTokens
 			: null
 
 	return (
@@ -197,7 +197,7 @@ export const ContextContentHeader = memo(function ContextContentHeader({
 							{compactHeadroom !== null && (
 								<span>
 									{compactHeadroom > 0
-										? `Compacts in ${COMPACT_FORMATTER.format(compactHeadroom)}`
+										? `Compacts in ~${COMPACT_FORMATTER.format(compactHeadroom)}`
 										: 'Compaction ready'}
 								</span>
 							)}
@@ -211,17 +211,13 @@ export const ContextContentHeader = memo(function ContextContentHeader({
 
 export type ContextContentBodyProps = ComponentProps<'div'>
 
-export const ContextContentBody = memo(function ContextContentBody({
-	children,
-	className,
-	...props
-}: ContextContentBodyProps) {
+export function ContextContentBody({ children, className, ...props }: ContextContentBodyProps) {
 	return (
 		<div className={cn('w-full space-y-1.5 p-3 text-xs', className)} {...props}>
 			{children}
 		</div>
 	)
-})
+}
 
 export type ContextContentFooterProps = ComponentProps<'div'>
 

@@ -1,16 +1,17 @@
 // Pure validation and live preview helpers for Admin Grant Credits and Caps & Markup dialogs.
 import { formatMicroUsd } from '@hare/kit/browser'
 
-const USD_AMOUNT_RE = /^\d+(?:\.\d{1,6})?$/
-const NON_NEG_INT_RE = /^\d+$/
+const USD_AMOUNT_RE = /^\d+(?:\.\d+)?$/
+const NONZERO_DIGIT_RE = /[1-9]/
 
-/** Parses a USD string (up to 6 decimal places) into micro-USD, or null if invalid. */
+/** Parses a USD string (up to 6 non-zero decimal places) into micro-USD, or null if invalid. */
 export function parseUsdToMicroUsd(raw: string): number | null {
 	const trimmed = raw.trim()
 	if (!trimmed || !USD_AMOUNT_RE.test(trimmed)) return null
 	const [wholeStr = '0', fracStr = ''] = trimmed.split('.')
+	if (NONZERO_DIGIT_RE.test(fracStr.slice(6))) return null
 	const whole = Number(wholeStr)
-	const frac = Number(fracStr.padEnd(6, '0'))
+	const frac = Number(fracStr.slice(0, 6).padEnd(6, '0'))
 	const total = whole * 1_000_000 + frac
 	if (!Number.isSafeInteger(total)) return null
 	return total
@@ -43,6 +44,13 @@ export function evaluateGrantPreview(options: {
 		}
 	}
 	const nextBalance = options.currentBalanceMicroUsd + micro
+	if (!Number.isSafeInteger(nextBalance)) {
+		return {
+			error: 'Amount is too large.',
+			deltaMicroUsd: null,
+			resultingBalanceText: null,
+		}
+	}
 	return {
 		error: null,
 		deltaMicroUsd: micro,
@@ -69,14 +77,14 @@ export function evaluateCapsMarkupPreview(options: { rawCapUsd: string; rawMarku
 	if (!trimmedBps) {
 		return { capError, markupError: null, markupMultiplierText: null }
 	}
-	if (!NON_NEG_INT_RE.test(trimmedBps)) {
+	const bps = Number(trimmedBps)
+	if (!Number.isInteger(bps) || bps < 0) {
 		return {
 			capError,
 			markupError: 'Enter a whole number of basis points (e.g. 10000 for 1.00×).',
 			markupMultiplierText: null,
 		}
 	}
-	const bps = Number(trimmedBps)
 	if (!Number.isSafeInteger(bps) || bps < 10_000 || bps > 1_000_000) {
 		return {
 			capError,

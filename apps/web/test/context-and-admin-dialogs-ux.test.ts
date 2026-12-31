@@ -42,21 +42,40 @@ describe('Context meter tones and headroom', () => {
 		expect(html).toContain('data-context-tone="warning"')
 		expect(html).toContain('80%')
 		expect(html).toContain('20K left')
-		expect(html).toContain('Compacts in 10K')
+		expect(html).toContain('Compacts in ~10K')
+	})
+
+	it('hides compaction headroom when compactAfterTokens >= maxTokens', () => {
+		const html = renderToStaticMarkup(
+			createElement(
+				Context,
+				{
+					usedTokens: 80_000,
+					maxTokens: 100_000,
+					compactAfterTokens: 200_000,
+				},
+				createElement(ContextContentHeader),
+			),
+		)
+		expect(html).toContain('20K left')
+		expect(html).not.toContain('Compacts in')
+		expect(html).not.toContain('Compaction ready')
 	})
 })
 
 describe('admin dialogs validation and live previews', () => {
-	it('parses USD strings to exact micro-USD up to 6 decimal places', () => {
+	it('parses USD strings to exact micro-USD up to 6 non-zero decimal places', () => {
 		expect(parseUsdToMicroUsd('10')).toBe(10_000_000)
 		expect(parseUsdToMicroUsd('0.000001')).toBe(1)
 		expect(parseUsdToMicroUsd('12.345678')).toBe(12_345_678)
+		expect(parseUsdToMicroUsd('10.0000000')).toBe(10_000_000)
+		expect(parseUsdToMicroUsd('10.12345600')).toBe(10_123_456)
 		expect(parseUsdToMicroUsd('1.1234567')).toBeNull()
 		expect(parseUsdToMicroUsd('-5')).toBeNull()
 		expect(parseUsdToMicroUsd('abc')).toBeNull()
 	})
 
-	it('evaluates grant previews and rejects zero or malformed amounts', () => {
+	it('evaluates grant previews and rejects zero, overflow, or malformed amounts', () => {
 		expect(evaluateGrantPreview({ rawAmount: '25.00', currentBalanceMicroUsd: 5_000_000 })).toEqual(
 			{
 				error: null,
@@ -70,6 +89,13 @@ describe('admin dialogs validation and live previews', () => {
 		expect(
 			evaluateGrantPreview({ rawAmount: '12.1234567', currentBalanceMicroUsd: 0 }).error,
 		).toContain('6 decimal places')
+		expect(
+			evaluateGrantPreview({ rawAmount: '9007199254', currentBalanceMicroUsd: 5_000_000 }),
+		).toEqual({
+			error: 'Amount is too large.',
+			deltaMicroUsd: null,
+			resultingBalanceText: null,
+		})
 	})
 
 	it('evaluates caps & markup and catches out-of-range basis points', () => {
@@ -79,6 +105,16 @@ describe('admin dialogs validation and live previews', () => {
 			markupMultiplierText: '1.00× (at cost)',
 		})
 		expect(evaluateCapsMarkupPreview({ rawCapUsd: '50.00', rawMarkupBps: '12500' })).toEqual({
+			capError: null,
+			markupError: null,
+			markupMultiplierText: '1.25× (+25% markup)',
+		})
+		expect(evaluateCapsMarkupPreview({ rawCapUsd: '', rawMarkupBps: '1e4' })).toEqual({
+			capError: null,
+			markupError: null,
+			markupMultiplierText: '1.00× (at cost)',
+		})
+		expect(evaluateCapsMarkupPreview({ rawCapUsd: '', rawMarkupBps: '+12500' })).toEqual({
 			capError: null,
 			markupError: null,
 			markupMultiplierText: '1.25× (+25% markup)',

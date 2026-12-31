@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input'
 import { evaluateCapsMarkupPreview, evaluateGrantPreview } from '@/lib/admin-dialogs-ux'
 import type { AdminOrg } from './admin-types'
 
-export const GrantCreditsDialog = memo(function GrantCreditsDialog({
+export function GrantCreditsDialog({
 	target,
 	amount,
 	pending,
@@ -61,21 +61,23 @@ export const GrantCreditsDialog = memo(function GrantCreditsDialog({
 							inputMode="decimal"
 							value={amount}
 							aria-invalid={Boolean(preview.error)}
+							aria-describedby={
+								preview.error ? 'grant-amount-error grant-amount-desc' : 'grant-amount-desc'
+							}
 							onChange={(e) => onAmountChange(e.target.value)}
 							placeholder="10.00"
 							required
 						/>
 						{preview.error ? (
-							<FieldError>{preview.error}</FieldError>
+							<FieldError id="grant-amount-error">{preview.error}</FieldError>
 						) : preview.resultingBalanceText ? (
-							<p
-								role="status"
-								className="font-medium text-emerald-700 text-xs tabular-nums dark:text-emerald-400"
-							>
+							<p className="font-medium text-emerald-700 text-xs tabular-nums dark:text-emerald-400">
 								Balance: {preview.resultingBalanceText}
 							</p>
 						) : null}
-						<FieldDescription>Up to 6 decimal places. Idempotency ref is fixed.</FieldDescription>
+						<FieldDescription id="grant-amount-desc">
+							Up to 6 decimal places. Idempotency ref is fixed.
+						</FieldDescription>
 					</Field>
 					<DialogFooter>
 						<Button type="button" variant="outline" onClick={onClose}>
@@ -89,9 +91,9 @@ export const GrantCreditsDialog = memo(function GrantCreditsDialog({
 			</DialogContent>
 		</Dialog>
 	)
-})
+}
 
-export const CapsMarkupDialog = memo(function CapsMarkupDialog({
+export function CapsMarkupDialog({
 	target,
 	capUsd,
 	markupBps,
@@ -143,11 +145,16 @@ export const CapsMarkupDialog = memo(function CapsMarkupDialog({
 							inputMode="decimal"
 							value={capUsd}
 							aria-invalid={Boolean(preview.capError)}
+							aria-describedby={
+								preview.capError ? 'daily-cap-usd-error daily-cap-usd-desc' : 'daily-cap-usd-desc'
+							}
 							onChange={(e) => onCapUsdChange(e.target.value)}
 							placeholder="Leave empty for no cap"
 						/>
-						{preview.capError && <FieldError>{preview.capError}</FieldError>}
-						<FieldDescription>
+						{preview.capError && (
+							<FieldError id="daily-cap-usd-error">{preview.capError}</FieldError>
+						)}
+						<FieldDescription id="daily-cap-usd-desc">
 							Org-wide daily spend cap in USD. Resets at midnight in the organization&apos;s
 							timezone.
 						</FieldDescription>
@@ -159,17 +166,22 @@ export const CapsMarkupDialog = memo(function CapsMarkupDialog({
 							inputMode="numeric"
 							value={markupBps}
 							aria-invalid={Boolean(preview.markupError)}
+							aria-describedby={
+								preview.markupError ? 'markup-bps-error markup-bps-desc' : 'markup-bps-desc'
+							}
 							onChange={(e) => onMarkupBpsChange(e.target.value)}
 							required
 						/>
 						{preview.markupError ? (
-							<FieldError>{preview.markupError}</FieldError>
+							<FieldError id="markup-bps-error">{preview.markupError}</FieldError>
 						) : preview.markupMultiplierText ? (
-							<p role="status" className="font-medium text-foreground text-xs tabular-nums">
+							<p className="font-medium text-foreground text-xs tabular-nums">
 								Effective rate: {preview.markupMultiplierText}
 							</p>
 						) : null}
-						<FieldDescription>10000 = 1.00× (cost), 12500 = 1.25×.</FieldDescription>
+						<FieldDescription id="markup-bps-desc">
+							10000 = 1.00× (cost), 12500 = 1.25×.
+						</FieldDescription>
 					</Field>
 					<DialogFooter>
 						<Button type="button" variant="outline" onClick={onClose}>
@@ -183,4 +195,4 @@ export const CapsMarkupDialog = memo(function CapsMarkupDialog({
 			</DialogContent>
 		</Dialog>
 	)
-})
+}
