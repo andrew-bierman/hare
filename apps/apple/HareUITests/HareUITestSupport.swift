@@ -289,6 +289,8 @@ func focusAndType(_ text: String, into element: XCUIElement, in app: XCUIApplica
 		element.typeText(deletes)
 	}
 	element.typeText(text)
+	// A tap right after the last keystroke can be dropped while the composer settles (#1181).
+	RunLoop.current.run(until: Date().addingTimeInterval(0.4))
 }
 
 /// The chat composer is a vertical TextField, exposed as a text field or text view by iOS.
