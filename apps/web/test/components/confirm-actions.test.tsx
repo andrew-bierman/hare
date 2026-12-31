@@ -74,7 +74,7 @@ describe('destructive confirmation dialogs', () => {
 		await expect.element(dialog).toBeVisible()
 		expect(onConfirm).not.toHaveBeenCalled()
 
-		const issues = await detectOverflow()
+		const issues = detectOverflow()
 		expect(issues).toEqual([])
 
 		await dialog.getByRole('button', { name: 'Cancel' }).click()
