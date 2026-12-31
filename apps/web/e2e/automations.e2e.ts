@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { createAgent, expect, scrollUntilVisible, sendEvent, test } from './fixtures'
+import { createAgent, expect, scrollUntilVisible, sendEvent, test, versionBadge } from './fixtures'
 
 /** What the stub model answers by default (apps/agents/test/stub.ts). */
 const REPLY = 'Hello from Hare.'
@@ -114,7 +114,7 @@ test('a one-minute schedule fires by itself, and Home lists its run', async ({
 	await page.getByLabel('Minimum interval (minutes)').fill('1')
 	await page.getByRole('button', { name: 'Save', exact: true }).click()
 	// The form starts afresh on the saved version, dropping what was typed into the old one.
-	await expect(page.getByText('Version 2', { exact: true })).toBeVisible()
+	await expect(versionBadge(page, 2)).toBeVisible()
 	await page.getByRole('tab', { name: 'Automations' }).click()
 
 	await page.locator('#schedule-name').fill('Every minute')

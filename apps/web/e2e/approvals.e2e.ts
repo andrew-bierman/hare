@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { createAgent, expect, test } from './fixtures'
+import { createAgent, expect, test, versionBadge } from './fixtures'
 
 /** The stub model calls this tool with this input, then answers with the tool's result. */
 const ASK_TO_SEARCH = 'call:web_search:{"query":"hare"}'
@@ -19,7 +19,7 @@ async function openAskingChat(page: Page) {
 	await page.getByRole('combobox', { name: 'Web search', exact: true }).click()
 	await page.getByRole('option', { name: 'Ask', exact: true }).click()
 	await page.getByRole('button', { name: 'Save', exact: true }).click()
-	await expect(page.getByText('Version 2', { exact: true })).toBeVisible()
+	await expect(versionBadge(page, 2)).toBeVisible()
 	await openChat(page, agentId)
 	return agentId
 }
@@ -109,7 +109,7 @@ test('code that reaches an Ask tool pauses, shows its arguments, and runs once a
 	await page.getByRole('combobox', { name: 'Code execution', exact: true }).click()
 	await page.getByRole('option', { name: 'Always', exact: true }).click()
 	await page.getByRole('button', { name: 'Save', exact: true }).click()
-	await expect(page.getByText('Version 2', { exact: true })).toBeVisible()
+	await expect(versionBadge(page, 2)).toBeVisible()
 	await page.reload()
 	await page.getByRole('tab', { name: 'Capabilities' }).click()
 	await expect(page.getByRole('combobox', { name: 'Code execution', exact: true })).toHaveText(

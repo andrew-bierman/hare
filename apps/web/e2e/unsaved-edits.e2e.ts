@@ -7,6 +7,7 @@ import {
 	type SavedAgent,
 	test,
 	openAgentDetails,
+	versionBadge,
 } from './fixtures'
 
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true })
@@ -42,13 +43,13 @@ test('a version saved elsewhere does not wipe unsaved settings edits', async ({ 
 	await expect(description(page)).toHaveValue('still typing this')
 	await discard(page).click()
 	await expect(description(page)).toHaveValue('saved elsewhere')
-	await expect(page.getByText('Version 2', { exact: true })).toBeVisible()
+	await expect(versionBadge(page, 2)).toBeVisible()
 	await expect(page.getByText('was saved while you were editing.')).toHaveCount(0)
 
 	// An own save is not mistaken for someone else's.
 	await description(page).fill('mine')
 	await save(page).click()
-	await expect(page.getByText('Version 3', { exact: true })).toBeVisible()
+	await expect(versionBadge(page, 3)).toBeVisible()
 	await expect(page.getByText('was saved while you were editing.')).toHaveCount(0)
 	await expect(description(page)).toHaveValue('mine')
 	await expect(save(page)).toBeDisabled()

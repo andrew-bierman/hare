@@ -8,6 +8,7 @@ import {
 	readDefinition,
 	saveWorkflows,
 	test,
+	versionBadge,
 } from './fixtures'
 
 const openAutomations = async (page: Page, agentId: string) => {
@@ -17,7 +18,7 @@ const openAutomations = async (page: Page, agentId: string) => {
 
 const save = async (page: Page, version: number) => {
 	await page.getByRole('button', { name: 'Save', exact: true }).click()
-	await expect(page.getByText(`Version ${version}`, { exact: true })).toBeVisible()
+	await expect(versionBadge(page, version)).toBeVisible()
 }
 
 const step = (page: Page | Locator, id: string) =>
