@@ -14,7 +14,7 @@ export function SiteHeader({
 	return (
 		<header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
 			<div className="flex w-full min-w-0 items-center gap-2 px-3 md:px-4">
-				<SidebarTrigger className="-ml-1 shrink-0" />
+				<SidebarTrigger className="touch-target -ml-1 shrink-0" />
 				{leading}
 				<h1
 					className="min-w-0 truncate text-base font-medium"

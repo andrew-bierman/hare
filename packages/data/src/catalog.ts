@@ -1,5 +1,5 @@
 import { type FetchedCatalog, ttsSpeakers } from '@hare/kit'
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { catalogFetchedAt } from './agents'
 import type { Db } from './index'
 import { modelCatalog, type modelKinds } from './schema'
@@ -199,6 +199,44 @@ export async function ensureFreshCatalog(
 
 type ModelCatalogSelect = typeof modelCatalog.$inferSelect
 
+const VERSION_SEGMENT_RE = /(\d+)|(\D+)/g
+const DIGITS_ONLY_RE = /^\d+$/
+
+interface ModelSortEntry {
+	id: string
+	deprecationDate: string | null
+}
+
+/**
+ * Compares two catalog models so newer versions of the same model family come first.
+ * Active models sort before models with an upcoming deprecation date; within each group,
+ * non-numeric segments sort ascending (grouping providers/families together) and numeric
+ * segments sort descending (so e.g. `aura-2` precedes `aura-1`, `v4.1-flash-1214` precedes
+ * `v4.1-flash-1017`, and `aura-10` precedes `aura-2`).
+ */
+export function compareModelsNewestFirst(a: ModelSortEntry, b: ModelSortEntry): number {
+	const aDeprecated = a.deprecationDate !== null
+	const bDeprecated = b.deprecationDate !== null
+	if (aDeprecated !== bDeprecated) return aDeprecated ? 1 : -1
+
+	const aParts = a.id.match(VERSION_SEGMENT_RE) ?? []
+	const bParts = b.id.match(VERSION_SEGMENT_RE) ?? []
+	const len = Math.min(aParts.length, bParts.length)
+	for (let i = 0; i < len; i++) {
+		const ap = aParts[i]
+		const bp = bParts[i]
+		if (ap === bp) continue
+		const aNum = DIGITS_ONLY_RE.test(ap) ? Number(ap) : null
+		const bNum = DIGITS_ONLY_RE.test(bp) ? Number(bp) : null
+		if (aNum !== null && bNum !== null) {
+			if (aNum !== bNum) return bNum - aNum
+			return bp.localeCompare(ap)
+		}
+		return ap.localeCompare(bp)
+	}
+	return aParts.length - bParts.length
+}
+
 /**
  * Loads offered `chat`, `tts`, and `stt` models in a single D1 query instead of three separate
  * table scans, applying the same pricing, deprecation, and chat function-calling filters as `offeredModels`.
@@ -218,7 +256,6 @@ export async function offeredModelsByKind(
 				or(ne(modelCatalog.kind, 'chat'), eq(modelCatalog.functionCalling, true)),
 			),
 		)
-		.orderBy(asc(modelCatalog.id))
 	const chat: ModelCatalogSelect[] = []
 	const tts: ModelCatalogSelect[] = []
 	const stt: ModelCatalogSelect[] = []
@@ -227,6 +264,9 @@ export async function offeredModelsByKind(
 		else if (row.kind === 'tts') tts.push(row)
 		else if (row.kind === 'stt') stt.push(row)
 	}
+	chat.sort(compareModelsNewestFirst)
+	tts.sort(compareModelsNewestFirst)
+	stt.sort(compareModelsNewestFirst)
 	return { chat, tts, stt }
 }
 
@@ -244,11 +284,11 @@ export async function offeredModels(db: Db, kind: ModelKind, now: Date = new Dat
 	if (kind === 'chat') {
 		conditions.push(eq(modelCatalog.functionCalling, true))
 	}
-	return db
+	const rows = await db
 		.select()
 		.from(modelCatalog)
 		.where(and(...conditions))
-		.orderBy(asc(modelCatalog.id))
+	return rows.sort(compareModelsNewestFirst)
 }
 
 const WORKERS_AI_PREFIX_RE = /^@(?:cf|hf)\//

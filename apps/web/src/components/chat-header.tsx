@@ -82,7 +82,7 @@ export function AgentTitleMenu({
 			<DropdownMenu modal={false} onOpenChange={(open) => open && onPrepareDetails()}>
 				<DropdownMenuTrigger
 					ref={triggerRef}
-					className="flex max-w-full items-center gap-2 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+					className="flex max-w-full items-center gap-2 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [@media(pointer:coarse)]:min-h-11"
 					aria-label={attention > 0 ? `${agentName}, ${attention} apps need attention` : agentName}
 				>
 					{persona}

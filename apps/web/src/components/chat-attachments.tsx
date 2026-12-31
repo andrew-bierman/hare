@@ -73,6 +73,7 @@ export function ComposerAttachButton({ disabled }: { disabled?: boolean }) {
 		<PromptInputButton
 			tooltip="Attach files"
 			aria-label="Attach files"
+			className="touch-target"
 			disabled={disabled}
 			onClick={() => attachments.openFileDialog()}
 		>
