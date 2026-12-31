@@ -368,3 +368,7 @@ export async function sendEvent(options: {
 	})
 	return { status: res.status(), body: await res.json() }
 }
+
+/** The save bar's version badge: the history list above it names every version too. */
+export const versionBadge = (page: Page, version: number) =>
+	page.locator('[data-slot="badge"]').getByText(`Version ${version}`, { exact: true })

@@ -9,6 +9,7 @@ import {
 	scrollUntilVisible,
 	test,
 	openAgentDetails,
+	versionBadge,
 } from './fixtures'
 
 const TABS = ['General', 'Capabilities', 'Voice', 'Automations', 'Advanced']
@@ -351,7 +352,7 @@ test('an MCP header secret is set, rotated and cleared without ever being shown 
 		const text = JSON.stringify(body)
 		expect(text.includes(first) || text.includes(second), `${path} holds a secret`).toBe(false)
 	}
-	await expect(page.getByText('Version 2', { exact: true })).toBeVisible()
+	await expect(versionBadge(page, 2)).toBeVisible()
 
 	// Clear asks first: cancelling keeps the secret.
 	const confirm = page.getByRole('dialog', { name: 'Clear the secret for docs?' })
