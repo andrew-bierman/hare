@@ -377,6 +377,29 @@ async function peekToolCalls(request: Request): Promise<Array<{ name: string; id
 }
 
 /**
+ * Drops `additionalProperties: false` from a generated JSON Schema, recursively.
+ *
+ * Zod's conversion closes every `strictObject` with `additionalProperties: false`, but MCP clients
+ * cache `tools/list` across deploys. A definition field added after a client cached its schema
+ * (e.g. `tools.selfSettings` in #1218) then fails validation on every call — "data/definition must
+ * NOT have additional properties" — even though the server's own schema describes it. The advertised
+ * schema is advisory; the server still parses every result with the Zod schema, so tolerating extra
+ * keys here only stops a stale cache from rejecting a good result.
+ */
+function relaxAdditionalProperties(schema: unknown): unknown {
+	if (Array.isArray(schema)) return schema.map(relaxAdditionalProperties)
+	if (schema && typeof schema === 'object') {
+		const out: Record<string, unknown> = {}
+		for (const [key, value] of Object.entries(schema)) {
+			if (key === 'additionalProperties' && value === false) continue
+			out[key] = relaxAdditionalProperties(value)
+		}
+		return out
+	}
+	return schema
+}
+
+/**
  * Wraps a Standard Schema so the SDK's JSON Schema conversion runs once per process instead of
  * on every `tools/list` / `tools/call`. Validation still delegates to the original schema.
  */
@@ -389,8 +412,16 @@ export function withCachedJsonSchema<T extends StandardSchemaWithJSON>(schema: T
 		'~standard': {
 			...standard,
 			jsonSchema: {
-				input: (options) => (input ??= converter.input(options)),
-				output: (options) => (output ??= converter.output(options)),
+				input: (options) =>
+					(input ??= relaxAdditionalProperties(converter.input(options)) as Record<
+						string,
+						unknown
+					>),
+				output: (options) =>
+					(output ??= relaxAdditionalProperties(converter.output(options)) as Record<
+						string,
+						unknown
+					>),
 			},
 		},
 	} as T
