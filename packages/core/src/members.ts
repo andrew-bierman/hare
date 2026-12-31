@@ -83,6 +83,10 @@ export const UpdatedMemberRoleOutput = z.object({
 export const RemovedMemberOutput = z.object({ id: z.string() })
 export const LeftOrganizationOutput = z.object({ organizationId: z.string() })
 
+function hasBatch(db: Db): boolean {
+	return typeof (db as Partial<Pick<Db, 'batch'>>).batch === 'function'
+}
+
 /** Gives an org left without an owner its oldest remaining admin, else its oldest member, as owner. */
 export function promoteSuccessor(db: Db, organizationId: string) {
 	const candidate = alias(member, 'candidate')
@@ -143,40 +147,41 @@ export const listMembersAndInvitesOp = defineOperation({
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		const now = new Date()
-		const [memberRows, invitationRows] = await Promise.all([
-			ctx.db
-				.select({
-					id: member.id,
-					userId: member.userId,
-					role: member.role,
-					name: user.name,
-					email: user.email,
-					image: user.image,
-				})
-				.from(member)
-				.innerJoin(user, eq(user.id, member.userId))
-				.where(eq(member.organizationId, org.id))
-				.orderBy(asc(member.createdAt)),
-			ctx.db
-				.select({
-					id: invitation.id,
-					role: invitation.role,
-					expiresAt: invitation.expiresAt,
-					email: invitation.email,
-				})
-				.from(invitation)
-				.where(
-					and(
-						eq(invitation.organizationId, org.id),
-						eq(invitation.status, 'pending'),
-						gt(invitation.expiresAt, now),
-						// An emailed invite can carry a privileged role; only those who manage invites see it.
-						AGENT_ADMIN_ROLES.includes(org.role)
-							? undefined
-							: like(invitation.email, `%${LINK_INVITE_DOMAIN}`),
-					),
+		const membersQuery = ctx.db
+			.select({
+				id: member.id,
+				userId: member.userId,
+				role: member.role,
+				name: user.name,
+				email: user.email,
+				image: user.image,
+			})
+			.from(member)
+			.innerJoin(user, eq(user.id, member.userId))
+			.where(eq(member.organizationId, org.id))
+			.orderBy(asc(member.createdAt))
+		const invitationsQuery = ctx.db
+			.select({
+				id: invitation.id,
+				role: invitation.role,
+				expiresAt: invitation.expiresAt,
+				email: invitation.email,
+			})
+			.from(invitation)
+			.where(
+				and(
+					eq(invitation.organizationId, org.id),
+					eq(invitation.status, 'pending'),
+					gt(invitation.expiresAt, now),
+					// An emailed invite can carry a privileged role; only those who manage invites see it.
+					AGENT_ADMIN_ROLES.includes(org.role)
+						? undefined
+						: like(invitation.email, `%${LINK_INVITE_DOMAIN}`),
 				),
-		])
+			)
+		const [memberRows, invitationRows] = hasBatch(ctx.db)
+			? await ctx.db.batch([membersQuery, invitationsQuery])
+			: await Promise.all([membersQuery, invitationsQuery])
 		return {
 			role: org.role,
 			organizationId: org.id,
@@ -381,15 +386,16 @@ export const acceptInviteOp = defineOperation({
 				.limit(1)
 		let current: { organizationId: string; role: string } | undefined
 		if (!existing.email.endsWith(LINK_INVITE_DOMAIN)) {
-			// Overlap the account email check with the existing-membership check, keeping FORBIDDEN precedence.
-			const [[account], [found]] = await Promise.all([
-				ctx.db
-					.select({ email: user.email, emailVerified: user.emailVerified })
-					.from(user)
-					.where(eq(user.id, ctx.principal.user.id))
-					.limit(1),
-				currentMembership(),
-			])
+			// Batch the account email check with the existing-membership check, keeping FORBIDDEN precedence.
+			const accountQuery = ctx.db
+				.select({ email: user.email, emailVerified: user.emailVerified })
+				.from(user)
+				.where(eq(user.id, ctx.principal.user.id))
+				.limit(1)
+			const membershipQuery = currentMembership()
+			const [[account], [found]] = hasBatch(ctx.db)
+				? await ctx.db.batch([accountQuery, membershipQuery])
+				: await Promise.all([accountQuery, membershipQuery])
 			if (!account?.emailVerified || account.email.toLowerCase() !== existing.email.toLowerCase())
 				throw new OperationError('FORBIDDEN', 'This invitation is for another email address.')
 			current = found

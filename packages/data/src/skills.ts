@@ -10,7 +10,7 @@ import {
 } from '@hare/kit/browser'
 import { and, asc, count, eq, isNull, lt, or } from 'drizzle-orm'
 import type { Db } from './index'
-import { agentSkills } from './schema'
+import { agents, agentSkills } from './schema'
 
 export type AgentSkillRow = typeof agentSkills.$inferSelect
 
@@ -37,13 +37,15 @@ export async function listAgentSkills(
 	db: Db,
 	options: {
 		agentId: string
+		/** When provided, verifies the agent belongs to this org in the same D1 batch (`agentFound`). */
+		organizationId?: string
 		status?: SkillStatus | 'all'
 		/** When `status === 'active'`, excludes skills already past the 90-day inactivity threshold unless false. */
 		excludeStale?: boolean
 		now?: number
 		maxIdleMs?: number
 	},
-): Promise<{ skills: AgentSkillRow[]; staleSlugs: string[] }> {
+): Promise<{ skills: AgentSkillRow[]; staleSlugs: string[]; agentFound: boolean }> {
 	const status = options.status ?? 'active'
 	const now = options.now ?? Date.now()
 	const maxIdleMs = options.maxIdleMs ?? SKILL_ARCHIVE_AFTER_MS
@@ -54,8 +56,25 @@ export async function listAgentSkills(
 			? eq(agentSkills.agentId, options.agentId)
 			: and(eq(agentSkills.agentId, options.agentId), eq(agentSkills.status, status))
 
-	const rows = await db.select().from(agentSkills).where(where).orderBy(asc(agentSkills.slug))
-	if (!excludeStale) return { skills: rows, staleSlugs: [] }
+	const skillsQuery = db.select().from(agentSkills).where(where).orderBy(asc(agentSkills.slug))
+	let rows: AgentSkillRow[]
+	if (options.organizationId !== undefined) {
+		const [[agent], fetchedRows] = await db.batch([
+			db
+				.select({ id: agents.id })
+				.from(agents)
+				.where(
+					and(eq(agents.id, options.agentId), eq(agents.organizationId, options.organizationId)),
+				)
+				.limit(1),
+			skillsQuery,
+		])
+		if (!agent) return { skills: [], staleSlugs: [], agentFound: false }
+		rows = fetchedRows
+	} else {
+		rows = await skillsQuery
+	}
+	if (!excludeStale) return { skills: rows, staleSlugs: [], agentFound: true }
 
 	const skills: AgentSkillRow[] = []
 	const staleSlugs: string[] = []
@@ -66,7 +85,7 @@ export async function listAgentSkills(
 		}
 		skills.push(row)
 	}
-	return { skills, staleSlugs }
+	return { skills, staleSlugs, agentFound: true }
 }
 
 /** Reads a single skill by agent and slug (accepts leading `/`). Returns `null` if not found. */
@@ -100,9 +119,47 @@ export async function saveAgentSkill(
 		authoredBy: SkillAuthor
 		createdBy?: string | null
 		now?: number
+		/** When true, verifies `(agentId, organizationId)` in `agents` inside the existing lookup batch. */
+		verifyAgentInOrg?: boolean
 	},
 ): Promise<{ skill: AgentSkillRow; created: boolean; reactivated: boolean }> {
 	const slug = requireValidSlug(options.slug)
+	// Ownership first: a missing/cross-org agent must 404 even when the
+	// title/description/body are also invalid (the pre-batch precedence).
+	const existingQuery = db
+		.select()
+		.from(agentSkills)
+		.where(and(eq(agentSkills.agentId, options.agentId), eq(agentSkills.slug, slug)))
+		.limit(1)
+	const activeCountQuery = db
+		.select({ total: count() })
+		.from(agentSkills)
+		.where(and(eq(agentSkills.agentId, options.agentId), eq(agentSkills.status, 'active')))
+
+	let existing: AgentSkillRow | undefined
+	let activeCount: { total: number } | undefined
+	if (options.verifyAgentInOrg) {
+		const [[agentRow], [existingRow], [countRow]] = await db.batch([
+			db
+				.select({ id: agents.id })
+				.from(agents)
+				.where(
+					and(eq(agents.id, options.agentId), eq(agents.organizationId, options.organizationId)),
+				)
+				.limit(1),
+			existingQuery,
+			activeCountQuery,
+		])
+		if (!agentRow) {
+			const notFound = new Error('Agent not found.')
+			notFound.name = 'SkillAgentNotFoundError'
+			throw notFound
+		}
+		existing = existingRow
+		activeCount = countRow
+	} else {
+		;[[existing], [activeCount]] = await db.batch([existingQuery, activeCountQuery])
+	}
 	const title = options.title.trim()
 	const description = options.description.trim()
 	const body = options.body.trim()
@@ -121,18 +178,6 @@ export async function saveAgentSkill(
 			`Skill markdown body must be between 1 and ${SKILL_LIMITS.maxBodyChars} characters.`,
 		)
 	}
-
-	const [[existing], [activeCount]] = await db.batch([
-		db
-			.select()
-			.from(agentSkills)
-			.where(and(eq(agentSkills.agentId, options.agentId), eq(agentSkills.slug, slug)))
-			.limit(1),
-		db
-			.select({ total: count() })
-			.from(agentSkills)
-			.where(and(eq(agentSkills.agentId, options.agentId), eq(agentSkills.status, 'active'))),
-	])
 	const needsNewActiveSlot = !existing || existing.status === 'archived'
 	if (needsNewActiveSlot && (activeCount?.total ?? 0) >= SKILL_LIMITS.maxActivePerAgent) {
 		throw new SkillLimitError(
@@ -202,21 +247,44 @@ export async function saveAgentSkill(
 /** Archives an active skill by slug. Returns the updated row, or `null` when no skill matched. */
 export async function archiveAgentSkill(
 	db: Db,
-	options: { agentId: string; slug: string; now?: number },
-): Promise<{ skill: AgentSkillRow | null; archived: boolean }> {
+	options: { agentId: string; organizationId?: string; slug: string; now?: number },
+): Promise<{ skill: AgentSkillRow | null; archived: boolean; agentFound: boolean }> {
 	const slug = normalizeSkillSlug(options.slug)
-	if (!isValidSkillSlug(slug)) return { skill: null, archived: false }
+	if (!isValidSkillSlug(slug)) return { skill: null, archived: false, agentFound: true }
 	const at = new Date(options.now ?? Date.now())
-	const [updated] = await db
+	const updateQuery = db
 		.update(agentSkills)
 		.set({
 			status: 'archived',
 			archivedAt: at,
 			updatedAt: at,
 		})
-		.where(and(eq(agentSkills.agentId, options.agentId), eq(agentSkills.slug, slug)))
+		.where(
+			and(
+				eq(agentSkills.agentId, options.agentId),
+				eq(agentSkills.slug, slug),
+				options.organizationId !== undefined
+					? eq(agentSkills.organizationId, options.organizationId)
+					: undefined,
+			),
+		)
 		.returning()
-	return { skill: updated ?? null, archived: Boolean(updated) }
+	if (options.organizationId !== undefined) {
+		const [[agent], [updated]] = await db.batch([
+			db
+				.select({ id: agents.id })
+				.from(agents)
+				.where(
+					and(eq(agents.id, options.agentId), eq(agents.organizationId, options.organizationId)),
+				)
+				.limit(1),
+			updateQuery,
+		])
+		if (!agent) return { skill: null, archived: false, agentFound: false }
+		return { skill: updated ?? null, archived: Boolean(updated), agentFound: true }
+	}
+	const [updated] = await updateQuery
+	return { skill: updated ?? null, archived: Boolean(updated), agentFound: true }
 }
 
 /** Updates `lastUsedAt` when a `/slug` skill is invoked in chat or read by the agent. */

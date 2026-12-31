@@ -8,7 +8,7 @@ import {
 	orgBilling,
 } from '@hare/data/schema'
 import { type Activity, type ActivityRun, apiV1Activity } from '@hare/definition'
-import { dayKey, recentDays, type RunStatus } from '@hare/kit/browser'
+import { dayKey, nextDayStart, recentDays, type RunStatus } from '@hare/kit/browser'
 import { and, count, desc, eq, gte, inArray, max, ne, sql, sum } from 'drizzle-orm'
 import { defineOperation, OperationError } from './operation'
 import { ActivityInput } from './schemas'
@@ -19,6 +19,7 @@ const TOP_AGENTS = 5
 const TOP_TOOLS = 8
 /** 15-minute buckets align with every timezone's midnight and keep row counts bounded. */
 const BUCKET_MS = 900_000
+const DAY_MS = 86_400_000
 
 const FAILED: readonly RunStatus[] = ['error', 'interrupted']
 
@@ -221,13 +222,52 @@ export const getActivityOp = defineOperation({
 			totals.medianDurationMs = Math.max(0, Number(middle.duration))
 		}
 
-		const daily = new Map(days.map((date) => [date, { date, runs: 0, failed: 0, tokens: 0 }]))
-		for (const row of buckets) {
-			const day = daily.get(dayKey(row.bucket * BUCKET_MS, timeZone))
-			if (!day) continue
-			day.runs += row.runs
-			day.failed += row.failed
-			day.tokens += row.tokens
+		const dailyList = days.map((date) => ({ date, runs: 0, failed: 0, tokens: 0 }))
+		if (buckets.length > 0) {
+			if (timeZone === 'UTC') {
+				for (const row of buckets) {
+					const idx = Math.floor((row.bucket * BUCKET_MS - start) / DAY_MS)
+					const day = idx >= 0 && idx < dailyList.length ? dailyList[idx] : undefined
+					if (!day) continue
+					day.runs += row.runs
+					day.failed += row.failed
+					day.tokens += row.tokens
+				}
+			} else if (buckets.length <= days.length) {
+				const daily = new Map(dailyList.map((entry) => [entry.date, entry]))
+				for (const row of buckets) {
+					const day = daily.get(dayKey(row.bucket * BUCKET_MS, timeZone))
+					if (!day) continue
+					day.runs += row.runs
+					day.failed += row.failed
+					day.tokens += row.tokens
+				}
+			} else {
+				const dayStarts = new Array<number>(days.length + 1)
+				let boundary = start
+				dayStarts[0] = boundary
+				for (let i = 0; i < days.length; i++) {
+					boundary = nextDayStart(boundary, timeZone)
+					dayStarts[i + 1] = boundary
+				}
+				const windowEnd = boundary
+				for (const row of buckets) {
+					const ms = row.bucket * BUCKET_MS
+					if (ms < start || ms >= windowEnd) continue
+					let lo = 0
+					let hi = days.length - 1
+					while (lo < hi) {
+						const mid = (lo + hi + 1) >> 1
+						if ((dayStarts[mid] ?? 0) <= ms) lo = mid
+						else hi = mid - 1
+					}
+					const day = dailyList[lo]
+					if (!day) continue
+					day.runs += row.runs
+					day.failed += row.failed
+					day.tokens += row.tokens
+				}
+			}
 		}
 
 		const webhookRunsByAgent = new Map<string, (typeof byTrigger)[number]>()
@@ -290,7 +330,7 @@ export const getActivityOp = defineOperation({
 				failures: Number(row.failures),
 			})),
 			triggers,
-			daily: [...daily.values()],
+			daily: dailyList,
 		}
 	},
 })
