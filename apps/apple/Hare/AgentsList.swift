@@ -128,13 +128,12 @@ struct AgentsList: View {
 			} message: {
 				Text(pauseError ?? "")
 			}
-			.confirmationDialog(
+			.alert(
 				"Delete \(deletingAgent?.name ?? "this agent")?",
 				isPresented: Binding(
 					get: { deletingAgent != nil },
 					set: { if !$0 { deletingAgent = nil } }
-				),
-				titleVisibility: .visible
+				)
 			) {
 				Button("Delete Agent", role: .destructive) {
 					if let agent = deletingAgent { deleteAgent(agent) }

@@ -190,11 +190,23 @@ extension View {
 }
 
 private struct AgentDestination: ViewModifier {
-	@Environment(AppModel.self) private var model
-
 	func body(content: Content) -> some View {
-		content.navigationDestination(for: Agent.ID.self) { id in
-			if let agent = model.agents.first(where: { $0.id == id }) {
+		content.navigationDestination(for: Agent.ID.self) { AgentDestinationView(id: $0) }
+	}
+}
+
+/// A pushed agent's chat. It pops itself once its agent is gone, so deleting one from its own settings
+/// goes back to the list.
+private struct AgentDestinationView: View {
+	let id: Agent.ID
+	@Environment(AppModel.self) private var model
+	@Environment(\.dismiss) private var dismiss
+
+	private var agent: Agent? { model.agents.first { $0.id == id } }
+
+	var body: some View {
+		Group {
+			if let agent {
 				ChatView(agent: agent)
 					.focusedSceneValue(\.selectedAgentID, agent.id)
 			} else if model.isLoadingAgents {
@@ -202,6 +214,9 @@ private struct AgentDestination: ViewModifier {
 			} else {
 				ContentUnavailableView("Agent Not Found", systemImage: "person.crop.circle.badge.questionmark")
 			}
+		}
+		.onChange(of: agent == nil) { _, isGone in
+			if isGone, !model.isLoadingAgents { dismiss() }
 		}
 	}
 }
