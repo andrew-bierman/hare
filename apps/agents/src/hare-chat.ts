@@ -73,6 +73,7 @@ import {
 	otlpEndpointProblem,
 	PROVIDER_DEFAULT,
 	parseDefinition,
+	SELF_SETTINGS_WRITE_TOOL,
 	summaryEffort,
 } from '@hare/definition'
 import { connectInstanceName } from '@hare/data/connect'
@@ -243,6 +244,7 @@ import {
 	createReadToolOutputTool,
 	createSkillTools,
 } from './native-tools'
+import { createSelfSettingsTools } from './self-settings-tools'
 import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { canStreamSpeech, streamWorkersAiSpeech } from './streaming-tts'
 import { warnIfSlow } from './voice-timing'
@@ -353,6 +355,14 @@ const REMINDER_CALLBACK = 'runReminder'
 const VOICE_CHANNEL = 'voice'
 /** `metadata.source` of the message that carries a background task's result. */
 const TASK_MESSAGE_SOURCE = 'task'
+
+/** Turns a member's own chat message starts, resumes, or continues after an approval. */
+const CHAT_TRIGGERS: ReadonlySet<string> = new Set([
+	'ws-chat',
+	'auto-continuation',
+	'recovery-continue',
+	'recovery-retry',
+])
 /** How long a finished sub-agent run (and its facet) is kept for the transcript. */
 const TASK_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 /** An isolated run that a schedule or webhook started. A channel is stored with its turn, so recovery keeps it. */
@@ -3391,7 +3401,8 @@ export class HareChat extends VoiceThink<Env> {
 	/**
 	 * How each tool may run under a definition: built-in groups by name, MCP tools by server and annotations.
 	 * A sub-agent has nobody to ask, and a run that waits for approval ends with no answer, so there a tool
-	 * that would ask is withheld.
+	 * that would ask is withheld. Where nobody can confirm a turn, the agent's own settings tool is let through
+	 * unasked, because it is then built to refuse (`#selfSettingsTools`).
 	 */
 	#approvalResolver(def: AgentDefinition) {
 		const mcpMeta = new Map<string, { serverId: string; annotations?: McpToolAnnotations }>()
@@ -3403,6 +3414,7 @@ export class HareChat extends VoiceThink<Env> {
 			})
 		}
 		const unattended = this.#readSubAgentIdentity() !== undefined
+		const canConfirm = this.#canConfirm()
 		return (name: string) => {
 			const meta = mcpMeta.get(name)
 			const mode = approvalFor({
@@ -3411,7 +3423,8 @@ export class HareChat extends VoiceThink<Env> {
 				mcpServerId: meta?.serverId,
 				mcpAnnotations: meta?.annotations,
 			})
-			return mode === 'ask' && unattended ? 'never' : mode
+			if (mode === 'ask' && unattended) return 'never'
+			return mode === 'ask' && name === SELF_SETTINGS_WRITE_TOOL && !canConfirm ? 'always' : mode
 		}
 	}
 
@@ -3593,7 +3606,50 @@ export class HareChat extends VoiceThink<Env> {
 		if (def.tools.reminders) {
 			Object.assign(tools, this.#reminderTools(def))
 		}
+		if (def.tools.selfSettings && !this.#readSubAgentIdentity()) {
+			Object.assign(tools, this.#selfSettingsTools())
+		}
 		return tools
+	}
+
+	#selfSettingsTools(): ToolSet {
+		return createSelfSettingsTools({
+			deps: () => {
+				const hosts = this.#hareHosts()
+				if (typeof hosts === 'string') throw new Error(hosts)
+				return {
+					db: createDb(this.env.DB),
+					ai: this.env.AI,
+					background: (task) => this.ctx.waitUntil(task),
+					fetch: (url, init) => fetch(url, init),
+					byokKek: this.env.BYOK_KEK,
+					webhookKek: this.env.WEBHOOK_KEK,
+					...hosts,
+				}
+			},
+			scope: async () => {
+				const { row } = this.#loaded ?? (await this.#load())
+				return {
+					organizationId: row.organizationId,
+					agentId: row.agentId,
+					userId: this.#identity().userId,
+				}
+			},
+			canConfirm: this.#canConfirm(),
+		})
+	}
+
+	/**
+	 * Whether the member is at the chat to approve a call in this turn: they typed the message it answers.
+	 * Not on a call, over the API, or in a turn started by a schedule, a webhook, a workflow or a task's result.
+	 */
+	#canConfirm(): boolean {
+		if (!this.#canRunInBackground()) return false
+		const turn = this.activeTurn
+		if (turn && (turn.channel === VOICE_CHANNEL || !CHAT_TRIGGERS.has(turn.trigger))) return false
+		const metadata = this.messages.filter((m) => m.role === 'user').at(-1)?.metadata as
+			{ source?: unknown } | undefined
+		return metadata?.source !== TASK_MESSAGE_SOURCE
 	}
 
 	/** The declared sub-agents a top-level parent may delegate to. */

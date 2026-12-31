@@ -873,6 +873,17 @@
 					}
 				}
 			},
+			"tools.selfSettings": {
+				"type": "Toggle",
+				"props": {
+					"label": "Change its own settings",
+					"hint": "Ask the agent to change its own instructions, model, voice and similar settings, using Hare's own tools. Every change waits for your approval in chat and saves a version you can restore. It cannot loosen approvals, turn tools on, add servers, or raise its spend cap.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/selfSettings"
+					}
+				}
+			},
 			"tools.webSearch": {
 				"type": "Toggle",
 				"props": {
@@ -1193,6 +1204,7 @@
 				},
 				"children": [
 					"tools.toolSearch",
+					"tools.selfSettings",
 					"tools.webSearch",
 					"tools.webFetch",
 					"tools.reminders",
@@ -4184,6 +4196,7 @@
 					"workspace": false,
 					"codeExecution": false,
 					"browser": false,
+					"selfSettings": true,
 					"browserEngine": "chromium",
 					"maxResultChars": 8000,
 					"approval": {

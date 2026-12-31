@@ -62,6 +62,9 @@ const loadAgentSkills = () =>
 const loadAgentWebhooks = () =>
 	import('@/components/agent-webhooks').then((m) => ({ default: m.AgentWebhooks }))
 
+const AgentVersions = lazy(() =>
+	import('@/components/agent-versions').then((m) => ({ default: m.AgentVersions })),
+)
 const AgentFiles = lazy(loadAgentFiles)
 const AgentMemory = lazy(loadAgentMemory)
 const AgentSkills = lazy(loadAgentSkills)
@@ -145,6 +148,7 @@ function VersionForm({
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: ['agents'] }),
 				queryClient.invalidateQueries({ queryKey: ['agents', orgId, agent.id, 'settings'] }),
+				queryClient.invalidateQueries({ queryKey: ['agents', orgId, agent.id, 'versions'] }),
 			])
 		},
 	})
@@ -474,6 +478,10 @@ const VersionFormBody = memo(function VersionFormBody({
 				{sections.agent}
 				<FieldSeparator />
 				{sections.persona}
+				<FieldSeparator />
+				<Suspense fallback={<Skeleton className="h-32 w-full" />}>
+					<AgentVersions orgId={orgId} agentId={agentId} canEdit={canEdit} />
+				</Suspense>
 			</TabsContent>
 			<TabsContent value="advanced" className="flex flex-col gap-6">
 				{sections.model}

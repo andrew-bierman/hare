@@ -450,6 +450,10 @@
 					"default": false,
 					"type": "boolean"
 				},
+				"selfSettings": {
+					"default": true,
+					"type": "boolean"
+				},
 				"browserEngine": {
 					"default": "chromium",
 					"type": "string",
@@ -560,6 +564,7 @@
 				"workspace",
 				"codeExecution",
 				"browser",
+				"selfSettings",
 				"browserEngine",
 				"maxResultChars",
 				"approval",

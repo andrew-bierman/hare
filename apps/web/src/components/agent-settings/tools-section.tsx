@@ -1,4 +1,5 @@
 // Which tools the agent may use, summary/bulk approval controls, and whether each asks first.
+import { SELF_SETTINGS_HINT, SELF_SETTINGS_LABEL } from '@hare/definition'
 import { useId } from 'react'
 import { BrowserEngineField } from '@/components/browser-engine-field'
 import { SettingsSection } from '@/components/settings-groups'
@@ -150,6 +151,9 @@ export function ToolsSection({
 						hint="Find and call tools by description instead of listing them all."
 					/>
 				)}
+			</form.AppField>
+			<form.AppField name="tools.selfSettings">
+				{(f) => <f.SwitchField label={SELF_SETTINGS_LABEL} hint={SELF_SETTINGS_HINT} />}
 			</form.AppField>
 			{TOOL_GROUPS.map(([name, label, hint]) => (
 				<form.Subscribe

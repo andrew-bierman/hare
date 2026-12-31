@@ -1,3 +1,4 @@
+import { SELF_SETTINGS_READ_TOOL, SELF_SETTINGS_WRITE_TOOL } from './self-settings'
 import type { AgentDefinition, McpApprovalMode, ToolApprovalGroup } from './schema'
 
 /** Effective approval decision for a tool call. */
@@ -49,6 +50,8 @@ export function toolGroupFor(toolName: string): ToolApprovalGroup | null {
  * - MCP tools: matched by `mcpServerId` or `tool_{serverId}_{tool}` prefix (`agents` strips hyphens
  *   from server ids in AI SDK tool keys). `auto` asks unless `readOnlyHint: true` or
  *   `destructiveHint: false` (MCP spec: unannotated tools are presumed destructive).
+ * - The agent's own settings (`tools.selfSettings`): reading runs freely; a change always asks, and no setting
+ *   can lift that.
  * - Other tools (e.g. `search_tools`, `call_tool`): `'always'`.
  */
 export function approvalFor(options: {
@@ -58,6 +61,8 @@ export function approvalFor(options: {
 	mcpAnnotations?: McpToolAnnotations
 }): EffectiveApprovalMode {
 	const { def, toolName, mcpServerId, mcpAnnotations } = options
+	if (toolName === SELF_SETTINGS_READ_TOOL) return def.tools.selfSettings ? 'always' : 'never'
+	if (toolName === SELF_SETTINGS_WRITE_TOOL) return def.tools.selfSettings ? 'ask' : 'never'
 	const group = toolGroupFor(toolName)
 	if (group) {
 		const mode = def.tools.approval[group]

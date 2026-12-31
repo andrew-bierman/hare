@@ -199,6 +199,12 @@ export {
 	saveAgentVersionOp,
 	sentEfforts,
 } from './settings'
+export {
+	AgentVersionsOutput,
+	type AgentVersionSummary,
+	listAgentVersionsOp,
+	restoreAgentVersionOp,
+} from './versions'
 export { deliverPushNotification, notifyUser, type PushDeliveryResult } from '@hare/data'
 export {
 	buildPushPayload,

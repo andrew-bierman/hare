@@ -400,6 +400,8 @@ describe('MCP output schemas', () => {
 			},
 			organizationId,
 		)
+		await sample('listAgentVersions', { agentId }, organizationId)
+		await sample('restoreAgentVersion', { agentId, versionNumber: 2 }, organizationId)
 
 		// Workflow runs (of the workflow saved above).
 		const run = { agentId, runId: 'run_schema' }

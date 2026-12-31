@@ -101,7 +101,7 @@ function toCatalogModel(m: Awaited<ReturnType<typeof offeredModels>>[number]): C
 	}
 }
 
-async function getAgentInOrg(options: { db: Db; organizationId: string; agentId: string }) {
+export async function getAgentInOrg(options: { db: Db; organizationId: string; agentId: string }) {
 	const [row] = await options.db
 		.select({
 			id: agents.id,

@@ -24,3 +24,34 @@ export async function saveAgentRequest(orgId: string, agentId: string, definitio
 		await (await apiClient()).v1.orgs({ orgId }).agents({ agentId }).versions.post({ definition }),
 	)
 }
+
+export const agentVersionsQuery = (orgId: string, agentId: string) =>
+	queryOptions({
+		queryKey: ['agents', orgId, agentId, 'versions'] as const,
+		queryFn: async () =>
+			unwrap(
+				await (
+					await apiClient()
+				).v1
+					.orgs({ orgId })
+					.agents({ agentId })
+					.versions.get({ query: {} }),
+			),
+		enabled: Boolean(orgId && agentId),
+	})
+
+export async function restoreVersionRequest(options: {
+	orgId: string
+	agentId: string
+	versionNumber: number
+}) {
+	const { orgId, agentId, versionNumber } = options
+	return unwrap(
+		await (
+			await apiClient()
+		).v1
+			.orgs({ orgId })
+			.agents({ agentId })
+			.versions.restore.post({ versionNumber }),
+	)
+}

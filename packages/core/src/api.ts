@@ -98,13 +98,19 @@ import {
 } from './push'
 import { reportMessageOp } from './reports'
 import { RunAgentBodyInput, runAgentOp } from './runs'
-import { ReportMessageInput, SaveAgentBodyInput } from './schemas'
+import {
+	ListAgentVersionsQuery,
+	ReportMessageInput,
+	RestoreAgentVersionBody,
+	SaveAgentBodyInput,
+} from './schemas'
 import {
 	getAgentDefinitionOp,
 	getAgentSettingsOp,
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
 } from './settings'
+import { listAgentVersionsOp, restoreAgentVersionOp } from './versions'
 import {
 	archiveAgentSkillOp,
 	listAgentSkillsOp,
@@ -295,6 +301,19 @@ export function createApi(deps: ApiDeps) {
 				body && typeof body === 'object' && 'definition' in body
 					? (body as { definition: unknown }).definition
 					: undefined,
+		}),
+	})
+	const listVersions = opRoute(deps, listAgentVersionsOp, {
+		hasBody: false,
+		querySchema: ListAgentVersionsQuery,
+		input: (params, _body, query) => ({ ...query, agentId: params.agentId }),
+	})
+	const restoreVersion = opRoute(deps, restoreAgentVersionOp, {
+		hasBody: true,
+		bodySchema: RestoreAgentVersionBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
 		}),
 	})
 	const listSkills = opRoute(deps, listAgentSkillsOp, {
@@ -697,6 +716,12 @@ export function createApi(deps: ApiDeps) {
 			agentSettingsSpec.hook,
 		)
 		.post('/orgs/:orgId/agents/:agentId/versions', saveVersion.handler, saveVersion.hook)
+		.get('/orgs/:orgId/agents/:agentId/versions', listVersions.handler, listVersions.hook)
+		.post(
+			'/orgs/:orgId/agents/:agentId/versions/restore',
+			restoreVersion.handler,
+			restoreVersion.hook,
+		)
 		.get('/orgs/:orgId/agents/:agentId/skills', listSkills.handler, listSkills.hook)
 		.put('/orgs/:orgId/agents/:agentId/skills/:slug', saveSkill.handler, saveSkill.hook)
 		.delete('/orgs/:orgId/agents/:agentId/skills/:slug', archiveSkill.handler, archiveSkill.hook)

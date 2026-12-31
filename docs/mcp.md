@@ -46,8 +46,8 @@ Error challenges follow RFC 6750 / RFC 9728:
 
 | Scope | Meaning | Tools |
 |-------|---------|-------|
-| `hare:read` | Read your workspace | `getMe`, `listConnectedApps`, `getLandingData`, `getSignInConfig`, `listAgents`, `newAgentOptions`, `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`, `getMcpConnections`², `listMembersAndInvites`, `getActivity`, `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries` |
-| `hare:write` | Make changes | `createAgent`, `duplicateAgent`, `setAgentPaused`, `saveAgentVersion`, `createInviteLink`, `inviteByEmail`, `revokeInvite`, `acceptInvite`, `setOrgTimezone` |
+| `hare:read` | Read your workspace | `getMe`, `listConnectedApps`, `getLandingData`, `getSignInConfig`, `listAgents`, `newAgentOptions`, `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`, `listAgentVersions`, `getMcpConnections`², `listMembersAndInvites`, `getActivity`, `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries` |
+| `hare:write` | Make changes | `createAgent`, `duplicateAgent`, `setAgentPaused`, `saveAgentVersion`, `restoreAgentVersion`, `createInviteLink`, `inviteByEmail`, `revokeInvite`, `acceptInvite`, `setOrgTimezone` |
 | `hare:admin` | Platform administration (platform admins only) | `listAdminOrgs`, `listAdminReconcileRuns`, `grantCredits`, `setOrgCaps`, `setOrgSuspended`, `setOrgVoice`, `getEmailSignInSettings`, `setEmailSignIn` |
 
 Mutating tools carry `readOnlyHint: false`, and destructive tools (`revokeInvite`,
@@ -67,6 +67,22 @@ both.
 > ² **Note:** `getMcpConnections` returns the signed-in member's connection state for each of an
 > agent's MCP servers (`state`, `needsSignIn`, `error`) — never a token, and never the sign-in URL,
 > which stays on the member's own chat socket.
+
+## An Agent on Itself
+
+With `tools.selfSettings` on (the default, `SELF_SETTINGS_DEFAULT` in `packages/definition/src/schema.ts`), an
+agent has two tools over the same operations, bound to itself and to the member it is talking to:
+
+- `hare_settings` reads its settings, the models and voices it could use, and its versions.
+- `hare_change_settings` changes settings or restores a version. The member approves every call in chat, and no
+  setting lifts that. On a call, in a scheduled, webhook, workflow or API run, and in a sub-agent, nobody can
+  approve, so nothing is changed.
+
+What it may change is the allowlist `SELF_EDITABLE` in `packages/definition/src/self-settings.ts`, checked on the
+difference between the saved and the new definition. It cannot change approvals, add tools, MCP servers or
+sub-agents, raise its spend cap, or move to a model no cap covers. It has no tool for keys, members, billing or
+deleting. The tools run in process because the Agents SDK has no in-process transport for `createMcpHandler`
+servers.
 
 ## Excluded Operations
 

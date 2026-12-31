@@ -75,6 +75,12 @@ export const MAX_SUB_AGENT_DEPTH = 2
 export const MILESTONE_MODES = ['narrate', 'react'] as const
 export type MilestoneMode = (typeof MILESTONE_MODES)[number]
 
+/**
+ * Whether an agent may read and, once a member approves each change, edit its own settings. Applies to new
+ * agents and to saved ones that never chose; `tools.selfSettings` is the per-agent switch.
+ */
+export const SELF_SETTINGS_DEFAULT = true
+
 /** Built-in tool groups that carry an approval mode. */
 export const TOOL_APPROVAL_GROUPS = [
 	'webSearch',
@@ -230,6 +236,8 @@ export const AgentDefinitionV1 = z
 				codeExecution: z.boolean().default(false),
 				/** `browserTool` from `agents/browser`; offered only where hare-agents has `BROWSER` and `LOADER` bound. */
 				browser: z.boolean().default(false),
+				/** Hare's own tools for this agent: read its settings, and change them after a member approves. */
+				selfSettings: z.boolean().default(SELF_SETTINGS_DEFAULT),
 				/** Which engine `browser` uses; has no effect while `browser` is off. */
 				browserEngine: z.enum(BROWSER_ENGINES).default('chromium'),
 				maxResultChars: tokens(500, 64_000, 8_000),
