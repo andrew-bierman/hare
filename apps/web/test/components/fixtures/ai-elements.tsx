@@ -2,7 +2,7 @@
 import type { UIMessage } from 'ai'
 import type { ReactNode } from 'react'
 import { vi } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import {
 	InlineCitation,
 	InlineCitationCard,
@@ -185,6 +185,9 @@ export const fixtures: Fixture[] = [
 				],
 				true,
 			),
+		// Measure the resting layout: a pointer left over the image by an earlier test triggers its
+		// intentional hover zoom, which the detector reads as clipping.
+		act: () => page.elementLocator(document.body).hover({ position: { x: 1, y: 1 } }),
 		ready: LONG_FILENAME,
 	},
 	{
