@@ -3,6 +3,7 @@ export const EXCLUDED: Record<string, string> = {
 	'agent-setup-layout.tsx':
 		'Pure layout wrapper; its configure and chat panes are measured separately.',
 	'ai-elements/persona.tsx': 'Purely visual.',
+	'persona/mascot.tsx': 'Purely visual.',
 	'ai-elements/shimmer.tsx': 'Only animates fixed strings.',
 	'ai-elements/speech-input.tsx': 'An icon button.',
 	'ai-elements/transcription.tsx': 'No caller in the app.',
