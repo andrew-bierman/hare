@@ -269,7 +269,10 @@ export function CommandPaletteDialog({
 												</span>
 												<div className="ml-auto flex shrink-0 items-center gap-1.5">
 													{modelLabel ? (
-														<span className="hidden max-w-36 truncate text-muted-foreground text-xs sm:inline">
+														<span
+															className="hidden max-w-36 truncate text-muted-foreground text-xs sm:inline"
+															title={modelLabel}
+														>
 															{modelLabel}
 														</span>
 													) : null}

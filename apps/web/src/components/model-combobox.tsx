@@ -284,7 +284,9 @@ export function ModelCombobox({
 					aria-expanded={open}
 					className="w-full justify-between font-normal"
 				>
-					<span className="truncate">{selected?.label ?? (value || 'Select a model')}</span>
+					<span className="truncate" title={selected?.label ?? (value || undefined)}>
+						{selected?.label ?? (value || 'Select a model')}
+					</span>
 					<ChevronsUpDownIcon className="shrink-0 opacity-50" />
 				</Button>
 			</PopoverTrigger>

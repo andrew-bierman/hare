@@ -127,7 +127,7 @@ export function OrgSwitcher() {
 							{isPending ? (
 								<Skeleton className="h-4 w-24" />
 							) : (
-								<span className="truncate font-medium">
+								<span className="truncate font-medium" title={active?.name}>
 									{active?.name ?? 'Select organization'}
 								</span>
 							)}

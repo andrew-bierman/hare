@@ -260,7 +260,9 @@ export const ContextModelInfo = memo(function ContextModelInfo({
 			{modelLabel && (
 				<div className="flex items-center justify-between gap-3">
 					<span className="text-muted-foreground">Model</span>
-					<span className="max-w-36 truncate font-mono">{modelLabel}</span>
+					<span className="max-w-36 truncate font-mono" title={modelLabel}>
+						{modelLabel}
+					</span>
 				</div>
 			)}
 			{compactAfterTokens !== undefined && compactAfterTokens !== null && (

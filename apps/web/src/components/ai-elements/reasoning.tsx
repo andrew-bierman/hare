@@ -223,7 +223,12 @@ export const ReasoningContent = memo(({ className, children, ...props }: Reasoni
 			)}
 			{...props}
 		>
-			<Streamdown plugins={lazyPlugins}>{children}</Streamdown>
+			<Streamdown
+				className="[&_:is(p,li,blockquote,h1,h2,h3,h4)]:wrap-anywhere"
+				plugins={lazyPlugins}
+			>
+				{children}
+			</Streamdown>
 		</CollapsibleContent>
 	)
 })
