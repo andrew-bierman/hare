@@ -88,7 +88,7 @@ struct HandsFreeCallTests {
 	}
 
 	@Test func noBlockerTellsTheDriverToPickUpThePhone() {
-		for blocker in [HandsFreeCall.Blocker.signedOut, .consentMissing, .noAgents] {
+		for blocker in [HandsFreeCall.Blocker.signedOut, .noAgents] {
 			for title in blocker.titles {
 				#expect(!title.localizedCaseInsensitiveContains("iPhone"))
 				#expect(!title.localizedCaseInsensitiveContains("open "))
@@ -99,12 +99,10 @@ struct HandsFreeCallTests {
 
 	@Test func aCallIsBlockedUntilSignedInAndAgreed() async {
 		let model = AppModel(client: StubHareClient(), cache: SharingLocalCache.inMemory())
-		#expect(model.handsFreeBlocker(hasConsent: true) == .signedOut)
+		#expect(model.handsFreeBlocker() == .signedOut)
 
 		await model.signIn(using: neverCalled)
-
-		#expect(model.handsFreeBlocker(hasConsent: false) == .consentMissing)
-		#expect(model.handsFreeBlocker(hasConsent: true) == nil)
+		#expect(model.handsFreeBlocker() == nil)
 	}
 
 	@Test func placingACallMovesItsAgentToTheTopOfRecent() async throws {

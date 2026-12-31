@@ -34,8 +34,6 @@ struct AgentView: View {
 private struct AgentThread: View {
 	let agent: Agent
 	let session: ChatSession
-	@AppStorage(AIDataSharingConsent.acknowledgedKey) private var consentAcknowledged = false
-	@State private var showsConsent = false
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	/// The newest messages, whole: a reply cut to its last blocks would lose its beginning.
@@ -54,13 +52,7 @@ private struct AgentThread: View {
 				Section {
 					RunStateRow(state: state, notice: session.notice)
 						.equatable()
-					if consentAcknowledged {
-						QuickPrompt(session: session)
-					} else {
-						// Nothing is sent from this watch before the member agrees.
-						Button("Review AI Data Sharing", systemImage: "hand.raised") { showsConsent = true }
-							.accessibilityHint("Opens AI data sharing disclosure before sending messages")
-					}
+					QuickPrompt(session: session)
 				}
 				if session.hasThread {
 					Section("Latest") {
@@ -79,9 +71,6 @@ private struct AgentThread: View {
 				guard old != nil, let new, !new.isEmpty else { return }
 				withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(new, anchor: .top) }
 			}
-		}
-		.sheet(isPresented: $showsConsent) {
-			ConsentSheet { consentAcknowledged = true }
 		}
 		.sensoryFeedback(trigger: state) { old, new in
 			// A run started on another device shows as awaiting its reply, never as working.
@@ -136,35 +125,6 @@ private struct QuickPrompt: View {
 					? "Type a message and submit to send."
 					: "Waiting for connection before sending."
 			)
-	}
-}
-
-private struct ConsentSheet: View {
-	let onAgree: () -> Void
-	@Environment(\.dismiss) private var dismiss
-
-	var body: some View {
-		NavigationStack {
-			List {
-				Section {
-					Text(AIDataSharingConsent.disclosure)
-					Text(AIDataSharingConsent.providerTerms)
-						.foregroundStyle(.secondary)
-				} footer: {
-					Text("You can't send messages from this watch until you agree.")
-				}
-				Section {
-					Button("Agree") {
-						onAgree()
-						dismiss()
-					}
-					.accessibilityHint("Allows sending messages from this Watch")
-					Button("Not Now", role: .cancel) { dismiss() }
-						.accessibilityHint("Dismisses without agreeing")
-				}
-			}
-			.navigationTitle("AI Data Sharing")
-		}
 	}
 }
 

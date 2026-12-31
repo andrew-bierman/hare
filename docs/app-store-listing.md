@@ -84,8 +84,9 @@ everything under the next heading to App Store Connect, so keep comments out of 
 > `https://hare.biermancollective.com`. The hosted service is invite-only, so a new Apple or GitHub
 > account is refused until it is invited. Use **Try Demo** to review the app, or request a single-use
 > invite link through Resolution Center to test live cloud sync. No credentials are embedded in this
-> build. Account deletion is in the app under **Account > Delete Account**. Before the first chat or
-> voice call, the app asks for consent to send that data to third-party AI providers.
+> build. Account deletion is in the app under **Account > Delete Account**. Chat messages and
+> voice audio are sent to third-party AI providers. The app says so on the sign-in screen and under
+> **Account > Privacy**, with a link to the privacy policy.
 >
 > To reach the public privacy and support pages without an account:
 >

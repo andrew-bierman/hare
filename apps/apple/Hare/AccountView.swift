@@ -58,6 +58,13 @@ struct AccountView: View {
 				}
 				.accessibilityIdentifier("joinViaInviteButton")
 			}
+			Section("Privacy") {
+				Text(AIDataSharingNotice.disclosure)
+				Text(AIDataSharingNotice.providerTerms)
+					.foregroundStyle(.secondary)
+				Link("Privacy Policy", destination: model.webURL.appending(path: "privacy"))
+					.accessibilityIdentifier("accountPrivacyPolicyLink")
+			}
 			Section("Authorized Apps") {
 				NavigationLink {
 					AccountConnectedAppsView()

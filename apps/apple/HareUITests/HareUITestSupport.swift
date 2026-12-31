@@ -255,18 +255,6 @@ func openAgentChat(
 		file: file, line: line)
 }
 
-/// Accepts the first-use AI data-sharing sheet when it appears; a persisted acknowledgement is fine too.
-@MainActor
-func agreeToAIConsentIfNeeded(in app: XCUIApplication) {
-	let sheetTitle = app.navigationBars["AI Data Sharing"]
-	guard sheetTitle.waitForExistence(timeout: 6) else { return }
-	let agree = app.buttons["Agree and Continue"]
-	scrollSheetToVisible(agree, in: app)
-	XCTAssertTrue(agree.exists && agree.isHittable, "AI consent sheet should offer Agree")
-	agree.tap()
-	XCTAssertTrue(waitForDisappearance(of: sheetTitle, timeout: 8), "AI consent sheet should dismiss after agreeing")
-}
-
 /// Drags the chat thread down to dismiss the keyboard and bring the latest messages into view.
 /// With the keyboard up, the thread can stay scrolled above the viewport, where lazy rows are not
 /// materialized in the accessibility hierarchy until the thread is pulled back down.

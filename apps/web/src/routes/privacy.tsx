@@ -158,8 +158,8 @@ function PrivacyPage() {
 					</CardHeader>
 					<CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
 						<p>
-							On Hare for iPhone, iPad, and Mac, you must agree to the AI data-sharing notice before
-							chat or voice data is sent to third-party providers. Organization administrators
+							Chat and voice data is sent to third-party providers when you send a message or start a
+							call. Hare for iPhone, iPad, and Mac says so under Account. Organization administrators
 							control which models and voice providers an agent uses.
 						</p>
 						<p>
