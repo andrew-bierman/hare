@@ -26,10 +26,13 @@ import {
 	openaiToolOutputFrames,
 	parseOpenAIServerFrame,
 } from './openai-live-protocol'
+import { loudness } from './speech'
+import { warnIfSlow } from './voice-timing'
 
 const SETUP_TIMEOUT_MS = 10_000
 const MIC_IDLE_MS = 1_000
 const NORMAL_CLOSURE = 1000
+const SPEECH_LEVEL = 0.01
 const OUTPUT_SAMPLE_RATE = 24_000
 const AUDIO_CONFIG_FRAME = JSON.stringify({
 	type: 'audio_config',
@@ -114,6 +117,8 @@ export class LiveVoiceSession {
 	#responseOwed = false
 	#status: 'idle' | 'listening' | 'thinking' | 'speaking' = 'idle'
 	#toolAborts = new Map<string, AbortController>()
+	/** When the caller was last loud enough to be talking, until a reply is heard. For the latency log. */
+	#lastSpeechAt: number | null = null
 
 	constructor(opts: LiveVoiceSessionOptions) {
 		this.#opts = opts
@@ -353,7 +358,8 @@ export class LiveVoiceSession {
 						this.#heardDuringReply = ''
 						this.#finishAssistantTurn()
 						this.#endReply()
-						this.#setStatus('listening')
+						// It said it is on it; the task is still running.
+						this.#setStatus(this.#toolAborts.size > 0 ? 'thinking' : 'listening')
 						break
 					case 'tool-call':
 						this.#startReply()
@@ -454,6 +460,7 @@ export class LiveVoiceSession {
 	}
 
 	#forwardAudio(pcm16k: ArrayBuffer, options?: { armIdleTimer?: boolean }): boolean {
+		if (loudness(new Uint8Array(pcm16k)) >= SPEECH_LEVEL) this.#lastSpeechAt = Date.now()
 		if (this.#opts.api === 'google-live') {
 			if (!this.#sendRaw(googleAudioFrame(pcm16k))) return false
 			if (options?.armIdleTimer !== false) this.#armIdleTimer()
@@ -513,6 +520,13 @@ export class LiveVoiceSession {
 		if (data.byteLength === 0 || this.#discardReply) return
 		this.#replyAudible = true
 		this.#opts.onActivity?.()
+		if (this.#lastSpeechAt !== null && this.#status !== 'speaking') {
+			warnIfSlow('live reply', {
+				model: this.#opts.model,
+				ms: Date.now() - this.#lastSpeechAt,
+			})
+			this.#lastSpeechAt = null
+		}
 		this.#setStatus('speaking')
 		try {
 			this.#opts.connection.send(data)

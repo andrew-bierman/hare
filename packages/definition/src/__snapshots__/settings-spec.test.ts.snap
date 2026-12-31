@@ -2222,11 +2222,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "value": "google/gemini-4-live",
           },
           {
-            "detail": "Needs an active Google key for this organization",
-            "label": "gemini-2.5-flash-native-audio-preview-12-2025",
-            "value": "google/gemini-2.5-flash-native-audio-preview-12-2025",
-          },
-          {
             "detail": "Needs an active OpenAI key for this organization",
             "label": "gpt-live-1.2",
             "value": "openai/gpt-live-1.2",
@@ -2254,38 +2249,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         ],
         "resets": {
           "options": {
-            "google/gemini-2.5-flash-native-audio-preview-12-2025": [
-              "Kore",
-              "Achernar",
-              "Achird",
-              "Algenib",
-              "Algieba",
-              "Alnilam",
-              "Aoede",
-              "Autonoe",
-              "Callirrhoe",
-              "Charon",
-              "Despina",
-              "Enceladus",
-              "Erinome",
-              "Fenrir",
-              "Gacrux",
-              "Iapetus",
-              "Laomedeia",
-              "Leda",
-              "Orus",
-              "Puck",
-              "Pulcherrima",
-              "Rasalgethi",
-              "Sadachbia",
-              "Sadaltager",
-              "Schedar",
-              "Sulafat",
-              "Umbriel",
-              "Vindemiatrix",
-              "Zephyr",
-              "Zubenelgenubi",
-            ],
             "google/gemini-4-live": [
               "Kore",
               "Achernar",
@@ -2468,158 +2431,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [],
         "optionsBy": {
           "options": {
-            "google/gemini-2.5-flash-native-audio-preview-12-2025": [
-              {
-                "detail": null,
-                "label": "Kore",
-                "value": "Kore",
-              },
-              {
-                "detail": null,
-                "label": "Achernar",
-                "value": "Achernar",
-              },
-              {
-                "detail": null,
-                "label": "Achird",
-                "value": "Achird",
-              },
-              {
-                "detail": null,
-                "label": "Algenib",
-                "value": "Algenib",
-              },
-              {
-                "detail": null,
-                "label": "Algieba",
-                "value": "Algieba",
-              },
-              {
-                "detail": null,
-                "label": "Alnilam",
-                "value": "Alnilam",
-              },
-              {
-                "detail": null,
-                "label": "Aoede",
-                "value": "Aoede",
-              },
-              {
-                "detail": null,
-                "label": "Autonoe",
-                "value": "Autonoe",
-              },
-              {
-                "detail": null,
-                "label": "Callirrhoe",
-                "value": "Callirrhoe",
-              },
-              {
-                "detail": null,
-                "label": "Charon",
-                "value": "Charon",
-              },
-              {
-                "detail": null,
-                "label": "Despina",
-                "value": "Despina",
-              },
-              {
-                "detail": null,
-                "label": "Enceladus",
-                "value": "Enceladus",
-              },
-              {
-                "detail": null,
-                "label": "Erinome",
-                "value": "Erinome",
-              },
-              {
-                "detail": null,
-                "label": "Fenrir",
-                "value": "Fenrir",
-              },
-              {
-                "detail": null,
-                "label": "Gacrux",
-                "value": "Gacrux",
-              },
-              {
-                "detail": null,
-                "label": "Iapetus",
-                "value": "Iapetus",
-              },
-              {
-                "detail": null,
-                "label": "Laomedeia",
-                "value": "Laomedeia",
-              },
-              {
-                "detail": null,
-                "label": "Leda",
-                "value": "Leda",
-              },
-              {
-                "detail": null,
-                "label": "Orus",
-                "value": "Orus",
-              },
-              {
-                "detail": null,
-                "label": "Puck",
-                "value": "Puck",
-              },
-              {
-                "detail": null,
-                "label": "Pulcherrima",
-                "value": "Pulcherrima",
-              },
-              {
-                "detail": null,
-                "label": "Rasalgethi",
-                "value": "Rasalgethi",
-              },
-              {
-                "detail": null,
-                "label": "Sadachbia",
-                "value": "Sadachbia",
-              },
-              {
-                "detail": null,
-                "label": "Sadaltager",
-                "value": "Sadaltager",
-              },
-              {
-                "detail": null,
-                "label": "Schedar",
-                "value": "Schedar",
-              },
-              {
-                "detail": null,
-                "label": "Sulafat",
-                "value": "Sulafat",
-              },
-              {
-                "detail": null,
-                "label": "Umbriel",
-                "value": "Umbriel",
-              },
-              {
-                "detail": null,
-                "label": "Vindemiatrix",
-                "value": "Vindemiatrix",
-              },
-              {
-                "detail": null,
-                "label": "Zephyr",
-                "value": "Zephyr",
-              },
-              {
-                "detail": null,
-                "label": "Zubenelgenubi",
-                "value": "Zubenelgenubi",
-              },
-            ],
             "google/gemini-4-live": [
               {
                 "detail": null,
@@ -4775,14 +4586,14 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "keyterms": [],
         "live": {
           "dual": {
-            "delegationInstructions": "For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.",
+            "delegationInstructions": "On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. Never say something is done, saved, sent or found until delegate_to_think has returned it. Then say the result briefly.",
             "thinkTimeoutMs": 30000,
           },
           "ephemeral": {
             "allowWebRtc": true,
             "ttlSeconds": 300,
           },
-          "model": "google/gemini-2.5-flash-native-audio-preview-12-2025",
+          "model": "google/gemini-live-1",
           "speaker": "Aoede",
           "transcription": {
             "enabled": true,

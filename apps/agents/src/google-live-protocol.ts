@@ -345,7 +345,8 @@ export function parseLiveServerFrame(data: string | ArrayBuffer): GeminiLiveAgen
 				}
 			}
 		}
-		if (content.turnComplete === true || content.generationComplete === true) {
+		// Not `generationComplete`: it comes while the reply is still being spoken.
+		if (content.turnComplete === true) {
 			events.push({ type: 'turn-end' })
 		}
 	}

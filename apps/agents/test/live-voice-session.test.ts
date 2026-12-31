@@ -115,6 +115,45 @@ describe('LiveVoiceSession', () => {
 		expect(upstream.closed).toBe(true)
 	})
 
+	it('shows a task still running after the voice said it is on it, and generation ending is not the turn ending', async () => {
+		const upstream = new FakeWebSocket()
+		const { connection, json } = makeConnection()
+		let finish: (value: unknown) => void = () => {}
+		const session = new LiveVoiceSession({
+			api: 'google-live',
+			model: 'gemini-live-1',
+			speaker: 'Aoede',
+			instructions: 'Be brief.',
+			leg: { kind: 'byok', provider: 'google', apiKey: 'AIza-secret' },
+			connection,
+			tools: [],
+			onToolCall: () => new Promise((resolve) => (finish = resolve)),
+			connect: async () => upstream as unknown as WebSocket,
+		})
+		await vi.waitFor(() => expect(upstream.sent.length).toBe(1))
+		const receive = (frame: unknown) => upstream.emit('message', { data: JSON.stringify(frame) })
+		const audio = {
+			inlineData: {
+				mimeType: 'audio/pcm;rate=24000',
+				data: Buffer.from([1, 2]).toString('base64'),
+			},
+		}
+		receive({ setupComplete: {} })
+		receive({ serverContent: { modelTurn: { parts: [audio] } } })
+		receive({ serverContent: { generationComplete: true } })
+		expect(json.at(-1)).toEqual({ type: 'status', status: 'speaking' })
+		receive({ toolCall: { functionCalls: [{ id: 't', name: DELEGATE_TOOL_NAME, args: {} }] } })
+		receive({ serverContent: { turnComplete: true } })
+		expect(json.at(-1)).toEqual({ type: 'status', status: 'thinking' })
+
+		finish({ answer: 'Done.' })
+		await vi.waitFor(() => expect(JSON.parse(upstream.sent.at(-1)!).toolResponse).toBeTruthy())
+		receive({ serverContent: { modelTurn: { parts: [audio] } } })
+		receive({ serverContent: { turnComplete: true } })
+		expect(json.at(-1)).toEqual({ type: 'status', status: 'listening' })
+		session.close()
+	})
+
 	it('runs OpenAI Realtime dual-model delegation without blocking audio', async () => {
 		const upstream = new FakeWebSocket()
 		const { connection, json } = makeConnection()

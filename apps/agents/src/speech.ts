@@ -368,7 +368,7 @@ const WAV_TAG_RIFF = new Uint8Array([0x52, 0x49, 0x46, 0x46])
 const WAV_TAG_WAVE_FMT = new Uint8Array([0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20])
 const WAV_TAG_DATA = new Uint8Array([0x64, 0x61, 0x74, 0x61])
 
-function loudness(pcm: Uint8Array): number {
+export function loudness(pcm: Uint8Array): number {
 	const sampleCount = pcm.byteLength >>> 1
 	if (sampleCount === 0) return 0
 	let sum = 0

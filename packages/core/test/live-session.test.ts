@@ -179,7 +179,7 @@ describe('POST /agents/:agentId/live/session', () => {
 	it('issues a Hare WebSocket connect token for Gemini Live without leaking the Google key', async () => {
 		const { userId, orgId, agentId } = await seed({
 			voiceMode: 'live',
-			liveModel: 'google/gemini-2.5-flash-native-audio-preview-12-2025',
+			liveModel: 'google/gemini-live-1',
 			provider: 'google',
 		})
 		const api = makeApi({ userId, orgId })
@@ -269,7 +269,7 @@ describe('POST /agents/:agentId/live/session', () => {
 	it('loads agent, org billing, membership, and active version in a single joined D1 query', async () => {
 		const { userId, orgId, agentId } = await seed({
 			voiceMode: 'live',
-			liveModel: 'google/gemini-2.5-flash-native-audio-preview-12-2025',
+			liveModel: 'google/gemini-live-1',
 			provider: 'google',
 		})
 		const queries: string[] = []

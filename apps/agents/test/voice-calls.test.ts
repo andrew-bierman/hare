@@ -544,6 +544,24 @@ describe('Call charges', () => {
 		ws.close()
 	})
 
+	it('does not hang up on a caller who is waiting for an answer', async () => {
+		const setTimer = vi.spyOn(globalThis, 'setTimeout')
+		const idleCallbacks = () =>
+			setTimer.mock.calls.flatMap(([run, ms]) => (ms === 120_000 ? [run as () => void] : []))
+		const { orgId, agentId, stub } = await seedVoiceAgent()
+		await addKey(orgId)
+		const { ws, seen, count } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+		await stub.geminiSendForTest(0, utterance(`tell me ${SLOW_WORD}`))
+		await seen('status', { status: 'thinking' })
+		// Two quiet minutes pass while the turn is still running.
+		const idle = count('status')
+		idleCallbacks().at(-1)!()
+		expect(count('status')).toBe(idle)
+		await seen('turn_metrics')
+		ws.close()
+	})
+
 	it('charges two open calls separately and keeps the one in use alive', async () => {
 		const setTimer = vi.spyOn(globalThis, 'setTimeout')
 		const clearTimer = vi.spyOn(globalThis, 'clearTimeout')
@@ -592,7 +610,7 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 				enabled: true,
 				mode: 'live',
 				live: {
-					model: 'google/gemini-2.5-flash-native-audio-preview-12-2025',
+					model: 'google/gemini-live-1',
 					speaker: 'Aoede',
 				},
 			},
@@ -621,7 +639,7 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 		const [opened] = await stub.liveConnectionsForTest()
 		expect(opened).toBeDefined()
 		const setupFrame = JSON.parse(opened!.received[0]!)
-		expect(setupFrame.setup.model).toBe('models/gemini-2.5-flash-native-audio-preview-12-2025')
+		expect(setupFrame.setup.model).toBe('models/gemini-live-1')
 		expect(setupFrame.setup.realtimeInputConfig.activityHandling).toBe('NO_INTERRUPTION')
 		expect(setupFrame.setup.tools?.[0]?.functionDeclarations?.length).toBeGreaterThan(0)
 		const serializedTools = JSON.stringify(setupFrame.setup.tools)
@@ -653,7 +671,7 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 				voice: {
 					enabled: true,
 					mode: 'live',
-					live: { model: 'google/gemini-2.5-flash-native-audio-preview-12-2025' },
+					live: { model: 'google/gemini-live-1' },
 				},
 			}),
 		)
@@ -796,7 +814,7 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 				enabled: true,
 				mode: 'live',
 				live: {
-					model: 'google/gemini-2.5-flash-native-audio-preview-12-2025',
+					model: 'google/gemini-live-1',
 					speaker: 'Aoede',
 				},
 			},
