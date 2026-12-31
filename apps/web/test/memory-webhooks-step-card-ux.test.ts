@@ -19,9 +19,10 @@ import {
 } from '../src/lib/memory-webhooks-ux'
 
 describe('memory-webhooks-ux pure helpers', () => {
-	it('counts memory words and builds safe markdown filenames', () => {
+	it('counts memory words across Unicode whitespace and builds safe markdown filenames', () => {
 		expect(countMemoryWords('')).toBe(0)
-		expect(countMemoryWords('   \n\t  ')).toBe(0)
+		expect(countMemoryWords('   \n\t\v\u00a0\u2028\u2029\u3000  ')).toBe(0)
+		expect(countMemoryWords('alpha\u00a0beta\u3000gamma\vdelta\u2028epsilon')).toBe(5)
 		expect(countMemoryWords('Prefers concise Rust answers\nand bullet lists.')).toBe(7)
 		expect(buildMemoryFilename('Agent_Support 01')).toBe('memory-agent-support-01.md')
 		expect(buildMemoryFilename('!!!')).toBe('memory-agent.md')
@@ -94,9 +95,15 @@ describe('memory-webhooks-ux pure helpers', () => {
 		expect(shouldShowMemoryPreview('edit', 'x')).toBe(false)
 	})
 
-	it('treats Cmd/Ctrl+S as the save shortcut (fix 2)', () => {
+	it('treats Cmd/Ctrl+S without Alt/Shift as the save shortcut (fix 2)', () => {
 		expect(isMemorySaveShortcut({ metaKey: true, ctrlKey: false, key: 's' })).toBe(true)
 		expect(isMemorySaveShortcut({ metaKey: false, ctrlKey: true, key: 'S' })).toBe(true)
+		expect(isMemorySaveShortcut({ metaKey: true, ctrlKey: false, shiftKey: true, key: 's' })).toBe(
+			false,
+		)
+		expect(isMemorySaveShortcut({ metaKey: true, ctrlKey: false, altKey: true, key: 's' })).toBe(
+			false,
+		)
 		expect(isMemorySaveShortcut({ metaKey: false, ctrlKey: false, key: 's' })).toBe(false)
 		expect(isMemorySaveShortcut({ metaKey: true, ctrlKey: false, key: 'x' })).toBe(false)
 	})
@@ -130,6 +137,45 @@ describe('MemoryEditorView, WebhookCurlTester, and TemplateHint SSR markup', () 
 		expect(html).toContain('Save memory')
 		expect(html).toContain('Revert')
 		expect(html).toContain('aria-label="More memory actions"')
+	})
+
+	it('strips remote images in preview mode and resets toggle state when memory is empty', () => {
+		const previewHtml = renderToStaticMarkup(
+			createElement(MemoryEditorView, {
+				agentId: 'helper-1',
+				value: 'Hello ![pixel](https://attacker.example/pixel.png)',
+				dirty: false,
+				saving: false,
+				maxTokens: 2000,
+				defaultMode: 'preview',
+				onChange: () => undefined,
+				onSave: () => undefined,
+				onRevert: () => undefined,
+				onClear: () => undefined,
+			}),
+		)
+		expect(previewHtml).toContain('data-agent-memory-preview')
+		expect(previewHtml).not.toContain('<img')
+		expect(previewHtml).not.toContain('<label')
+
+		const emptyPreviewHtml = renderToStaticMarkup(
+			createElement(MemoryEditorView, {
+				agentId: 'helper-1',
+				value: '',
+				dirty: false,
+				saving: false,
+				maxTokens: 2000,
+				defaultMode: 'preview',
+				onChange: () => undefined,
+				onSave: () => undefined,
+				onRevert: () => undefined,
+				onClear: () => undefined,
+			}),
+		)
+		expect(emptyPreviewHtml).toContain('<textarea')
+		expect(emptyPreviewHtml).not.toContain('data-agent-memory-preview')
+		expect(emptyPreviewHtml).toMatch(/aria-pressed="true"[^>]*>.*Edit/)
+		expect(emptyPreviewHtml).toMatch(/aria-pressed="false"[^>]*disabled=""[^>]*>.*Preview/)
 	})
 
 	it('renders the single webhook curl sample without preset buttons or header badges', () => {

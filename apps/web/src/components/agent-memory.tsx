@@ -2,15 +2,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
 import { cn } from 'cn'
-import {
-	CheckIcon,
-	CopyIcon,
-	DownloadIcon,
-	EyeIcon,
-	MoreHorizontalIcon,
-	PencilIcon,
-} from 'lucide-react'
-import { Suspense, useEffect, useId, useMemo, useState } from 'react'
+import { CopyIcon, DownloadIcon, EyeIcon, MoreHorizontalIcon, PencilIcon } from 'lucide-react'
+import { type KeyboardEvent, Suspense, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { LoadError } from '@/components/load-error'
@@ -41,11 +34,14 @@ import {
 	countMemoryWords,
 	draftAfterSave,
 	isMemorySaveShortcut,
+	type MemoryEditorMode,
 	memoryModeAfterChange,
 	memoryModeAfterRevert,
 	shouldShowMemoryPreview,
 } from '@/lib/memory-webhooks-ux'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
+
+const MEMORY_PREVIEW_DISALLOWED_ELEMENTS = ['img'] as const
 
 function triggerMarkdownDownload(content: string, filename: string) {
 	if (typeof document === 'undefined' || typeof URL === 'undefined') return
@@ -109,6 +105,7 @@ export function MemoryEditorView({
 	dirty,
 	saving,
 	maxTokens,
+	defaultMode = 'edit',
 	onChange,
 	onSave,
 	onRevert,
@@ -119,14 +116,16 @@ export function MemoryEditorView({
 	dirty: boolean
 	saving: boolean
 	maxTokens: number
+	defaultMode?: MemoryEditorMode
 	onChange: (next: string) => void
 	onSave: () => void
 	onRevert: () => void
 	onClear: () => void
 }) {
 	const id = useId()
-	const [mode, setMode] = useState<'edit' | 'preview'>('edit')
-	const { copied, copy } = useCopyFeedback()
+	const [mode, setMode] = useState<MemoryEditorMode>(defaultMode)
+	const effectiveMode = shouldShowMemoryPreview(mode, value) ? 'preview' : 'edit'
+	const { copy } = useCopyFeedback()
 	const budget = useMemo(() => memoryBudgetState(value, maxTokens), [value, maxTokens])
 	const lineCount = useMemo(() => (value.length === 0 ? 0 : value.split('\n').length), [value])
 	const wordCount = useMemo(() => countMemoryWords(value), [value])
@@ -143,17 +142,15 @@ export function MemoryEditorView({
 		setMode(memoryModeAfterRevert())
 		onClear()
 	}
-	// Cmd/Ctrl+S saves from anywhere, including Preview (where there is no textarea).
-	useEffect(() => {
-		const onKeyDown = (e: KeyboardEvent) => {
-			if (isMemorySaveShortcut(e)) {
-				e.preventDefault()
-				if (dirty && !saving) onSave()
-			}
+	// Scope Cmd/Ctrl+S to the memory editor so it works in Edit and Preview without submitting AgentSettingsForm.
+	const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+		if (e.defaultPrevented) return
+		if (isMemorySaveShortcut(e)) {
+			e.preventDefault()
+			e.stopPropagation()
+			if (dirty && !saving) onSave()
 		}
-		window.addEventListener('keydown', onKeyDown)
-		return () => window.removeEventListener('keydown', onKeyDown)
-	}, [dirty, saving, onSave])
+	}
 
 	const barWidth = `${Math.min(100, budget.percent)}%`
 	const statusTone =
@@ -170,12 +167,14 @@ export function MemoryEditorView({
 				: 'bg-primary'
 
 	return (
-		<FieldGroup data-agent-memory-editor>
+		<FieldGroup data-agent-memory-editor onKeyDown={handleKeyDown}>
 			<Field>
 				<div className="mb-1.5 flex items-center justify-between gap-2">
-					<FieldLabel htmlFor={id} className="sr-only">
-						Memory
-					</FieldLabel>
+					{effectiveMode === 'edit' && (
+						<FieldLabel htmlFor={id} className="sr-only">
+							Memory
+						</FieldLabel>
+					)}
 					<div
 						className="inline-flex rounded-md border bg-background p-0.5"
 						role="group"
@@ -183,11 +182,11 @@ export function MemoryEditorView({
 					>
 						<button
 							type="button"
-							aria-pressed={mode === 'edit'}
+							aria-pressed={effectiveMode === 'edit'}
 							onClick={() => setMode('edit')}
 							className={cn(
 								'inline-flex items-center gap-1 rounded-xs px-2 py-0.5 font-medium text-xs transition-colors',
-								mode === 'edit'
+								effectiveMode === 'edit'
 									? 'bg-secondary text-secondary-foreground'
 									: 'text-muted-foreground hover:text-foreground',
 							)}
@@ -197,12 +196,12 @@ export function MemoryEditorView({
 						</button>
 						<button
 							type="button"
-							aria-pressed={mode === 'preview'}
+							aria-pressed={effectiveMode === 'preview'}
 							disabled={value.length === 0}
 							onClick={() => setMode('preview')}
 							className={cn(
 								'inline-flex items-center gap-1 rounded-xs px-2 py-0.5 font-medium text-xs transition-colors disabled:opacity-50',
-								mode === 'preview'
+								effectiveMode === 'preview'
 									? 'bg-secondary text-secondary-foreground'
 									: 'text-muted-foreground hover:text-foreground',
 							)}
@@ -212,12 +211,16 @@ export function MemoryEditorView({
 						</button>
 					</div>
 				</div>
-				{shouldShowMemoryPreview(mode, value) ? (
+				{effectiveMode === 'preview' ? (
 					<div
-						className="min-h-40 rounded-md border bg-muted/20 p-3 text-sm"
+						tabIndex={-1}
+						aria-label="Memory preview"
+						className="min-h-40 rounded-md border bg-muted/20 p-3 text-sm focus:outline-none"
 						data-agent-memory-preview
 					>
-						<MessageResponse>{value}</MessageResponse>
+						<MessageResponse disallowedElements={MEMORY_PREVIEW_DISALLOWED_ELEMENTS}>
+							{value}
+						</MessageResponse>
 					</div>
 				) : (
 					<Textarea
@@ -291,11 +294,13 @@ export function MemoryEditorView({
 							onSelect={() => {
 								void copy(value, {
 									errorMessage: 'Could not copy memory to clipboard.',
+								}).then((ok) => {
+									if (ok) toast.success('Memory copied')
 								})
 							}}
 						>
-							{copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
-							{copied ? 'Copied' : 'Copy'}
+							<CopyIcon aria-hidden="true" />
+							Copy
 						</DropdownMenuItem>
 						<DropdownMenuItem
 							disabled={value.length === 0}

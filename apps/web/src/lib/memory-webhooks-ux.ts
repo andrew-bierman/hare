@@ -19,13 +19,20 @@ export function shouldShowMemoryPreview(mode: MemoryEditorMode, value: string): 
 	return mode === 'preview' && value.length > 0
 }
 
-/** Cmd/Ctrl+S, regardless of key casing or which modifier was used. */
+/** Cmd/Ctrl+S without Alt/Shift, regardless of key casing or which modifier was used. */
 export function isMemorySaveShortcut(event: {
 	metaKey: boolean
 	ctrlKey: boolean
+	altKey?: boolean
+	shiftKey?: boolean
 	key: string
 }): boolean {
-	return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's'
+	return (
+		(event.metaKey || event.ctrlKey) &&
+		!event.altKey &&
+		!event.shiftKey &&
+		event.key.toLowerCase() === 's'
+	)
 }
 
 /**
@@ -54,9 +61,24 @@ export function buildWebhookCurl(options: {
 	return buildWebhookCurlSnippet({
 		url: options.url,
 		secret: options.secret,
-		workflow: options.workflow,
 		payload,
 	})
+}
+
+function isUnicodeWhitespace(code: number): boolean {
+	return (
+		code === 0x20 ||
+		(code >= 0x09 && code <= 0x0d) ||
+		code === 0xa0 ||
+		code === 0x1680 ||
+		(code >= 0x2000 && code <= 0x200a) ||
+		code === 0x2028 ||
+		code === 0x2029 ||
+		code === 0x202f ||
+		code === 0x205f ||
+		code === 0x3000 ||
+		code === 0xfeff
+	)
 }
 
 /** Zero-regex single-pass word count for AgentMemory editor stats. */
@@ -64,9 +86,7 @@ export function countMemoryWords(text: string): number {
 	let words = 0
 	let inWord = false
 	for (let i = 0; i < text.length; i++) {
-		const code = text.charCodeAt(i)
-		const isSpace = code === 32 || code === 9 || code === 10 || code === 13 || code === 12
-		if (isSpace) {
+		if (isUnicodeWhitespace(text.charCodeAt(i))) {
 			inWord = false
 		} else if (!inWord) {
 			words += 1
