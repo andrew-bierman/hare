@@ -1,5 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, type ErrorComponentProps, Link, useRouter } from '@tanstack/react-router'
+import {
+	createFileRoute,
+	type ErrorComponentProps,
+	Link,
+	notFound,
+	useRouter,
+} from '@tanstack/react-router'
 import {
 	CopyIcon,
 	DownloadIcon,
@@ -39,6 +45,7 @@ import { useDuplicateAgent } from '@/lib/agent-duplicate'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
 import { agentSettingsQuery } from '@/lib/agent-settings'
+import { isNotFoundError } from '@/lib/api-client'
 import { useAgentsLive } from '@/lib/db'
 import { isStaleDeployError } from '@/lib/app-version'
 import { SETTINGS_TABS, type SettingsTabId } from '@/lib/settings-groups'
@@ -48,12 +55,18 @@ export const Route = createFileRoute('/_app/settings/$agentId')({
 	validateSearch: (search: Record<string, unknown>): { tab?: SettingsTabId } => ({
 		tab: SETTINGS_TABS.find(({ id }) => id === search.tab)?.id,
 	}),
-	loader: ({ context, params }) => {
+	loader: async ({ context, params }) => {
 		const orgId = context.session.session.activeOrganizationId
 		if (!orgId) return null
-		return context.queryClient.ensureQueryData(agentSettingsQuery(orgId, params.agentId))
+		try {
+			return await context.queryClient.ensureQueryData(agentSettingsQuery(orgId, params.agentId))
+		} catch (err) {
+			if (isNotFoundError(err)) throw notFound()
+			throw err
+		}
 	},
 	component: AgentSettingsPage,
+	notFoundComponent: SettingsNotFound,
 	errorComponent: SettingsError,
 })
 
@@ -275,21 +288,8 @@ function AgentSettingsPage() {
 	)
 }
 
-function SettingsError({ error, reset }: ErrorComponentProps) {
-	const router = useRouter()
+function SettingsUnavailable({ message, onRetry }: { message?: string; onRetry: () => void }) {
 	const { agentId } = Route.useParams()
-
-	if (isStaleDeployError(error)) {
-		return (
-			<>
-				<SiteHeader title="Settings" />
-				<StaleUpdateFallback />
-			</>
-		)
-	}
-
-	const message = error instanceof Error ? error.message : String(error)
-
 	return (
 		<>
 			<SiteHeader title="Settings">
@@ -311,19 +311,42 @@ function SettingsError({ error, reset }: ErrorComponentProps) {
 					</EmptyDescription>
 				</EmptyHeader>
 				<EmptyContent className="flex-row justify-center">
-					<Button
-						onClick={() => {
-							void router.invalidate()
-							reset()
-						}}
-					>
-						Try again
-					</Button>
+					<Button onClick={onRetry}>Try again</Button>
 					<Button variant="outline" asChild>
 						<Link to="/agents">Back to agents</Link>
 					</Button>
 				</EmptyContent>
 			</Empty>
 		</>
+	)
+}
+
+function SettingsNotFound() {
+	const router = useRouter()
+	return <SettingsUnavailable onRetry={() => void router.invalidate()} />
+}
+
+function SettingsError({ error, reset }: ErrorComponentProps) {
+	const router = useRouter()
+
+	if (isStaleDeployError(error)) {
+		return (
+			<>
+				<SiteHeader title="Settings" />
+				<StaleUpdateFallback />
+			</>
+		)
+	}
+
+	const message = error instanceof Error ? error.message : String(error)
+
+	return (
+		<SettingsUnavailable
+			message={message}
+			onRetry={() => {
+				void router.invalidate()
+				reset()
+			}}
+		/>
 	)
 }
