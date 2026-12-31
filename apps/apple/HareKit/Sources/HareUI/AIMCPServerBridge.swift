@@ -35,7 +35,7 @@ public func hareMCPFleetSummary(from servers: [McpServerStatus]) -> HareMCPFleet
 			connected += 1
 		case .authenticating, .failed, .rejected:
 			attention += 1
-		case .connecting, .discovering:
+		case .connecting, .discovering, .disconnected:
 			break
 		}
 		if let count = server.toolCount, count > 0 {
@@ -120,7 +120,7 @@ public func hareAIMCPConnectionState(for state: McpServerStatus.State) -> AIMCPC
 	case .connecting, .discovering: .connecting
 	case .authenticating: .authRequired
 	case .failed: .degraded
-	case .rejected: .disconnected
+	case .rejected, .disconnected: .disconnected
 	}
 }
 

@@ -33,7 +33,8 @@ struct StartCallIntent: AppIntent {
 		let model = HareApp.model
 		// Siri can launch the app straight into this, before any window has restored the sign-in.
 		if !model.isSignedIn { await model.restore() }
-		if let blocker = model.handsFreeBlocker() { throw StartCallError(blocker) }
+		let hasConsent = UserDefaults.standard.bool(forKey: AIDataSharingConsent.acknowledgedKey)
+		if let blocker = model.handsFreeBlocker(hasConsent: hasConsent) { throw StartCallError(blocker) }
 		let wanted = agent.flatMap { entity in model.agents.first { $0.id == entity.id } }
 		if agent != nil, wanted == nil { throw StartCallError.agentNotFound }
 		guard let target = wanted ?? model.handsFreeMenu().preferred else { throw StartCallError(.noAgents) }

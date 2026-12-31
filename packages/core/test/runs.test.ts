@@ -276,6 +276,7 @@ describe('runAgentOp', () => {
 		)
 		expect(res.status).toBe(200)
 		expect(runAgent).toHaveBeenCalledTimes(1)
+		expect(queries.some((sql) => sql.includes('agent_versions'))).toBe(false)
 		expect(queries.some((sql) => sql.includes('org_provider_keys'))).toBe(false)
 		expect(queries.some((sql) => sql.includes('ledger_entries'))).toBe(false)
 	})

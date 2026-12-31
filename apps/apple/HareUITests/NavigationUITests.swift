@@ -60,7 +60,7 @@ final class NavigationUITests: XCTestCase {
 	@MainActor
 	func testHomeRunRowOpensItsAgent() throws {
 		let app = launchSignedInApp(
-			extraArguments: ["-HareStubActivity", "sample"])
+			extraArguments: ["-HareStubActivity", "sample", "-HareAIDataSharingAcknowledged", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -105,7 +105,7 @@ final class NavigationUITests: XCTestCase {
 
 	@MainActor
 	func testHomeAgentRowOpensChatAndBackNavigation() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -173,7 +173,7 @@ final class NavigationUITests: XCTestCase {
 
 	@MainActor
 	func testSplitViewSidebarSelectsAgentAndHome() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
 		defer { app.terminate() }
 		#if os(macOS)
 			throw XCTSkip("Reads iOS navigation bars; SplitViewUITests covers the Mac sidebar.")

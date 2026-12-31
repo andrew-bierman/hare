@@ -155,6 +155,37 @@ describe('agent_skills data layer', () => {
 		expect(freshRow?.lastUsedAt?.getTime()).toBe(t0 + 60 * DAY_MS)
 	})
 
+	it('reports a missing agent before validating title/description/body when verifying org ownership', async () => {
+		const { orgId, agentId } = await seedAgentFixture()
+		const other = await seedAgentFixture()
+		// Cross-org agent + whitespace title: ownership (404-style) wins over validation.
+		await expect(
+			saveAgentSkill(db, {
+				organizationId: orgId,
+				agentId: other.agentId,
+				slug: 'cross-org-invalid',
+				title: '   ',
+				description: 'Valid description.',
+				body: 'Valid body.',
+				authoredBy: 'user',
+				verifyAgentInOrg: true,
+			}),
+		).rejects.toMatchObject({ name: 'SkillAgentNotFoundError' })
+		// In-org agent + same invalid title: validation error, not not-found.
+		await expect(
+			saveAgentSkill(db, {
+				organizationId: orgId,
+				agentId,
+				slug: 'in-org-invalid',
+				title: '   ',
+				description: 'Valid description.',
+				body: 'Valid body.',
+				authoredBy: 'user',
+				verifyAgentInOrg: true,
+			}),
+		).rejects.toThrow(SkillValidationError)
+	})
+
 	it('rejects invalid slugs and cascades on agent deletion', async () => {
 		const { orgId, agentId } = await seedAgentFixture()
 		await expect(

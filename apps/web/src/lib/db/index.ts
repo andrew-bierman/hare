@@ -31,6 +31,7 @@ export {
 	OFFLINE_CACHE_MAX_AGE_MS,
 	OFFLINE_CACHE_SCHEMA_VERSION,
 	type OfflineKeyValueStore,
+	type OfflineWriteBatch,
 	reconcileOfflineCacheOwner,
 	saveCachedChatThread,
 } from './offline-cache'

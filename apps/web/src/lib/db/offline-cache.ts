@@ -14,6 +14,7 @@ export {
 	OFFLINE_CACHE_SCHEMA_VERSION,
 	OFFLINE_CACHE_STORE_NAME,
 	type OfflineKeyValueStore,
+	type OfflineWriteBatch,
 } from './offline-store'
 
 export const OFFLINE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
@@ -228,7 +229,16 @@ export async function hydrateOfflineQueries(
 	}
 
 	if (staleKeys.length > 0) {
-		await Promise.allSettled(staleKeys.map((key) => store.delete(key)))
+		// Best-effort prune: a storage failure must not fail hydration.
+		try {
+			if (store.writeBatch) {
+				await store.writeBatch({ deletes: staleKeys })
+			} else {
+				await Promise.allSettled(staleKeys.map((key) => store.delete(key)))
+			}
+		} catch {
+			// Ignore storage failures.
+		}
 	}
 
 	return hydrated
@@ -447,11 +457,23 @@ export async function saveCachedChatThread(
 			}
 		}
 
-		await Promise.all([
-			store.set(key, envelope),
-			store.set(indexKey, index),
-			...evictedKeys.map((staleKey) => store.delete(staleKey)),
-		])
+		if (store.writeBatch) {
+			// One transaction: the thread, its index entry and any evictions commit together or
+			// not at all, so a quota error cannot leave the index pointing at a missing thread.
+			await store.writeBatch({
+				puts: [
+					[key, envelope],
+					[indexKey, index],
+				],
+				deletes: evictedKeys,
+			})
+		} else {
+			await Promise.all([
+				store.set(key, envelope),
+				store.set(indexKey, index),
+				...evictedKeys.map((staleKey) => store.delete(staleKey)),
+			])
+		}
 	} catch {
 		// Ignore storage quota or private-browsing failures.
 	}

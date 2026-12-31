@@ -5,11 +5,18 @@ export const OFFLINE_CACHE_DB_NAME = 'hare-offline-cache'
 export const OFFLINE_CACHE_STORE_NAME = 'entries'
 export const OFFLINE_CACHE_SCHEMA_VERSION = 1
 
+/** Batch of puts and deletes executed in a single IndexedDB readwrite transaction. */
+export interface OfflineWriteBatch {
+	puts?: ReadonlyArray<readonly [string, unknown]>
+	deletes?: readonly string[]
+}
+
 /** Async key-value backend for offline persistence (IndexedDB in browsers, in-memory in tests). */
 export interface OfflineKeyValueStore {
 	get<T>(key: string): Promise<T | undefined>
 	set<T>(key: string, value: T): Promise<void>
 	delete(key: string): Promise<void>
+	writeBatch?(batch: OfflineWriteBatch): Promise<void>
 	entries<T>(prefix?: string): Promise<Array<[string, T]>>
 	clear(): Promise<void>
 }
@@ -27,6 +34,15 @@ export function createMemoryOfflineStore(): OfflineKeyValueStore {
 		},
 		delete(key: string) {
 			map.delete(key)
+			return Promise.resolve()
+		},
+		writeBatch(batch) {
+			if (batch.puts) {
+				for (const [k, v] of batch.puts) map.set(k, structuredClone(v))
+			}
+			if (batch.deletes) {
+				for (const k of batch.deletes) map.delete(k)
+			}
 			return Promise.resolve()
 		},
 		entries<T>(prefix?: string) {
@@ -49,11 +65,12 @@ const noopOfflineStore: OfflineKeyValueStore = {
 	get: () => Promise.resolve(undefined),
 	set: () => Promise.resolve(),
 	delete: () => Promise.resolve(),
+	writeBatch: () => Promise.resolve(),
 	entries: () => Promise.resolve([]),
 	clear: () => Promise.resolve(),
 }
 
-function createIndexedDbStore(dbName = OFFLINE_CACHE_DB_NAME): OfflineKeyValueStore {
+export function createIndexedDbStore(dbName = OFFLINE_CACHE_DB_NAME): OfflineKeyValueStore {
 	if (typeof indexedDB === 'undefined') return noopOfflineStore
 
 	let dbPromise: Promise<IDBDatabase | null> | null = null
@@ -123,6 +140,51 @@ function createIndexedDbStore(dbName = OFFLINE_CACHE_DB_NAME): OfflineKeyValueSt
 		},
 		async delete(key: string) {
 			await runRequest('readwrite', (store) => store.delete(key))
+		},
+		async writeBatch(batch) {
+			const puts = batch.puts ?? []
+			const deletes = batch.deletes ?? []
+			if (puts.length === 0 && deletes.length === 0) return
+			const db = await openDb()
+			if (!db) return
+			// All-or-nothing: every put/delete commits in one transaction, or none do. A request
+			// error aborts the transaction, so callers can tell success from failure.
+			await new Promise<void>((resolve, reject) => {
+				try {
+					const tx = db.transaction(OFFLINE_CACHE_STORE_NAME, 'readwrite')
+					const store = tx.objectStore(OFFLINE_CACHE_STORE_NAME)
+					let failure: unknown
+					const onRequestError = (req: IDBRequest) => {
+						failure ??= req.error ?? new Error('IndexedDB request failed')
+						try {
+							tx.abort()
+						} catch {
+							// Already aborted/committed; onabort or onerror settles the promise.
+						}
+					}
+					tx.oncomplete = () => resolve()
+					tx.onerror = () =>
+						reject(
+							failure instanceof Error
+								? failure
+								: tx.error instanceof Error
+									? tx.error
+									: new Error('IndexedDB transaction failed'),
+						)
+					tx.onabort = () =>
+						reject(failure instanceof Error ? failure : new Error('IndexedDB transaction aborted'))
+					for (const [key, value] of puts) {
+						const req = store.put(value, key)
+						req.onerror = () => onRequestError(req)
+					}
+					for (const key of deletes) {
+						const req = store.delete(key)
+						req.onerror = () => onRequestError(req)
+					}
+				} catch (error) {
+					reject(error instanceof Error ? error : new Error('IndexedDB writeBatch failed'))
+				}
+			})
 		},
 		async entries<T>(prefix?: string) {
 			const db = await openDb()

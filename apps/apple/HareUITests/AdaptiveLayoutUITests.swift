@@ -5,6 +5,7 @@ import XCTest
 /// other UI test files, which skip on regular width. These read iOS navigation bars, which a Mac doesn't
 /// have; `SplitViewUITests` covers the Mac.
 final class AdaptiveLayoutUITests: XCTestCase {
+	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
 	@MainActor
 	func testRegularWidthHomeKeepsEverySectionOfTheFeed() throws {
@@ -59,7 +60,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
 	@MainActor
 	func testRegularWidthConnectedAppsShowsEveryStateAndAction() throws {
-		let app = launchSignedInApp(extraArguments: ["-HareStubMcpServers", "YES"])
+		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 		try skipUnlessWideIOS(app)
 
@@ -93,7 +94,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
 	@MainActor
 	func testRegularWidthAgentSettingsKeepTheirPagesAndControls() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessWideIOS(app)
 
@@ -132,7 +133,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
 	@MainActor
 	func testRegularWidthUsesSingleSidebarWithoutNestedSplitView() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessWideIOS(app)
 

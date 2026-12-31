@@ -3,8 +3,12 @@
 // state the SDK adds or renames is a type error here rather than a silently unhandled string.
 import type { MCPServersState } from 'agents'
 
-/** The SDK's connection state, plus `rejected` when hare refuses the server's URL. */
-export type McpConnectionState = MCPServersState['servers'][string]['state'] | 'rejected'
+/**
+ * The SDK's connection state, plus `rejected` when hare refuses the server's URL and `disconnected`
+ * when the member disconnected it themselves.
+ */
+export type McpConnectionState =
+	MCPServersState['servers'][string]['state'] | 'rejected' | 'disconnected'
 
 export type McpAuthState = 'none' | 'authenticated' | 'authenticating' | 'expired'
 

@@ -1,7 +1,60 @@
 import XCTest
 
-/// Chat and agent settings flows: composer, stub reply, and AgentSettingsView.
+/// Chat and agent settings flows: consent gate, composer, stub reply, and AgentSettingsView.
 final class ChatAgentUITests: XCTestCase {
+	@MainActor
+	func testChatConsentDeclineKeepsSendingOffAndReviewReopens() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "NO"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+
+		let consentTitle = app.navigationBars["AI Data Sharing"]
+		XCTAssertTrue(
+			consentTitle.waitForExistence(timeout: 10),
+			"First chat open should present the AI data-sharing consent sheet")
+		XCTAssertTrue(
+			elementLabeled("Privacy Policy", in: app).waitForExistence(timeout: 5),
+			"Consent sheet should link to the privacy policy")
+		let agree = app.buttons["Agree and Continue"]
+		let notNow = app.buttons["Not Now"]
+		scrollSheetToVisible(notNow, in: app)
+		attachScreenshot("chat-0-consent", of: app, in: self)
+		XCTAssertTrue(agree.exists, "Consent sheet should offer Agree")
+		XCTAssertTrue(notNow.exists && notNow.isHittable, "Consent sheet should offer Not Now")
+
+		notNow.tap()
+		XCTAssertTrue(waitForDisappearance(of: consentTitle, timeout: 8), "Declining should dismiss the sheet")
+		XCTAssertTrue(
+			app.staticTexts["Chat and Voice Are Off"].waitForExistence(timeout: 5),
+			"Declining should leave the empty thread saying chat is off")
+		XCTAssertTrue(app.buttons["Review"].exists, "The thread should offer Review")
+
+		let send = app.buttons["Send"]
+		XCTAssertTrue(send.waitForExistence(timeout: 5), "Composer should show its Send button")
+		XCTAssertFalse(send.isEnabled, "Send should stay disabled without consent")
+
+		let composer = waitForMessageComposer(in: app)
+		XCTAssertTrue(composer.exists, "Composer field should be present")
+		focusAndType("Blocked message", into: composer, in: app)
+		XCTAssertFalse(send.isEnabled, "Typing without consent should not enable Send")
+
+		app.buttons["Review"].tap()
+		XCTAssertTrue(consentTitle.waitForExistence(timeout: 8), "Review should reopen the consent sheet")
+		let agreeAgain = app.buttons["Agree and Continue"]
+		let notNowAgain = app.buttons["Not Now"]
+		scrollSheetToVisible(notNowAgain, in: app)
+		XCTAssertTrue(agreeAgain.exists, "Reopened consent sheet should offer Agree")
+		XCTAssertTrue(notNowAgain.exists && notNowAgain.isHittable, "Reopened consent sheet should offer Not Now")
+		notNowAgain.tap()
+		XCTAssertTrue(
+			app.staticTexts["Chat and Voice Are Off"].waitForExistence(timeout: 5),
+			"Declining again should still say chat is off")
+		XCTAssertFalse(send.isEnabled, "Send should still be disabled after declining again")
+	}
+
 	@MainActor
 	func testChatAcceptanceSendsMessageAndShowsStubReply() throws {
 		let app = launchSignedInApp()
@@ -10,6 +63,7 @@ final class ChatAgentUITests: XCTestCase {
 
 		openAgentsTab(in: app)
 		openAgentChat(named: "Assistant", in: app)
+		agreeToAIConsentIfNeeded(in: app)
 
 		let composer = waitForMessageComposer(in: app)
 		XCTAssertTrue(composer.exists, "Chat should show the message composer")
@@ -21,7 +75,7 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(waitForEnabled(send, timeout: 8), "Send should enable once signed-in and connected")
 		RunLoop.current.run(until: Date().addingTimeInterval(0.4))
 		send.tap()
-		XCTAssertTrue(waitForDisabled(send, timeout: 8), "Send should disable again after the draft is sent")
+		XCTAssertTrue(waitForDisabled(element("chatSend", in: app), timeout: 8), "Send should disable again after the draft is sent")
 
 		let reply = app.descendants(matching: .any)
 			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
@@ -45,7 +99,7 @@ final class ChatAgentUITests: XCTestCase {
 	func testNothingIsPinnedAboveTheThread() throws {
 		let app = launchSignedInApp(
 			extraArguments: [
-				"-HareStubMcpServers", "YES", "-HareStubFirstReplyFails", "YES",
+				"-HareAIDataSharingAcknowledged", "YES", "-HareStubMcpServers", "YES", "-HareStubFirstReplyFails", "YES",
 			])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
@@ -78,7 +132,7 @@ final class ChatAgentUITests: XCTestCase {
 	@MainActor
 	func testRunningTaskStopsFromTheThread() throws {
 		let app = launchSignedInApp(
-			extraArguments: ["-HareShowTasks", "YES"])
+			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareShowTasks", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -99,7 +153,7 @@ final class ChatAgentUITests: XCTestCase {
 	@MainActor
 	func testRetryBelongsToTheFailedMessage() throws {
 		let app = launchSignedInApp(
-			extraArguments: ["-HareStubFirstReplyFails", "YES"])
+			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubFirstReplyFails", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -146,7 +200,7 @@ final class ChatAgentUITests: XCTestCase {
 
 	@MainActor
 	func testAgentSettingsReachableAndInteractive() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -206,7 +260,7 @@ final class ChatAgentUITests: XCTestCase {
 	@MainActor
 	func testLongThreadOpensAtBottom() throws {
 		let app = launchSignedInApp(
-			extraArguments: ["-HareStubLongThread", "YES"])
+			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -240,17 +294,19 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(
 			jumpToBottom.waitForExistence(timeout: 8),
 			"Scrolling up in a long thread should show Jump to bottom")
+		attachScreenshot("jump-1-scrolled-up", of: app, in: self)
 		jumpToBottom.tap()
 		XCTAssertTrue(
 			finalMessage.waitForExistence(timeout: 8) && finalMessage.isHittable,
 			"Tapping Jump to bottom should return to the newest message")
+		attachScreenshot("jump-2-bottom", of: app, in: self)
 	}
 
 	/// Flicking up from the bottom of a long thread must stay scrolled up after deceleration settles.
 	@MainActor
 	func testLongThreadAllowsScrollingUpWithoutSnappingBack() throws {
 		let app = launchSignedInApp(
-			extraArguments: ["-HareStubLongThread", "YES"])
+			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 

@@ -3,13 +3,14 @@ import XCTest
 /// iPad and Mac at regular width. A Mac shows the list, the chat and an inspector side by side; an iPad
 /// pushes the chat from the list and opens settings in a sheet.
 final class SplitViewUITests: XCTestCase {
+	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
 	@MainActor
 	func testSplitViewSidebarSelectsAgentAndHome() throws {
 		#if os(iOS)
 			throw XCTSkip("Mac sidebar; NavigationUITests covers the iPad's.")
 		#endif
-		let app = try launchSplitView()
+		let app = try launchSplitView(extraArguments: Self.consented)
 		defer { app.terminate() }
 
 		// On the Mac, Account is in the Settings window.
@@ -35,7 +36,7 @@ final class SplitViewUITests: XCTestCase {
 		#if os(iOS)
 			throw XCTSkip("Mac feed; AdaptiveLayoutUITests covers the iPad's.")
 		#else
-			let app = try launchSplitView(extraArguments: ["-HareStubActivity", "sample"])
+			let app = try launchSplitView(extraArguments: Self.consented + ["-HareStubActivity", "sample"])
 			defer { app.terminate() }
 
 			select(sidebarItem("Home", in: app))
@@ -52,7 +53,7 @@ final class SplitViewUITests: XCTestCase {
 		#if os(iOS)
 			throw XCTSkip("Mac Settings window; an iPad lists Account in its sidebar.")
 		#else
-			let app = try launchSplitView()
+			let app = try launchSplitView(extraArguments: [])
 			defer { app.terminate() }
 
 			app.typeKey(",", modifierFlags: .command)
@@ -64,8 +65,35 @@ final class SplitViewUITests: XCTestCase {
 	}
 
 	@MainActor
+	func testConsentSheetShowsItsButtonsOnAMac() throws {
+		#if os(iOS)
+			throw XCTSkip("Mac sheet; ChatAgentUITests covers the iPhone's.")
+		#else
+			let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "NO"])
+			defer { app.terminate() }
+
+			let agree = app.buttons["Agree and Continue"].firstMatch
+			XCTAssertTrue(agree.waitForExistence(timeout: 20), "The first chat should ask for consent")
+			attachScreenshot("mac-consent", of: app, in: self)
+			let sheet = app.sheets.firstMatch.frame
+			for title in ["Agree and Continue", "Not Now"] {
+				let button = app.buttons[title].firstMatch
+				XCTAssertTrue(
+					button.exists && sheet.contains(button.frame), "\(title) should be visible without scrolling")
+			}
+			// The launch argument keeps the answer at "no", so only check that the sheet lets go of the window.
+			select(app.buttons["Not Now"].firstMatch)
+			XCTAssertTrue(waitForDisappearance(of: agree), "Not Now should close the sheet")
+			select(sidebarItem("Members", in: app))
+			XCTAssertTrue(
+				app.descendants(matching: .any)["Ada Lovelace"].firstMatch.waitForExistence(timeout: 8),
+				"The sidebar should work after the sheet closes")
+		#endif
+	}
+
+	@MainActor
 	func testSidebarOpensMembersAndUsage() throws {
-		let app = try launchSplitView()
+		let app = try launchSplitView(extraArguments: Self.consented)
 		defer { app.terminate() }
 
 		// Looked up by name: a Mac has numeric values, and XCTest hangs when a CONTAINS predicate meets one.
@@ -87,7 +115,7 @@ final class SplitViewUITests: XCTestCase {
 
 	@MainActor
 	func testConnectedAppsOpenFromTheChat() throws {
-		let app = try launchSplitView(extraArguments: ["-HareStubMcpServers", "YES"])
+		let app = try launchSplitView(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)
@@ -101,7 +129,7 @@ final class SplitViewUITests: XCTestCase {
 
 	@MainActor
 	func testChatAnswersBesideTheAgentList() throws {
-		let app = try launchSplitView()
+		let app = try launchSplitView(extraArguments: Self.consented)
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)
@@ -129,12 +157,13 @@ final class SplitViewUITests: XCTestCase {
 			XCTAssertTrue(
 				app.staticTexts["Hello again"].firstMatch.waitForExistence(timeout: 10),
 				"The second message should stay on screen\n\(app.debugDescription)")
+			attachScreenshot("send-ipad", of: app, in: self)
 		#endif
 	}
 
 	@MainActor
 	func testAgentSettingsSaveBesideTheChat() throws {
-		let app = try launchSplitView()
+		let app = try launchSplitView(extraArguments: Self.consented)
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)

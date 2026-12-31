@@ -3,10 +3,11 @@ import XCTest
 /// Stability and accessibility Dynamic Type regression tests covering sheet presentation,
 /// agent switching, composer send cycles, and accessibility text sizes.
 final class StabilityAndDynamicTypeUITests: XCTestCase {
+	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
 	@MainActor
 	func testOpenAndCloseSheetsStability() throws {
-		let app = launchSignedInApp(extraArguments: ["-HareStubMcpServers", "YES"])
+		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -32,7 +33,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 
 	@MainActor
 	func testSwitchAgentsPreservesThreadStability() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -50,7 +51,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 
 	@MainActor
 	func testSendMessageAndComposerStability() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -66,7 +67,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 		focusAndType("Stability check", into: composer, in: app)
 		XCTAssertTrue(waitForEnabled(send, timeout: 8))
 		select(send)
-		XCTAssertTrue(waitForDisabled(send, timeout: 8))
+		XCTAssertTrue(waitForDisabled(element("chatSend", in: app), timeout: 8))
 
 		let reply = app.descendants(matching: .any)
 			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
@@ -79,7 +80,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 	@MainActor
 	func testAccessibilityDynamicTypeSizesKeepKeyViewsHittable() throws {
 		let app = launchSignedInApp(
-			extraArguments: [
+			extraArguments: Self.consented + [
 				"-UIPreferredContentSizeCategoryName",
 				"UICTContentSizeCategoryAccessibilityExtraLarge",
 			]
@@ -104,7 +105,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 	@MainActor
 	func testAccessibilityDynamicTypeSizesKeepHomeAndAgentsHittable() throws {
 		let app = launchSignedInApp(
-			extraArguments: [
+			extraArguments: Self.consented + [
 				"-UIPreferredContentSizeCategoryName",
 				"UICTContentSizeCategoryAccessibilityExtraLarge",
 			]

@@ -32,6 +32,12 @@ export interface HareTurnOutcomeRow {
 export class HareTurnStore {
 	readonly #sql: SqlExec
 	#ready = false
+	// Number of recordStart calls since the last sweep. A sweep is only skipped when no turn has
+	// started since the previous one: recordStart is the only way an incomplete row appears, so
+	// an unchanged count means no new incomplete row can exist. (onStart may run twice on one
+	// instance if it throws after the first sweep, so the skip must not rely on a one-time flag.)
+	#starts = 0
+	#sweptStarts = -1
 
 	constructor(sql: SqlExec) {
 		this.#sql = sql
@@ -39,7 +45,7 @@ export class HareTurnStore {
 
 	ensureTable() {
 		if (this.#ready) return
-		this.#sql`CREATE TABLE IF NOT EXISTS hare_turns (
+		void this.#sql`CREATE TABLE IF NOT EXISTS hare_turns (
 			request_id TEXT PRIMARY KEY, version_id TEXT NOT NULL, model TEXT NOT NULL,
 			answered_by TEXT, fallback INTEGER NOT NULL DEFAULT 0, status TEXT,
 			started_at INTEGER NOT NULL, ended_at INTEGER, cost_micro_usd INTEGER NOT NULL DEFAULT 0,
@@ -49,16 +55,16 @@ export class HareTurnStore {
 			this.#sql<{ name: string }>`PRAGMA table_info(hare_turns)`.map((c) => c.name),
 		)
 		if (!columns.has('cost_micro_usd'))
-			this.#sql`ALTER TABLE hare_turns ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`
+			void this.#sql`ALTER TABLE hare_turns ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`
 		if (!columns.has('origin'))
-			this.#sql`ALTER TABLE hare_turns ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`
+			void this.#sql`ALTER TABLE hare_turns ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`
 		if (!columns.has('structured_output'))
-			this.#sql`ALTER TABLE hare_turns ADD COLUMN structured_output TEXT`
+			void this.#sql`ALTER TABLE hare_turns ADD COLUMN structured_output TEXT`
 		if (!columns.has('charge_seq'))
-			this.#sql`ALTER TABLE hare_turns ADD COLUMN charge_seq INTEGER NOT NULL DEFAULT 0`
-		this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_started_at_idx
+			void this.#sql`ALTER TABLE hare_turns ADD COLUMN charge_seq INTEGER NOT NULL DEFAULT 0`
+		void this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_started_at_idx
 			ON hare_turns (started_at DESC)`
-		this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_incomplete_idx
+		void this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_incomplete_idx
 			ON hare_turns (request_id) WHERE ended_at IS NULL`
 		this.#ready = true
 	}
@@ -71,13 +77,15 @@ export class HareTurnStore {
 		startedAt?: number
 	}) {
 		this.ensureTable()
-		this.#sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, origin, started_at)
+		this.#starts += 1
+		void this
+			.#sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, origin, started_at)
 			VALUES (${input.requestId}, ${input.versionId}, ${input.model}, ${input.origin}, ${input.startedAt ?? Date.now()})`
 	}
 
 	recordAnsweredBy(requestId: string, answeredBy: string) {
 		this.ensureTable()
-		this.#sql`UPDATE hare_turns SET answered_by = ${answeredBy},
+		void this.#sql`UPDATE hare_turns SET answered_by = ${answeredBy},
 			fallback = CASE WHEN model = ${answeredBy} THEN 0 ELSE 1 END
 			WHERE request_id = ${requestId}`
 	}
@@ -91,18 +99,18 @@ export class HareTurnStore {
 		this.ensureTable()
 		const endedAt = input.endedAt ?? Date.now()
 		if (input.structuredJson !== null) {
-			this.#sql`UPDATE hare_turns SET status = ${input.status}, ended_at = ${endedAt},
+			void this.#sql`UPDATE hare_turns SET status = ${input.status}, ended_at = ${endedAt},
 				structured_output = ${input.structuredJson}
 				WHERE request_id = ${input.requestId}`
 		} else {
-			this.#sql`UPDATE hare_turns SET status = ${input.status}, ended_at = ${endedAt}
+			void this.#sql`UPDATE hare_turns SET status = ${input.status}, ended_at = ${endedAt}
 				WHERE request_id = ${input.requestId}`
 		}
 	}
 
 	addCost(requestId: string, amountMicroUsd: number) {
 		this.ensureTable()
-		this.#sql`UPDATE hare_turns SET cost_micro_usd = cost_micro_usd + ${amountMicroUsd}
+		void this.#sql`UPDATE hare_turns SET cost_micro_usd = cost_micro_usd + ${amountMicroUsd}
 			WHERE request_id = ${requestId}`
 	}
 
@@ -114,14 +122,17 @@ export class HareTurnStore {
 
 	sweepIncomplete(endedAt = Date.now()): string[] {
 		this.ensureTable()
-		return this.#sql<{ requestId: string }>`UPDATE hare_turns
+		if (this.#sweptStarts === this.#starts) return []
+		const swept = this.#sql<{ requestId: string }>`UPDATE hare_turns
 			SET status = 'interrupted', ended_at = ${endedAt} WHERE ended_at IS NULL
 			RETURNING request_id AS requestId`.map((r) => r.requestId)
+		this.#sweptStarts = this.#starts
+		return swept
 	}
 
 	setStructuredOutput(requestId: string, outputJson: string) {
 		this.ensureTable()
-		this.#sql`UPDATE hare_turns SET structured_output = ${outputJson}
+		void this.#sql`UPDATE hare_turns SET structured_output = ${outputJson}
 			WHERE request_id = ${requestId}`
 	}
 

@@ -37,6 +37,8 @@ function stateText(status: McpServerStatus) {
 			return 'Needs sign-in. Its tools stay hidden until you connect.'
 		case 'failed':
 			return status.error ? `Failed: ${status.error}` : 'Failed to connect.'
+		case 'disconnected':
+			return 'Disconnected.'
 		case 'rejected':
 			return status.error ? `Refused: ${status.error}` : 'Hare refuses this server URL.'
 		default:
@@ -171,6 +173,22 @@ export const McpConnection = memo(function McpConnection({
 			)
 		case 'rejected':
 			return <Badge variant="destructive">Refused</Badge>
+		case 'disconnected':
+			return (
+				<div className="flex items-center gap-1.5">
+					<Badge variant="outline">Disconnected</Badge>
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						disabled={isBusy}
+						onClick={() => retry.mutate()}
+					>
+						{retry.isPending && <Spinner />}
+						Connect
+					</Button>
+				</div>
+			)
 		case 'authenticating': {
 			const authUrl = httpsUrl(status.authUrl)
 			return (
