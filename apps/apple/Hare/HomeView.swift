@@ -154,7 +154,6 @@ struct HomeView: View {
 				) {
 					Task { await model.loadActivity() }
 				}
-				.accessibilityIdentifier("activityUnavailable")
 			}
 		}
 		if let activity = model.activity {
