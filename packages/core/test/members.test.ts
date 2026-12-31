@@ -16,7 +16,7 @@ function makePrincipal(overrides: Partial<Principal> = {}): Principal {
 	return {
 		user: { id: 'user-1', name: 'Andrew', email: 'a@hare.test', image: null },
 		activeOrganizationId: 'org-1',
-		isPlatformAdmin: async () => false,
+		isPlatformAdmin: () => Promise.resolve(false),
 		...overrides,
 	}
 }
@@ -173,19 +173,21 @@ describe('listMembersAndInvitesOp & createInviteLinkOp & revokeInviteOp', () => 
 			],
 		})
 
-		const batchSpy = vi.fn(async () => [
-			[
-				{
-					id: 'mem-1',
-					userId: 'user-1',
-					role: 'owner',
-					name: 'Andrew',
-					email: 'a@hare.test',
-					image: null,
-				},
-			],
-			[{ id: 'inv-1', role: 'admin', expiresAt, email: 'b@hare.test' }],
-		])
+		const batchSpy = vi.fn(() =>
+			Promise.resolve([
+				[
+					{
+						id: 'mem-1',
+						userId: 'user-1',
+						role: 'owner',
+						name: 'Andrew',
+						email: 'a@hare.test',
+						image: null,
+					},
+				],
+				[{ id: 'inv-1', role: 'admin', expiresAt, email: 'b@hare.test' }],
+			]),
+		)
 		const batchedDb = { ...db, batch: batchSpy } as unknown as Db
 		selectCall = 0
 		const batchedOut = await listMembersAndInvitesOp.run(
@@ -445,6 +447,72 @@ describe('acceptInviteOp', () => {
 		expect(maxInFlight).toBe(2)
 	})
 
+	it('batches the account and membership reads for emailed invites via db.batch', async () => {
+		vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
+		const future = new Date(1_700_000_060_000)
+		const makeDb = (batchSpy: ReturnType<typeof vi.fn>) => {
+			let selectCount = 0
+			return {
+				select: () => ({
+					from: () => ({
+						where: () => ({
+							limit: () => {
+								selectCount += 1
+								if (selectCount === 1) {
+									return Promise.resolve([
+										{
+											id: 'inv-emailed',
+											organizationId: 'org-1',
+											status: 'pending',
+											email: 'a@hare.test',
+											expiresAt: future,
+										},
+									])
+								}
+								// The Promise.all fallback would read these standalone; return nothing
+								// so only the db.batch branch can succeed.
+								return Promise.resolve([])
+							},
+						}),
+					}),
+				}),
+				batch: batchSpy,
+			} as unknown as Db
+		}
+
+		const batchSpy = vi.fn((_queries: unknown[]) =>
+			Promise.resolve([
+				[{ email: 'a@hare.test', emailVerified: true }],
+				[{ organizationId: 'org-1', role: 'admin' }],
+			]),
+		)
+		await expect(
+			acceptInviteOp.run(
+				{ db: makeDb(batchSpy), principal: makePrincipal() },
+				{ invitationId: 'inv-emailed' },
+			),
+		).resolves.toEqual({ organizationId: 'org-1', role: 'admin' })
+		expect(batchSpy).toHaveBeenCalledTimes(1)
+		expect(batchSpy.mock.calls[0]?.[0]).toHaveLength(2)
+
+		const mismatchSpy = vi.fn((_queries: unknown[]) =>
+			Promise.resolve([
+				[{ email: 'other@hare.test', emailVerified: true }],
+				[{ organizationId: 'org-1', role: 'admin' }],
+			]),
+		)
+		await expect(
+			acceptInviteOp.run(
+				{ db: makeDb(mismatchSpy), principal: makePrincipal() },
+				{ invitationId: 'inv-emailed' },
+			),
+		).rejects.toMatchObject({
+			status: 'FORBIDDEN',
+			message: 'This invitation is for another email address.',
+		})
+		expect(mismatchSpy).toHaveBeenCalledTimes(1)
+	})
+
 	it('returns existing membership without modifying invitation, or batches join when new', async () => {
 		vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
 		const future = new Date(1_700_000_060_000)
@@ -482,7 +550,9 @@ describe('acceptInviteOp', () => {
 		).resolves.toEqual({ organizationId: 'org-1', role: 'admin' })
 
 		let joinSelectCount = 0
-		const batchSpy = vi.fn(async () => [[{ organizationId: 'org-1', role: 'member' }], []])
+		const batchSpy = vi.fn(() =>
+			Promise.resolve([[{ organizationId: 'org-1', role: 'member' }], []]),
+		)
 		const joinDb = {
 			select: () => ({
 				from: () => ({
@@ -580,7 +650,7 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 			message: 'Only an owner can make someone an owner.',
 		})
 
-		const batchSpy = vi.fn(async (ops: unknown[]) => Promise.all(ops))
+		const batchSpy = vi.fn((ops: unknown[]) => Promise.all(ops))
 		const demoteDb = {
 			select: () => ({
 				from: () => ({
@@ -618,7 +688,7 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 
 	it('removeMemberOp prevents self-removal and admin removing owner, and removes valid target', async () => {
 		const makeDb = (target: { id: string; userId: string; role: string } | null) => {
-			const batchSpy = vi.fn(async (ops: unknown[]) => Promise.all(ops))
+			const batchSpy = vi.fn((ops: unknown[]) => Promise.all(ops))
 			const db = {
 				select: () => ({
 					from: () => ({

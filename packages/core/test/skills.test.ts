@@ -6,7 +6,7 @@ import { member, organization, user } from '@hare/data/auth-schema'
 import { agents, agentSkills } from '@hare/data/schema'
 import { SKILL_ARCHIVE_AFTER_MS, SKILL_LIMITS } from '@hare/kit/browser'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { createApi, createSubrequestBudget, SubrequestBudgetError } from '../src'
+import { createApi, createSubrequestBudget, saveAgentSkillOp, SubrequestBudgetError } from '../src'
 
 const db = createDb(env.DB)
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -38,10 +38,11 @@ function apiFor(userId: string, now?: () => number) {
 		db,
 		mode: 'hosted',
 		...(now && { now }),
-		principal: async () => ({
-			user: { id: userId, name: 'S', email: `${userId}@example.test`, image: null },
-			isPlatformAdmin: async () => false,
-		}),
+		principal: () =>
+			Promise.resolve({
+				user: { id: userId, name: 'S', email: `${userId}@example.test`, image: null },
+				isPlatformAdmin: () => Promise.resolve(false),
+			}),
 	})
 }
 
@@ -164,6 +165,52 @@ describe('agent skills API operations', () => {
 		expect(crossOrgRes.status).toBe(404)
 	})
 
+	it('saveAgentSkillOp reports a missing/cross-org agent as 404 even when the title is invalid', async () => {
+		const fx = await seed('owner')
+		const other = await seed('owner')
+		// Direct run bypasses zod, so a whitespace-only title reaches the data layer:
+		// ownership must win over title validation, as it did before batching.
+		await expect(
+			saveAgentSkillOp.run(
+				{
+					db,
+					principal: {
+						user: { id: fx.userId, name: 'S', email: `${fx.userId}@example.test`, image: null },
+						isPlatformAdmin: () => Promise.resolve(false),
+					},
+					org: { id: fx.orgId, role: 'owner' },
+				},
+				{
+					agentId: other.agentId,
+					slug: 'cross-org-invalid',
+					title: '   ',
+					description: 'Valid description.',
+					body: 'Valid body.',
+				},
+			),
+		).rejects.toMatchObject({ status: 'NOT_FOUND' })
+		// Sanity: the same invalid title for an in-org agent is a validation error, not 404.
+		await expect(
+			saveAgentSkillOp.run(
+				{
+					db,
+					principal: {
+						user: { id: fx.userId, name: 'S', email: `${fx.userId}@example.test`, image: null },
+						isPlatformAdmin: () => Promise.resolve(false),
+					},
+					org: { id: fx.orgId, role: 'owner' },
+				},
+				{
+					agentId: fx.agentId,
+					slug: 'in-org-invalid',
+					title: '   ',
+					description: 'Valid description.',
+					body: 'Valid body.',
+				},
+			),
+		).rejects.toMatchObject({ status: 'BAD_REQUEST' })
+	})
+
 	it('batches agent org-ownership checks with list, save, and archive skill D1 operations', async () => {
 		const fx = await seed('owner')
 		const other = await seed('owner')
@@ -213,10 +260,11 @@ describe('agent skills API operations', () => {
 		const api = createApi({
 			db: createDb(wrappedD1),
 			mode: 'hosted',
-			principal: async () => ({
-				user: { id: fx.userId, name: 'S', email: `${fx.userId}@example.test`, image: null },
-				isPlatformAdmin: async () => false,
-			}),
+			principal: () =>
+				Promise.resolve({
+					user: { id: fx.userId, name: 'S', email: `${fx.userId}@example.test`, image: null },
+					isPlatformAdmin: () => Promise.resolve(false),
+				}),
 		})
 
 		const reset = () => {

@@ -124,25 +124,8 @@ export async function saveAgentSkill(
 	},
 ): Promise<{ skill: AgentSkillRow; created: boolean; reactivated: boolean }> {
 	const slug = requireValidSlug(options.slug)
-	const title = options.title.trim()
-	const description = options.description.trim()
-	const body = options.body.trim()
-	if (!title || title.length > SKILL_LIMITS.maxTitleChars) {
-		throw new SkillValidationError(
-			`Skill title must be between 1 and ${SKILL_LIMITS.maxTitleChars} characters.`,
-		)
-	}
-	if (!description || description.length > SKILL_LIMITS.maxDescriptionChars) {
-		throw new SkillValidationError(
-			`Skill description must be between 1 and ${SKILL_LIMITS.maxDescriptionChars} characters.`,
-		)
-	}
-	if (!body || body.length > SKILL_LIMITS.maxBodyChars) {
-		throw new SkillValidationError(
-			`Skill markdown body must be between 1 and ${SKILL_LIMITS.maxBodyChars} characters.`,
-		)
-	}
-
+	// Ownership first: a missing/cross-org agent must 404 even when the
+	// title/description/body are also invalid (the pre-batch precedence).
 	const existingQuery = db
 		.select()
 		.from(agentSkills)
@@ -176,6 +159,24 @@ export async function saveAgentSkill(
 		activeCount = countRow
 	} else {
 		;[[existing], [activeCount]] = await db.batch([existingQuery, activeCountQuery])
+	}
+	const title = options.title.trim()
+	const description = options.description.trim()
+	const body = options.body.trim()
+	if (!title || title.length > SKILL_LIMITS.maxTitleChars) {
+		throw new SkillValidationError(
+			`Skill title must be between 1 and ${SKILL_LIMITS.maxTitleChars} characters.`,
+		)
+	}
+	if (!description || description.length > SKILL_LIMITS.maxDescriptionChars) {
+		throw new SkillValidationError(
+			`Skill description must be between 1 and ${SKILL_LIMITS.maxDescriptionChars} characters.`,
+		)
+	}
+	if (!body || body.length > SKILL_LIMITS.maxBodyChars) {
+		throw new SkillValidationError(
+			`Skill markdown body must be between 1 and ${SKILL_LIMITS.maxBodyChars} characters.`,
+		)
 	}
 	const needsNewActiveSlot = !existing || existing.status === 'archived'
 	if (needsNewActiveSlot && (activeCount?.total ?? 0) >= SKILL_LIMITS.maxActivePerAgent) {
