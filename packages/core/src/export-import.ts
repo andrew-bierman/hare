@@ -121,12 +121,21 @@ async function resolveImport(options: {
 	hareHosts: readonly string[]
 }) {
 	const def = unwrapImportInput(options.definition)
-	const offered = await catalogOptions(options)
+	const isLiveMode = def.voice.mode === 'live' || def.voice.mode === 'dual'
+	// Live models are always unlisted BYOK models, so overlap catalog and org BYOK reads immediately.
+	const [offered, prefetchedByok] = isLiveMode
+		? await Promise.all([
+				catalogOptions(options),
+				byokProvidersForOrg(options.db, options.organizationId),
+			])
+		: [await catalogOptions(options), undefined]
 	const { chat, tts, stt } = offered
 	if (chat.length === 0) throw new OperationError('BAD_REQUEST', 'No chat models are offered yet.')
-	const listed = (kind: 'chat' | 'tts' | 'stt', modelId: string) =>
-		offered[kind].some((m) => m.id === modelId)
-	const isLiveMode = def.voice.mode === 'live' || def.voice.mode === 'dual'
+	const listedIds = {
+		chat: new Set(chat.map((m) => m.id)),
+		tts: new Set(tts.map((m) => m.id)),
+		stt: new Set(stt.map((m) => m.id)),
+	}
 	const models = [
 		{ kind: 'chat', modelId: def.model.id },
 		{ kind: 'chat', modelId: def.model.fallbackId },
@@ -137,19 +146,24 @@ async function resolveImport(options: {
 					{ kind: 'stt', modelId: def.voice.stt.model } as const,
 				]),
 	] as const
-	const unlisted = models.filter((m) => m.kind === 'live' || !listed(m.kind, m.modelId))
+	const unlisted = models.filter((m) => m.kind === 'live' || !listedIds[m.kind].has(m.modelId))
 	const byokProviders =
 		unlisted.length > 0
-			? await byokProvidersForOrg(options.db, options.organizationId)
+			? (prefetchedByok ?? (await byokProvidersForOrg(options.db, options.organizationId)))
 			: byokProvidersOf([])
-	const suggested = byokOptions(byokProviders.activeProviders)
-	const runnable = (kind: 'chat' | 'tts' | 'stt' | 'live') =>
-		unlisted
-			.filter((m) => m.kind === kind && !byokModelProblem({ ...m, ...byokProviders }))
-			.map(({ modelId }) => {
-				const known = suggested[kind].find((m) => m.id === modelId)
-				return { id: modelId, label: known?.label ?? modelId, speakers: known?.speakers ?? [] }
-			})
+	const suggested = unlisted.length > 0 ? byokOptions(byokProviders.activeProviders) : null
+	const runnable = (kind: 'chat' | 'tts' | 'stt' | 'live') => {
+		if (unlisted.length === 0 || !suggested) return []
+		let knownById: Map<string, (typeof suggested)[typeof kind][number]> | undefined
+		const out: Array<{ id: string; label: string; speakers: readonly string[] }> = []
+		for (const m of unlisted) {
+			if (m.kind !== kind || byokModelProblem({ ...m, ...byokProviders })) continue
+			knownById ??= new Map(suggested[kind].map((item) => [item.id, item]))
+			const known = knownById.get(m.modelId)
+			out.push({ id: m.modelId, label: known?.label ?? m.modelId, speakers: known?.speakers ?? [] })
+		}
+		return out
+	}
 	const { definition, notices } = previewImport(def, {
 		chat: [...chat, ...runnable('chat').map(({ id, label }) => ({ id, label }))],
 		tts: [...tts, ...runnable('tts')],

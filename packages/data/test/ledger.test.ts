@@ -680,4 +680,42 @@ describe('properties (fast-check)', () => {
 			written: true,
 		})
 	})
+
+	it('deduplicates and chunks catalogPrices safely beyond D1 parameter limits', async () => {
+		const { catalogPrices } = await import('../src/ledger')
+		const { modelCatalog } = await import('../src/schema')
+		const idA = `test/model-a-${crypto.randomUUID()}`
+		const idB = `test/model-b-${crypto.randomUUID()}`
+		const now = new Date()
+		await db.insert(modelCatalog).values([
+			{
+				id: idA,
+				label: 'Model A',
+				kind: 'chat',
+				source: 'workers-ai',
+				price: { input: 100, output: 200 },
+				fetchedAt: now,
+			},
+			{
+				id: idB,
+				label: 'Model B',
+				kind: 'chat',
+				source: 'workers-ai',
+				price: { input: 300, output: 400 },
+				fetchedAt: now,
+			},
+		])
+		// >90 unique IDs plus duplicates must chunk cleanly without hitting D1's 100-param ceiling.
+		const manyIds = [
+			idA,
+			idA,
+			...Array.from({ length: 105 }, (_, i) => `test/missing-${i}`),
+			idB,
+			idB,
+		]
+		const prices = await catalogPrices(db, manyIds)
+		expect(prices.get(idA)).toEqual({ input: 100, output: 200 })
+		expect(prices.get(idB)).toEqual({ input: 300, output: 400 })
+		expect(prices.size).toBe(2)
+	})
 })

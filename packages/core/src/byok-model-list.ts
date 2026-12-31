@@ -28,6 +28,8 @@ function curatedChatModels(provider: string): ProviderModel[] {
 		.map((m) => ({ id: m.id, label: m.label }))
 }
 
+const UTF8_DECODER = new TextDecoder()
+
 /** Reads at most `MAX_LIST_BYTES`; null when the answer is longer or is not JSON. */
 export async function readJson(response: Response): Promise<unknown> {
 	const contentLength = response.headers.get('content-length')
@@ -40,7 +42,8 @@ export async function readJson(response: Response): Promise<unknown> {
 	}
 	const reader = response.body?.getReader()
 	if (!reader) return null
-	const decoder = new TextDecoder()
+	let firstChunk: Uint8Array | null = null
+	let decoder: TextDecoder | null = null
 	let text = ''
 	let size = 0
 	try {
@@ -52,13 +55,30 @@ export async function readJson(response: Response): Promise<unknown> {
 				await reader.cancel().catch(() => {})
 				return null
 			}
-			text += decoder.decode(value, { stream: true })
+			if (firstChunk === null && decoder === null) {
+				firstChunk = value
+			} else {
+				if (decoder === null) {
+					decoder = new TextDecoder()
+					if (firstChunk) {
+						text = decoder.decode(firstChunk, { stream: true })
+						firstChunk = null
+					}
+				}
+				text += decoder.decode(value, { stream: true })
+			}
 		}
 	} finally {
 		reader.releaseLock()
 	}
 	try {
-		return JSON.parse(text + decoder.decode())
+		const full =
+			decoder !== null
+				? text + decoder.decode()
+				: firstChunk !== null
+					? UTF8_DECODER.decode(firstChunk)
+					: ''
+		return JSON.parse(full)
 	} catch {
 		return null
 	}
@@ -102,12 +122,22 @@ export function parseModelList(provider: string, body: unknown): ProviderModel[]
 		}
 		const rawMethods = item.supportedGenerationMethods
 		if (rawMethods !== undefined && rawMethods !== null) {
-			if (!Array.isArray(rawMethods) || !rawMethods.every((m) => typeof m === 'string')) continue
-			if (!rawMethods.includes('generateContent')) continue
+			if (!Array.isArray(rawMethods)) continue
+			let valid = true
+			let hasGenerateContent = false
+			for (const m of rawMethods) {
+				if (typeof m !== 'string') {
+					valid = false
+					break
+				}
+				if (m === 'generateContent') hasGenerateContent = true
+			}
+			if (!valid || !hasGenerateContent) continue
 		}
 		const rawId = optionalString(item.id)
 		const rawName = optionalString(item.name)
-		const upstream = rawId ?? rawName?.replace(/^models\//, '')
+		const upstream =
+			rawId ?? (rawName?.startsWith('models/') ? rawName.slice('models/'.length) : rawName)
 		const id = `${provider}/${upstream}`
 		if (!upstream || !isModelId(id)) continue
 		const label = optionalString(item.display_name) || optionalString(item.displayName) || upstream

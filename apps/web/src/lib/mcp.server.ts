@@ -34,25 +34,48 @@ import { buildOperationDeps } from './operation-deps.server'
 
 const MCP_ROUTE = '/mcp'
 const SAFE_METHODS = new Set(['GET', 'HEAD'])
+const BEARER_TOKEN_RE = /^Bearer\s+(\S+)$/i
+const BEARER_PREFIX_RE = /^Bearer\s+/i
+const WHITESPACE_RE = /\s+/
+const CHALLENGE_UNSAFE_RE = /["\\\r\n]/g
+const TRAILING_SLASH_RE = /\/+$/
 
+const MCP_OPERATIONS = operations.filter((op) => !isMcpExcludedOperation(op))
 const MCP_TOOL_SCOPES = new Map<string, McpScope>(
-	operations
-		.filter((op) => !isMcpExcludedOperation(op))
-		.map((op) => [op.name, mcpScopeForOperation(op)]),
+	MCP_OPERATIONS.map((op) => [op.name, mcpScopeForOperation(op)]),
 )
 
-function configuredBaseOrigin(): string | null {
+interface ParsedBaseOrigin {
+	raw: string
+	origin: string | null
+	hostname: string | null
+	resourceMetadataUrl: string | null
+}
+
+let cachedBaseOrigin: ParsedBaseOrigin | null = null
+
+function parsedBaseOrigin(): ParsedBaseOrigin | null {
 	const raw = env.BETTER_AUTH_URL?.trim()
 	if (!raw) return null
+	if (cachedBaseOrigin?.raw === raw) return cachedBaseOrigin
+	let parsed: ParsedBaseOrigin
 	try {
-		return new URL(raw).origin
+		const url = new URL(raw)
+		parsed = {
+			raw,
+			origin: url.origin,
+			hostname: url.hostname,
+			resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(new URL(MCP_ROUTE, url.origin)),
+		}
 	} catch {
-		return null
+		parsed = { raw, origin: null, hostname: null, resourceMetadataUrl: null }
 	}
+	cachedBaseOrigin = parsed
+	return parsed
 }
 
 function allowedMcpOrigins(): string[] {
-	const base = configuredBaseOrigin()
+	const base = parsedBaseOrigin()?.origin
 	return base ? [base] : []
 }
 
@@ -116,11 +139,11 @@ function originOf(url: string | undefined | null) {
 }
 
 function safeChallengeValue(value: string) {
-	return value.replace(/["\\\r\n]/g, ' ').trim()
+	return value.replace(CHALLENGE_UNSAFE_RE, ' ').trim()
 }
 
 export function buildProtectedResourceMetadata(baseURL: string) {
-	const clean = baseURL.replace(/\/+$/, '')
+	const clean = baseURL.replace(TRAILING_SLASH_RE, '')
 	return {
 		resource: mcpAudience(clean),
 		authorization_servers: [`${clean}/api/auth`],
@@ -150,9 +173,9 @@ function buildMcpInputSchema(op: Operation) {
 }
 
 function protectedResourceMetadataUrl(request: Request): string {
-	const base = configuredBaseOrigin()
-	const resourceUrl = new URL(MCP_ROUTE, base ?? request.url)
-	return getOAuthProtectedResourceMetadataUrl(resourceUrl)
+	const cached = parsedBaseOrigin()?.resourceMetadataUrl
+	if (cached) return cached
+	return getOAuthProtectedResourceMetadataUrl(new URL(MCP_ROUTE, request.url))
 }
 
 function unauthorizedChallenge(options: {
@@ -219,11 +242,29 @@ function insufficientScopeResponse(options: {
 	)
 }
 
-async function isPlatformAdmin(auth: Auth, userId: string) {
-	const allowed = await auth.api.userHasPermission({
-		body: { userId, permissions: { user: ['ban'] } },
-	})
-	return allowed.success
+function memoizedPlatformAdminCheck(auth: Auth, userId: string): () => Promise<boolean> {
+	let cached: Promise<boolean> | undefined
+	return () => {
+		if (!cached) {
+			cached = auth.api
+				.userHasPermission({
+					body: { userId, permissions: { user: ['ban'] } },
+				})
+				.then((allowed) => allowed.success)
+				.catch((error) => {
+					cached = undefined
+					throw error
+				})
+		}
+		return cached
+	}
+}
+
+function hasAllMcpScopes(scopes: ReadonlySet<string>): boolean {
+	for (const scope of MCP_SCOPES) {
+		if (!scopes.has(scope)) return false
+	}
+	return true
 }
 
 async function verifyMcpBearer(options: {
@@ -232,7 +273,7 @@ async function verifyMcpBearer(options: {
 	request: Request
 }): Promise<Principal> {
 	const { auth, db, request } = options
-	const token = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
+	const token = BEARER_TOKEN_RE.exec(request.headers.get('authorization') ?? '')?.[1]
 	if (!token) {
 		throw new OperationError('UNAUTHORIZED', 'Send an access token as Authorization: Bearer.')
 	}
@@ -251,13 +292,13 @@ async function verifyMcpBearer(options: {
 	try {
 		const { payload } = await verifyHareJwt(db, token, {
 			issuer: authContext.baseURL,
-			audience: mcpAudience(baseURL.replace(/\/+$/, '')),
+			audience: mcpAudience(baseURL.replace(TRAILING_SLASH_RE, '')),
 			algorithms: ['EdDSA'],
 		})
 		userId = typeof payload.sub === 'string' ? payload.sub : undefined
 		clientId = typeof payload.azp === 'string' ? payload.azp : undefined
 		const rawScope = typeof payload.scope === 'string' ? payload.scope : ''
-		scopes = new Set(rawScope.split(/\s+/).filter(Boolean))
+		scopes = new Set(rawScope.split(WHITESPACE_RE).filter(Boolean))
 		scopedOrganizationId = typeof payload.org_id === 'string' ? payload.org_id : null
 	} catch {
 		throw new OperationError('UNAUTHORIZED', 'The access token is invalid or expired.')
@@ -312,7 +353,7 @@ async function verifyMcpBearer(options: {
 		},
 		scopes,
 		scopedOrganizationId,
-		isPlatformAdmin: () => isPlatformAdmin(auth, row.userId),
+		isPlatformAdmin: memoizedPlatformAdminCheck(auth, row.userId),
 	}
 }
 
@@ -324,7 +365,7 @@ async function resolveMcpPrincipal(options: {
 	const { auth, db, request } = options
 	const authHeader = request.headers.get('authorization')
 
-	if (authHeader && /^Bearer\s+/i.test(authHeader)) {
+	if (authHeader && BEARER_PREFIX_RE.test(authHeader)) {
 		return verifyMcpBearer({ auth, db, request })
 	}
 
@@ -352,7 +393,7 @@ async function resolveMcpPrincipal(options: {
 			image: session.user.image ?? null,
 		},
 		activeOrganizationId: session.session.activeOrganizationId ?? null,
-		isPlatformAdmin: () => isPlatformAdmin(auth, session.user.id),
+		isPlatformAdmin: memoizedPlatformAdminCheck(auth, session.user.id),
 	}
 }
 
@@ -426,9 +467,7 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 	const { deps, principal } = options
 	const server = new McpServer({ name: 'hare', version: '2.0.0' })
 
-	for (const op of operations) {
-		if (isMcpExcludedOperation(op)) continue
-
+	for (const op of MCP_OPERATIONS) {
 		const { objectInput, inputSchema, outputSchema, requiredScope, annotations } =
 			toolDescriptorFor(op)
 
@@ -549,7 +588,8 @@ export async function handleMcpRequest(
 
 	// Return HTTP 403 insufficient_scope with WWW-Authenticate before MCP dispatch when a
 	// scoped bearer token calls a tool outside its granted scopes (RFC 6750 §3.1 / RFC 9728).
-	if (principal.scopes) {
+	// Skip cloning and parsing the body when the token already grants every MCP scope.
+	if (principal.scopes && !hasAllMcpScopes(principal.scopes)) {
 		const calls = await peekToolCalls(request)
 		for (const call of calls) {
 			const requiredScope = MCP_TOOL_SCOPES.get(call.name)
@@ -565,7 +605,8 @@ export async function handleMcpRequest(
 
 	const deps = buildOperationDeps({ request })
 
-	const allowedOriginHostnames = allowedOrigins.map((origin) => new URL(origin).hostname)
+	const cachedHostname = parsedBaseOrigin()?.hostname
+	const allowedOriginHostnames = cachedHostname ? [cachedHostname] : []
 	const handler = createMcpHandler(() => createHareMcpServer({ deps, principal }), {
 		route: MCP_ROUTE,
 		corsOptions: false,

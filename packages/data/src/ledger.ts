@@ -317,7 +317,16 @@ export async function evaluateSpendGate(
 	} = input
 	const pending = assertMicro(input.pendingMicroUsd ?? 0, 'pending cost')
 	const [[org], [agent]] = await db.batch([
-		db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)).limit(1),
+		db
+			.select({
+				status: orgBilling.status,
+				balanceMicroUsd: orgBilling.balanceMicroUsd,
+				dailyCapMicroUsd: orgBilling.dailyCapMicroUsd,
+				timezone: orgBilling.timezone,
+			})
+			.from(orgBilling)
+			.where(eq(orgBilling.organizationId, orgId))
+			.limit(1),
 		db.select({ status: agents.status }).from(agents).where(eq(agents.id, agentId)).limit(1),
 	])
 	const refuse = (code: RefusalCode): SpendGateDecision => ({
@@ -395,6 +404,7 @@ export async function markupBps(db: Db, orgId: string): Promise<number> {
 		.select({ bps: orgBilling.markupBps })
 		.from(orgBilling)
 		.where(eq(orgBilling.organizationId, orgId))
+		.limit(1)
 	return row?.bps ?? DEFAULT_MARKUP_BPS
 }
 
@@ -476,19 +486,17 @@ export async function reconcile(
 			),
 		),
 	])
-	const bases: Array<{ orgId: string; base: string | null }> = []
-	const drifts: Array<{ orgId: string; drift: number }> = []
+	const baseBy = new Map<string, string | null>()
+	const driftBy = new Map<string, number>()
 	for (const [chunkBases, chunkDrifts] of chunkResults) {
-		bases.push(...chunkBases)
-		drifts.push(...chunkDrifts)
+		for (const row of chunkBases) baseBy.set(row.orgId, row.base)
+		for (const row of chunkDrifts) driftBy.set(row.orgId, row.drift)
 	}
-	const by = <T extends { orgId: string }>(rows: T[]) => new Map(rows.map((r) => [r.orgId, r]))
-	const [baseBy, driftBy] = [by(bases), by(drifts)]
 	const results: ReconcileResult[] = orgIds.map((orgId) => {
-		const ledgerBase = Number(baseBy.get(orgId)?.base ?? 0)
+		const ledgerBase = Number(baseBy.get(orgId) ?? 0)
 		// An org with entries but no billing row has no cached balance at all: that is drift too.
 		const missing = !driftBy.has(orgId)
-		const drift = Number(driftBy.get(orgId)?.drift ?? 0)
+		const drift = Number(driftBy.get(orgId) ?? 0)
 		const gatewayCost = gateway ? (gateway.get(orgId) ?? 0) : null
 		const bad =
 			missing || drift !== 0 || (gatewayCost !== null && gatewayDrifts(ledgerBase, gatewayCost))
@@ -529,12 +537,39 @@ export async function reconcile(
 	return results
 }
 
+const CATALOG_PRICE_CHUNK = 90
+
 /** Catalog prices for the given model ids (integer micro-USD per the catalog's unit); unpriced ids are absent. */
 export async function catalogPrices(db: Db, ids: readonly string[]) {
-	if (ids.length === 0) return new Map<string, Record<string, number>>()
-	const rows = await db
-		.select({ id: modelCatalog.id, price: modelCatalog.price })
-		.from(modelCatalog)
-		.where(inArray(modelCatalog.id, [...ids]))
-	return new Map(rows.flatMap((r) => (r.price ? [[r.id, r.price] as const] : [])))
+	const prices = new Map<string, Record<string, number>>()
+	if (ids.length === 0) return prices
+	const uniqueIds = ids.length === 1 ? [ids[0]] : [...new Set(ids)]
+	if (uniqueIds.length <= CATALOG_PRICE_CHUNK) {
+		const rows = await db
+			.select({ id: modelCatalog.id, price: modelCatalog.price })
+			.from(modelCatalog)
+			.where(inArray(modelCatalog.id, uniqueIds))
+		for (const r of rows) {
+			if (r.price) prices.set(r.id, r.price)
+		}
+		return prices
+	}
+	const chunks: string[][] = []
+	for (let i = 0; i < uniqueIds.length; i += CATALOG_PRICE_CHUNK) {
+		chunks.push(uniqueIds.slice(i, i + CATALOG_PRICE_CHUNK))
+	}
+	const batches = await Promise.all(
+		chunks.map((chunk) =>
+			db
+				.select({ id: modelCatalog.id, price: modelCatalog.price })
+				.from(modelCatalog)
+				.where(inArray(modelCatalog.id, chunk)),
+		),
+	)
+	for (const rows of batches) {
+		for (const r of rows) {
+			if (r.price) prices.set(r.id, r.price)
+		}
+	}
+	return prices
 }
