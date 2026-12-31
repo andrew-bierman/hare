@@ -43,7 +43,7 @@ export function GrantCreditsDialog({
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>Grant credits</DialogTitle>
-					<DialogDescription>
+					<DialogDescription className="wrap-anywhere">
 						Add prepaid credits to {target?.org.name}. Writes an append-only grant entry.
 					</DialogDescription>
 				</DialogHeader>
@@ -127,7 +127,7 @@ export function CapsMarkupDialog({
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>Caps &amp; markup</DialogTitle>
-					<DialogDescription>
+					<DialogDescription className="wrap-anywhere">
 						Configure daily spend limit and markup for {target?.name}.
 					</DialogDescription>
 				</DialogHeader>

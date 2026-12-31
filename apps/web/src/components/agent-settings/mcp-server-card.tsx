@@ -255,10 +255,10 @@ export const McpServerCard = memo(function McpServerCard({
 	const elicitation = server.elicitation ?? 'off'
 	return (
 		<div className="flex flex-col">
-			<Item variant="outline" size="sm" className="flex-col items-stretch gap-3">
-				<div className="flex flex-wrap items-start justify-between gap-2">
+			<Item variant="outline" size="sm" className="flex-col flex-nowrap items-stretch gap-3">
+				<div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
 					<ItemContent className="min-w-0 flex-1">
-						<ItemTitle className="flex flex-wrap items-center gap-2">
+						<ItemTitle className="flex min-w-0 flex-wrap items-center gap-2">
 							<span
 								className={cn(
 									'size-2 shrink-0 rounded-full',
@@ -266,14 +266,17 @@ export const McpServerCard = memo(function McpServerCard({
 								)}
 								aria-hidden="true"
 							/>
-							<span className="font-mono text-sm">{server.name}</span>
+							<span className="min-w-0 font-mono text-sm wrap-anywhere">{server.name}</span>
 							{!isSaved && <Badge variant="outline">Not saved</Badge>}
 						</ItemTitle>
-						<div className="flex items-center gap-1">
+						<div className="flex min-w-0 items-center gap-1">
 							<ItemDescription
 								className={
-									status?.error ? 'line-clamp-none text-destructive' : 'truncate font-mono text-xs'
+									status?.error
+										? 'min-w-0 line-clamp-none text-destructive wrap-anywhere'
+										: 'min-w-0 truncate font-mono text-xs'
 								}
+								title={status?.error ? undefined : server.url}
 							>
 								{status?.error ?? server.url}
 							</ItemDescription>
@@ -290,7 +293,7 @@ export const McpServerCard = memo(function McpServerCard({
 						</div>
 						{problem && <FieldError>{problem}</FieldError>}
 					</ItemContent>
-					<ItemActions className="shrink-0">
+					<ItemActions className="min-w-0 max-w-full flex-wrap">
 						{isSaved ? (
 							status ? (
 								<McpConnection status={status} />
@@ -367,7 +370,7 @@ export const McpServerCard = memo(function McpServerCard({
 					suggestedHeaderName={suggestedHeaders?.[0]?.name}
 				/>
 			) : (
-				<p className="mt-2 text-xs text-muted-foreground">
+				<p className="mt-2 text-xs text-muted-foreground wrap-anywhere">
 					{suggestedHeaders?.length
 						? `Save this server to configure its static HTTP header secret (${suggestedHeaders.map((h) => h.name).join(', ')}).`
 						: 'Save this server to configure a static HTTP header secret.'}

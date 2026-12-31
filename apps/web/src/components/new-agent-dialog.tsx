@@ -203,10 +203,16 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 										}}
 									>
 										{filteredTemplates.map((template) => (
-											<FieldLabel key={template.id} htmlFor={`template-${template.id}`}>
-												<Field orientation="horizontal">
-													<FieldContent>
-														<FieldTitle>{template.title}</FieldTitle>
+											<FieldLabel
+												key={template.id}
+												htmlFor={`template-${template.id}`}
+												className="w-full min-w-0"
+											>
+												<Field orientation="horizontal" className="min-w-0">
+													<FieldContent className="min-w-0">
+														<FieldTitle className="min-w-0 wrap-anywhere">
+															{template.title}
+														</FieldTitle>
 														<FieldDescription>{template.description}</FieldDescription>
 													</FieldContent>
 													<RadioGroupItem value={template.id} id={`template-${template.id}`} />
