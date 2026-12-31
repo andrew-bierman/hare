@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
 	ChevronDownIcon,
+	ExternalLinkIcon,
 	PanelRightIcon,
 	PinIcon,
 	PinOffIcon,
@@ -118,6 +119,18 @@ export function AgentTitleMenu({
 						<Link to="/settings/$agentId" params={{ agentId }}>
 							<SettingsIcon />
 							Settings
+						</Link>
+					</DropdownMenuItem>
+					<DropdownMenuItem asChild>
+						<Link
+							to="/chat/$agentId"
+							params={{ agentId }}
+							search={{ setup: undefined }}
+							target="_blank"
+							rel="noopener"
+						>
+							<ExternalLinkIcon />
+							Open in new tab
 						</Link>
 					</DropdownMenuItem>
 				</DropdownMenuContent>

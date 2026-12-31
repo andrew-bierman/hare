@@ -3,6 +3,7 @@ import { AppSidebar } from '@/components/app-sidebar'
 import { CommandPaletteProvider } from '@/components/command-palette'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { ActiveCallBar } from '@/components/voice-call'
+import { getSidebarOpen } from '@/lib/sidebar-state'
 
 export function AppShell({
 	user,
@@ -17,6 +18,7 @@ export function AppShell({
 }) {
 	return (
 		<SidebarProvider
+			defaultOpen={getSidebarOpen()}
 			style={
 				{
 					'--sidebar-width': 'calc(var(--spacing) * 72)',

@@ -1,5 +1,7 @@
 // Component files that get no overflow fixture, each with the reason. Prefer a fixture.
 export const EXCLUDED: Record<string, string> = {
+	'agent-setup-layout.tsx':
+		'Pure layout wrapper; its configure and chat panes are measured separately.',
 	'ai-elements/persona.tsx': 'Purely visual.',
 	'ai-elements/shimmer.tsx': 'Only animates fixed strings.',
 	'ai-elements/speech-input.tsx': 'An icon button.',
@@ -12,7 +14,6 @@ export const EXCLUDED: Record<string, string> = {
 	'ui/kbd.tsx': 'Only fixed keys.',
 	'ui/label.tsx': 'Only fixed text.',
 	'ui/progress.tsx': 'No data slot.',
-	'ui/resizable.tsx': 'Unstyled wrapper.',
 	'ui/scroll-area.tsx': 'Wrapper; measured inside agent-inspector and ai-elements/queue.',
 	'ui/separator.tsx': 'No data slot.',
 	'ui/skeleton.tsx': 'No data slot.',

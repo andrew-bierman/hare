@@ -1,6 +1,6 @@
 // Lazy-loaded command palette dialog: multi-agent switcher, workspace navigation, org switcher, and actions.
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import {
 	BotIcon,
 	Building2Icon,
@@ -141,6 +141,7 @@ export function CommandPaletteDialog({
 	onOpenShortcuts: () => void
 }) {
 	const navigate = useNavigate()
+	const router = useRouter()
 	const { toggleSidebar } = useSidebar()
 	const { theme, setTheme } = useTheme()
 	const showActiveOrg = useShowActiveOrg()
@@ -188,6 +189,54 @@ export function CommandPaletteDialog({
 		action()
 	}
 
+	const openInNewTab = (href: string) => {
+		onOpenChange(false)
+		window.open(href, '_blank', 'noopener')
+	}
+
+	const itemHrefFromTarget = (target: EventTarget | null): string | null => {
+		if (!(target instanceof Element)) return null
+		return (
+			target.closest('[data-slot="command-item"][data-href]')?.getAttribute('data-href') ?? null
+		)
+	}
+
+	const handleCommandKeyDownCapture = (event: React.KeyboardEvent<HTMLDivElement>) => {
+		if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return
+		const selected = event.currentTarget.querySelector(
+			'[data-slot="command-item"][data-selected="true"][data-href]',
+		)
+		const href = selected?.getAttribute('data-href')
+		if (!href) return
+		event.preventDefault()
+		event.stopPropagation()
+		openInNewTab(href)
+	}
+
+	const handleCommandClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+		if (!(event.metaKey || event.ctrlKey)) return
+		const href = itemHrefFromTarget(event.target)
+		if (!href) return
+		event.preventDefault()
+		event.stopPropagation()
+		openInNewTab(href)
+	}
+
+	const handleCommandMouseDownCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+		if (event.button !== 1) return
+		if (!itemHrefFromTarget(event.target)) return
+		event.preventDefault()
+	}
+
+	const handleCommandAuxClick = (event: React.MouseEvent<HTMLDivElement>) => {
+		if (event.button !== 1) return
+		const href = itemHrefFromTarget(event.target)
+		if (!href) return
+		event.preventDefault()
+		event.stopPropagation()
+		openInNewTab(href)
+	}
+
 	const switchOrg = (organizationId: string, orgName: string) => {
 		onOpenChange(false)
 		void authClient.organization
@@ -216,7 +265,12 @@ export function CommandPaletteDialog({
 						Jump to an agent, page, organization, or workspace action.
 					</DialogDescription>
 				</DialogHeader>
-				<Command>
+				<Command
+					onKeyDownCapture={handleCommandKeyDownCapture}
+					onClickCapture={handleCommandClickCapture}
+					onMouseDownCapture={handleCommandMouseDownCapture}
+					onAuxClick={handleCommandAuxClick}
+				>
 					<CommandInput placeholder="Jump to agent, page, or action…" />
 					<CommandList className="max-h-88">
 						<CommandEmpty>No matching agents, pages, or commands.</CommandEmpty>
@@ -231,6 +285,7 @@ export function CommandPaletteDialog({
 								) : orderedAgents.length === 0 ? (
 									<CommandItem
 										value="Create or view agents"
+										data-href={router.buildLocation({ to: '/agents' }).href}
 										onSelect={() => runAndClose(() => void navigate({ to: '/agents' }))}
 									>
 										<BotIcon />
@@ -244,6 +299,13 @@ export function CommandPaletteDialog({
 												key={agent.id}
 												value={`${agent.name} ${agent.id}`}
 												keywords={agent.keywords}
+												data-href={
+													router.buildLocation({
+														to: '/chat/$agentId',
+														params: { agentId: agent.id },
+														search: { setup: undefined },
+													}).href
+												}
 												onSelect={() =>
 													runAndClose(() => {
 														recordRecentAgentId(orgId, agent.id)
@@ -305,6 +367,13 @@ export function CommandPaletteDialog({
 									{!pathname.startsWith('/chat/') ? (
 										<CommandItem
 											value={`Open chat ${currentAgent?.name ?? routeAgentId}`}
+											data-href={
+												router.buildLocation({
+													to: '/chat/$agentId',
+													params: { agentId: routeAgentId },
+													search: { setup: undefined },
+												}).href
+											}
 											onSelect={() =>
 												runAndClose(
 													() =>
@@ -323,6 +392,12 @@ export function CommandPaletteDialog({
 									{!pathname.startsWith('/workflows/') ? (
 										<CommandItem
 											value={`Open workflows ${currentAgent?.name ?? routeAgentId}`}
+											data-href={
+												router.buildLocation({
+													to: '/workflows/$agentId',
+													params: { agentId: routeAgentId },
+												}).href
+											}
 											onSelect={() =>
 												runAndClose(
 													() =>
@@ -340,6 +415,12 @@ export function CommandPaletteDialog({
 									{!pathname.startsWith('/settings/') ? (
 										<CommandItem
 											value={`Open settings ${currentAgent?.name ?? routeAgentId}`}
+											data-href={
+												router.buildLocation({
+													to: '/settings/$agentId',
+													params: { agentId: routeAgentId },
+												}).href
+											}
 											onSelect={() =>
 												runAndClose(
 													() =>
@@ -411,6 +492,7 @@ export function CommandPaletteDialog({
 									key={item.to}
 									value={item.label}
 									keywords={[...item.keywords]}
+									data-href={router.buildLocation({ to: item.to }).href}
 									onSelect={() => runAndClose(() => void navigate({ to: item.to }))}
 								>
 									<item.icon />
@@ -499,7 +581,7 @@ export function CommandPaletteDialog({
 						</CommandGroup>
 					</CommandList>
 					<div className="flex items-center justify-between border-t px-3 py-1.5 text-muted-foreground text-xs">
-						<span>↑↓ navigate · ↵ select · Esc close</span>
+						<span>↑↓ navigate · ↵ select · ⌘↵ new tab · Esc close</span>
 						<KbdGroup>
 							<Kbd>⌘J</Kbd>
 						</KbdGroup>
