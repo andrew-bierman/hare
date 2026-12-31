@@ -89,30 +89,33 @@ async function delegate(options: {
 }
 
 describe('proxied MCP tools', () => {
-	it('reuses compiled schemas for fresh RPC-cloned descriptors', () => {
+	it('builds tools whose input schema matches the descriptor and execute delegates the call', async () => {
 		const schema = { type: 'object', properties: { q: { type: 'string' } } }
-		const call = () => Promise.resolve({ ok: true })
-		const first = proxiedMcpTools({
+		const call = vi.fn((input: { args: Record<string, unknown> }) =>
+			Promise.resolve({ ok: true, args: input.args }),
+		)
+		const tools = proxiedMcpTools({
 			descriptors: [{ serverId: 'gh-main', name: 'search', inputSchema: structuredClone(schema) }],
 			call,
 		})
-		const second = proxiedMcpTools({
-			descriptors: [{ serverId: 'gh-main', name: 'search', inputSchema: structuredClone(schema) }],
-			call,
+		const tool = tools.tool_ghmain_search
+		expect(tool?.inputSchema).toBeDefined()
+		// The AI SDK schema wrapper exposes the raw JSON Schema it was built from.
+		expect(
+			(tool?.inputSchema as { jsonSchema?: unknown }).jsonSchema ?? tool?.inputSchema,
+		).toMatchObject({
+			type: 'object',
+			properties: { q: { type: 'string' } },
 		})
-		expect(first.tool_ghmain_search?.inputSchema).toBe(second.tool_ghmain_search?.inputSchema)
+		await expect(tool?.execute?.({ q: 'hare' }, undefined as never)).resolves.toEqual({
+			ok: true,
+			args: { q: 'hare' },
+		})
+		expect(call).toHaveBeenCalledWith({ serverId: 'gh-main', name: 'search', args: { q: 'hare' } })
 
-		const changed = proxiedMcpTools({
-			descriptors: [
-				{
-					serverId: 'gh-main',
-					name: 'search',
-					inputSchema: { ...schema, properties: { q: { type: 'number' } } },
-				},
-			],
-			call,
-		})
-		expect(changed.tool_ghmain_search?.inputSchema).not.toBe(first.tool_ghmain_search?.inputSchema)
+		// A descriptor without a schema falls back to an empty-object schema.
+		const bare = proxiedMcpTools({ descriptors: [{ serverId: 'gh-main', name: 'ping' }], call })
+		expect(bare.tool_ghmain_ping?.inputSchema).toBeDefined()
 	})
 })
 

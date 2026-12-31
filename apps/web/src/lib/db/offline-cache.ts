@@ -117,15 +117,8 @@ export function isPersistableQueryKey(queryKey: readonly unknown[]): boolean {
 	return false
 }
 
-const serializedQueryKeys = new WeakMap<readonly unknown[], string>()
-
 function queryStorageKey(userId: string, queryKey: readonly unknown[]): string {
-	let serialized = serializedQueryKeys.get(queryKey)
-	if (serialized === undefined) {
-		serialized = JSON.stringify(queryKey)
-		serializedQueryKeys.set(queryKey, serialized)
-	}
-	return `${QUERY_PREFIX}${userId}:${serialized}`
+	return `${QUERY_PREFIX}${userId}:${JSON.stringify(queryKey)}`
 }
 
 function chatStorageKey(userId: string, agentId: string): string {
@@ -236,10 +229,15 @@ export async function hydrateOfflineQueries(
 	}
 
 	if (staleKeys.length > 0) {
-		if (store.writeBatch) {
-			await store.writeBatch({ deletes: staleKeys })
-		} else {
-			await Promise.allSettled(staleKeys.map((key) => store.delete(key)))
+		// Best-effort prune: a storage failure must not fail hydration.
+		try {
+			if (store.writeBatch) {
+				await store.writeBatch({ deletes: staleKeys })
+			} else {
+				await Promise.allSettled(staleKeys.map((key) => store.delete(key)))
+			}
+		} catch {
+			// Ignore storage failures.
 		}
 	}
 
@@ -460,6 +458,8 @@ export async function saveCachedChatThread(
 		}
 
 		if (store.writeBatch) {
+			// One transaction: the thread, its index entry and any evictions commit together or
+			// not at all, so a quota error cannot leave the index pointing at a missing thread.
 			await store.writeBatch({
 				puts: [
 					[key, envelope],

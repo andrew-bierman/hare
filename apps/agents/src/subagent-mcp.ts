@@ -28,26 +28,11 @@ export interface McpOwner {
 }
 
 const EMPTY_OBJECT_SCHEMA = jsonSchema<Record<string, unknown>>({ type: 'object' })
-const MAX_COMPILED_INPUT_SCHEMAS = 512
-// Keyed by content, not object identity: Durable Object RPC clones descriptors on every turn.
-const compiledInputSchemas = new Map<
-	string,
-	ReturnType<typeof jsonSchema<Record<string, unknown>>>
->()
 
+// `jsonSchema()` only wraps the raw schema in a small object (no compilation or validation), so
+// building one per descriptor is cheaper than serializing the whole schema tree to cache it.
 function resolveInputSchema(raw: Record<string, unknown> | undefined) {
-	if (!raw) return EMPTY_OBJECT_SCHEMA
-	const key = JSON.stringify(raw)
-	let cached = compiledInputSchemas.get(key)
-	if (!cached) {
-		if (compiledInputSchemas.size >= MAX_COMPILED_INPUT_SCHEMAS) {
-			const oldest = compiledInputSchemas.keys().next().value
-			if (oldest !== undefined) compiledInputSchemas.delete(oldest)
-		}
-		cached = jsonSchema<Record<string, unknown>>(raw)
-		compiledInputSchemas.set(key, cached)
-	}
-	return cached
+	return raw ? jsonSchema<Record<string, unknown>>(raw) : EMPTY_OBJECT_SCHEMA
 }
 
 /**

@@ -123,6 +123,8 @@ describe('Web offline cache (IndexedDB / TanStack DB persistence)', () => {
 		detachCold()
 		await agents.cleanup()
 		coldQc.clear()
+		warmQc.clear()
+		await new Promise((resolve) => setTimeout(resolve, 50))
 	})
 
 	it('does not overwrite fresher SSR data already present in QueryClient', async () => {

@@ -162,17 +162,19 @@ describe('HareTurnStore', () => {
 		])
 	})
 
-	it('short-circuits sweepIncomplete SQLite writes after cold sweep when no turns are active', () => {
+	it('skips the sweep SQL only when no turn has started since the last sweep', () => {
 		const { store, getSweepSqlCount } = createFakeTurnStore()
 		// Cold wake sweeps once.
 		expect(store.sweepIncomplete(100)).toEqual([])
 		expect(getSweepSqlCount()).toBe(1)
 
-		// Idle subsequent sweeps skip SQLite completely.
+		// A retry of onStart on the same instance (it threw after the first sweep) skips the SQL:
+		// the first sweep already closed every incomplete row and no turn has started since.
 		expect(store.sweepIncomplete(200)).toEqual([])
 		expect(getSweepSqlCount()).toBe(1)
 
-		// Completed turns also leave active set empty so idle sweep still skips SQLite.
+		// A turn that started and finished since the last sweep means a new incomplete row may
+		// exist, so the next sweep runs again (and finds nothing).
 		store.recordStart({
 			requestId: 'req-done',
 			versionId: 'v1',
@@ -187,6 +189,22 @@ describe('HareTurnStore', () => {
 			endedAt: 300,
 		})
 		expect(store.sweepIncomplete(350)).toEqual([])
+		expect(getSweepSqlCount()).toBe(2)
+	})
+
+	it('sweeps a turn still in flight instead of skipping it', () => {
+		const { store, getSweepSqlCount } = createFakeTurnStore()
+		store.recordStart({
+			requestId: 'req-live',
+			versionId: 'v1',
+			model: 'm1',
+			origin: 'user',
+			startedAt: 100,
+		})
+		// The turn has not ended, so the sweep must run and close its row.
+		expect(store.sweepIncomplete(200)).toEqual(['req-live'])
 		expect(getSweepSqlCount()).toBe(1)
+		const [row] = store.list(10)
+		expect(row).toMatchObject({ requestId: 'req-live', status: 'interrupted', endedAt: 200 })
 	})
 })
