@@ -97,7 +97,7 @@ struct HandsFreeCallTests {
 		}
 	}
 
-	@Test func aCallIsBlockedUntilSignedInAndAgreed() async {
+	@Test func aCallIsBlockedUntilSignedIn() async {
 		let model = AppModel(client: StubHareClient(), cache: SharingLocalCache.inMemory())
 		#expect(model.handsFreeBlocker() == .signedOut)
 
