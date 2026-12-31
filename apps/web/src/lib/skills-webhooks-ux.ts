@@ -71,15 +71,14 @@ function escapeSingleQuotedShell(value: string): string {
 export function buildWebhookCurlSnippet(options: {
 	url: string
 	secret?: string | null
-	workflow?: string | null
+	/** JSON body to sign. */
+	payload: string
 }): string {
 	const safeUrl = escapeSingleQuotedShell(options.url)
 	const secretValue = options.secret?.trim()
 		? escapeSingleQuotedShell(options.secret.trim())
 		: 'whsec_YOUR_WEBHOOK_SECRET'
-	const eventName = options.workflow ? `workflow.${options.workflow}.test` : 'agent.ping'
-	const payload = JSON.stringify({ event: eventName, message: 'Hello from webhook test' })
-	const safePayload = escapeSingleQuotedShell(payload)
+	const safePayload = escapeSingleQuotedShell(options.payload)
 
 	return [
 		`SECRET='${secretValue}'`,
