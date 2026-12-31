@@ -18,18 +18,20 @@ function ConfirmContent({
 	label,
 	title,
 	description,
+	pending = false,
 	onConfirm,
 }: {
 	label: string
 	title: string
 	description: ReactNode
+	pending?: boolean
 	onConfirm: () => void
 }) {
 	return (
 		<DialogContent showCloseButton={false}>
 			<DialogHeader>
-				<DialogTitle className="break-words">{title}</DialogTitle>
-				<DialogDescription className="break-words">{description}</DialogDescription>
+				<DialogTitle className="wrap-anywhere break-words">{title}</DialogTitle>
+				<DialogDescription className="wrap-anywhere break-words">{description}</DialogDescription>
 			</DialogHeader>
 			<DialogFooter>
 				<DialogClose asChild>
@@ -38,7 +40,8 @@ function ConfirmContent({
 					</Button>
 				</DialogClose>
 				<DialogClose asChild>
-					<Button type="button" variant="destructive" onClick={onConfirm}>
+					<Button type="button" variant="destructive" disabled={pending} onClick={onConfirm}>
+						{pending ? <Spinner /> : null}
 						{label}
 					</Button>
 				</DialogClose>
@@ -57,6 +60,7 @@ export function ConfirmDialog({
 	label: string
 	title: string
 	description: ReactNode
+	pending?: boolean
 	onConfirm: () => void
 }) {
 	return (
@@ -68,6 +72,7 @@ export function ConfirmDialog({
 
 export function ConfirmButton({
 	label,
+	ariaLabel,
 	icon,
 	variant = 'destructive',
 	size,
@@ -78,6 +83,7 @@ export function ConfirmButton({
 	onConfirm,
 }: {
 	label: string
+	ariaLabel?: string
 	icon?: ReactNode
 	variant?: 'destructive' | 'outline'
 	size?: 'sm'
@@ -90,12 +96,24 @@ export function ConfirmButton({
 	return (
 		<Dialog>
 			<DialogTrigger asChild>
-				<Button type="button" variant={variant} size={size} disabled={disabled || pending}>
+				<Button
+					type="button"
+					variant={variant}
+					size={size}
+					aria-label={ariaLabel}
+					disabled={disabled || pending}
+				>
 					{pending ? <Spinner /> : icon}
 					{label}
 				</Button>
 			</DialogTrigger>
-			<ConfirmContent label={label} title={title} description={description} onConfirm={onConfirm} />
+			<ConfirmContent
+				label={label}
+				title={title}
+				description={description}
+				pending={pending}
+				onConfirm={onConfirm}
+			/>
 		</Dialog>
 	)
 }

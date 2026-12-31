@@ -8,6 +8,7 @@ import { AdminEmailSignInCard } from '@/components/admin-email-sign-in-card'
 import { CapsMarkupDialog, GrantCreditsDialog } from '@/components/admin/admin-dialogs'
 import { AdminReconcileRunsCard } from '@/components/admin/admin-reconcile-card'
 import { AdminMoney, type AdminOrg, formatMarkup } from '@/components/admin/admin-types'
+import { ConfirmButton } from '@/components/confirm-button'
 import { LoadError } from '@/components/load-error'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
@@ -49,7 +50,7 @@ export const Route = createFileRoute('/_app/admin')({
 
 type StatusFilter = 'all' | 'active' | 'suspended'
 
-function AdminOrganizationsCard({
+export function AdminOrganizationsCard({
 	orgs,
 	voicePending,
 	suspendPending,
@@ -183,14 +184,26 @@ function AdminOrganizationsCard({
 													<Button variant="outline" size="sm" onClick={() => onOpenCaps(org)}>
 														Caps
 													</Button>
-													<Button
-														variant={org.status === 'active' ? 'destructive' : 'outline'}
-														size="sm"
-														disabled={suspendPending}
-														onClick={() => onToggleSuspend(org.id, org.status === 'active')}
-													>
-														{org.status === 'active' ? 'Suspend' : 'Unsuspend'}
-													</Button>
+													{org.status === 'active' ? (
+														<ConfirmButton
+															label="Suspend"
+															variant="destructive"
+															size="sm"
+															title={`Suspend ${org.name}?`}
+															description="Members of this organization cannot run agents or start new work until it is restored."
+															pending={suspendPending}
+															onConfirm={() => onToggleSuspend(org.id, true)}
+														/>
+													) : (
+														<Button
+															variant="outline"
+															size="sm"
+															disabled={suspendPending}
+															onClick={() => onToggleSuspend(org.id, false)}
+														>
+															Unsuspend
+														</Button>
+													)}
 												</div>
 											</TableCell>
 										</TableRow>

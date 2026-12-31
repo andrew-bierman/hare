@@ -137,6 +137,7 @@ test('an allowed app reads with its token until it is revoked', async ({
 	await page.goto('/connected-apps')
 	await expect(page.getByText(name, { exact: true })).toBeVisible()
 	await page.getByRole('button', { name: 'Revoke' }).click()
+	await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click()
 	await expect(page.getByText('No connected apps')).toBeVisible()
 	expect((await readMe(request, token)).status()).toBe(401)
 })
