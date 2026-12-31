@@ -178,7 +178,8 @@ function toOutput(meta: OrgProviderKeyMetadata): OrgProviderKeyMetadataOutput {
 	}
 }
 
-function requireKek(ctx: { byokKek?: string; webhookKek?: string }): string {
+/** The key that decrypts BYOK provider keys: `BYOK_KEK`, or `WEBHOOK_KEK` where only that is set. */
+export function requireKek(ctx: { byokKek?: string; webhookKek?: string }): string {
 	const kek = ctx.byokKek?.trim() || ctx.webhookKek?.trim()
 	if (!kek)
 		throw new OperationError(

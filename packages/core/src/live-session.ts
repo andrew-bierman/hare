@@ -13,6 +13,7 @@ import {
 } from '@hare/definition'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { requireKek } from './byok'
 import { assertOrganizationScope, defineOperation, OperationError } from './operation'
 
 const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1'
@@ -127,14 +128,10 @@ export const createLiveSessionOp = defineOperation({
 		if (!api) {
 			throw new OperationError('BAD_REQUEST', `${modelId} cannot be used for live voice.`)
 		}
-		if (!ctx.byokKek) {
-			throw new Error('byokKek dependency is not configured.')
-		}
-
 		const keyState = await getOrgProviderKeyForRequest(ctx.db, {
 			organizationId,
 			provider,
-			kek: ctx.byokKek,
+			kek: requireKek(ctx),
 		})
 		if (keyState.status !== 'ok') {
 			const label = byokProviderLabel(provider)
