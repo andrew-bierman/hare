@@ -7,10 +7,13 @@ import { ChatAttachmentPreviewDialog } from '@/components/chat-attachment-previe
 import { MessageFileAttachments } from '@/components/chat-attachments'
 import { AgentTitleMenu, ConnectionStatusText } from '@/components/chat-header'
 import { ChatActivityBlock } from '@/components/chat/chat-activity'
+import { ActivityOrb } from '@/components/chat/activity-orb'
 import { ChatEmptyState, ChatErrorAlert } from '@/components/chat/chat-banners'
 import { ChatComposer, ChatQueuedMessages, ChatSlashMenu } from '@/components/chat/chat-composer'
 import { ChatMessage } from '@/components/chat/chat-message'
+import { ChatPresenceRow } from '@/components/chat/chat-presence-row'
 import { BackgroundRunRow, SubAgentRunRow } from '@/components/chat/chat-run-rows'
+import { AgentPersona } from '@/components/persona/agent-persona'
 import { ElicitationPrompts } from '@/components/elicitation-prompts'
 import { PausedCodeRun } from '@/components/paused-code-run'
 import { PostTurnErrorsNotice } from '@/components/post-turn-errors'
@@ -134,7 +137,9 @@ function StartCall() {
 	return (
 		<button
 			type="button"
-			onClick={() => void startCall({ agentId: 'a', userId: 'u', agentName: LONG_NAME, look: LOOK })}
+			onClick={() =>
+				void startCall({ agentId: 'a', userId: 'u', agentName: LONG_NAME, look: LOOK })
+			}
 		>
 			Start
 		</button>
@@ -254,12 +259,12 @@ export const fixtures: Fixture[] = [
 					onRetry={noop}
 				/>
 				<ChatEmptyState
- agentName={LONG_NAME}
- description={LONG_SENTENCE}
- look={LOOK}
- state="idle"
- onSelectStarter={noop}
- />
+					agentName={LONG_NAME}
+					description={LONG_SENTENCE}
+					look={LOOK}
+					state="idle"
+					onSelectStarter={noop}
+				/>
 			</Column>
 		),
 		act: async () => click('Details'),
@@ -334,14 +339,18 @@ export const fixtures: Fixture[] = [
 		render: () => (
 			<Live>
 				<SidebarProvider className="-m-4 block min-h-0 w-auto [--header-height:3rem]">
-					<SiteHeader title={<AgentTitleMenu
- orgId="o"
- agentId="a"
- agentName={SPACED_NAME}
- triggerRef={{ current: null }}
- onPrepareDetails={() => {}}
- onOpenDetails={() => {}}
- />}>
+					<SiteHeader
+						title={
+							<AgentTitleMenu
+								orgId="o"
+								agentId="a"
+								agentName={SPACED_NAME}
+								triggerRef={{ current: null }}
+								onPrepareDetails={() => {}}
+								onOpenDetails={() => {}}
+							/>
+						}
+					>
 						<ConnectionStatusText />
 					</SiteHeader>
 				</SidebarProvider>
@@ -429,7 +438,11 @@ export const fixtures: Fixture[] = [
 			resetFake({
 				voice: { status: 'speaking', interimTranscript: `${LONG_URL} ${LONG_WORD}` },
 			})
-			return <Column>{call(<CallDock agentId="a" agentName={LONG_NAME} look={LOOK} onShowCall={() => {}} />)}</Column>
+			return (
+				<Column>
+					{call(<CallDock agentId="a" agentName={LONG_NAME} look={LOOK} onShowCall={() => {}} />)}
+				</Column>
+			)
 		},
 		api,
 		act: async () => {
@@ -437,5 +450,34 @@ export const fixtures: Fixture[] = [
 			await click('More')
 		},
 		ready: { selector: '[role="menuitemradio"]' },
+	},
+	{
+		file: 'chat/activity-orb.tsx',
+		render: () => <ActivityOrb look={LOOK} state="thinking" />,
+		ready: { selector: '[data-slot="activity-orb"]' },
+	},
+	{
+		file: 'chat/chat-presence-row.tsx',
+		render: () => (
+			<Column>
+				<ChatPresenceRow
+					look={LOOK}
+					agentName={LONG_NAME}
+					presence={{ state: 'tool', activity: LONG_SENTENCE }}
+					progress={{}}
+					stopped={false}
+					recovering={false}
+					onStop={noop}
+					onRetry={noop}
+					retrying={false}
+				/>
+			</Column>
+		),
+		ready: LONG_SENTENCE,
+	},
+	{
+		file: 'persona/agent-persona.tsx',
+		render: () => <AgentPersona look={LOOK} state="tool" label={LONG_NAME} className="size-16" />,
+		ready: { selector: `[aria-label*="${LONG_NAME}"]` },
 	},
 ]

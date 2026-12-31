@@ -10,6 +10,7 @@ import { LinkedAccounts } from '@/components/linked-accounts'
 import { MemberMenu } from '@/components/member-menu'
 import { NavUser } from '@/components/nav-user'
 import { OrgSwitcher } from '@/components/org-switcher'
+import { PinnedAgents } from '@/components/pinned-agents'
 import { PushNotificationsCard } from '@/components/push-notifications'
 import { SiteHeader } from '@/components/site-header'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
@@ -273,5 +274,18 @@ export const fixtures: Fixture[] = [
 		render: () => inPage(<PushNotificationsCard />),
 		api: [[/^GET .*\/api\/v1\/push/, { publicKey: 'BPublicKey', subscriptions: [] }]],
 		ready: 'Enable push notifications',
+	},
+	{
+		file: 'pinned-agents.tsx',
+		render: () => {
+			localStorage.setItem('hare:pinned-agents:v1:o', JSON.stringify(['a0', 'a1']))
+			return (
+				<InSidebar>
+					<PinnedAgents orgId="o" />
+				</InSidebar>
+			)
+		},
+		api,
+		ready: `${LONG_NAME}0`,
 	},
 ]

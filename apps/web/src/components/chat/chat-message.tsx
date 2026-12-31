@@ -434,7 +434,10 @@ function MessageMenu({
 					<MoreHorizontalIcon />
 				</MessageAction>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="min-w-52 max-w-[calc(100vw-2rem)] wrap-anywhere">
+			<DropdownMenuContent
+				align="start"
+				className="min-w-52 max-w-[calc(100vw-2rem)] wrap-anywhere"
+			>
 				{onReadAloud && (
 					<DropdownMenuItem onSelect={onReadAloud}>
 						{speaking ? <SquareIcon /> : <Volume2Icon />}

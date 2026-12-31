@@ -17,6 +17,7 @@ import {
 	VoiceModelField,
 } from '@/components/agent-settings/model-pickers'
 import { ModelSection } from '@/components/agent-settings/model-section'
+import { PersonaSection } from '@/components/agent-settings/persona-section'
 import { ResponseSchemaField } from '@/components/agent-settings/response-schema-field'
 import {
 	ProviderOptionsFieldView,
@@ -512,6 +513,20 @@ export const fixtures: Fixture[] = [
 				),
 			),
 		ready: BYOK_MODEL,
+	},
+	{
+		file: 'agent-settings/persona-section.tsx',
+		render: () =>
+			inForm(definitionOf(), (form) => (
+				<PersonaSection form={form} disabled={false} agentId={LONG_ID} />
+			)),
+		act: async () => {
+			await page
+				.getByRole('button', { name: /Colour:/ })
+				.first()
+				.click()
+		},
+		ready: 'Graphite',
 	},
 	{
 		file: 'agent-settings/workflow-condition-fields.tsx',
