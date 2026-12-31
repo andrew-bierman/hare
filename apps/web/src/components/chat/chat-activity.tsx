@@ -297,8 +297,8 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 			onOpenChange={(open) => setGroup((prev) => ({ ...prev, open }))}
 			className="text-muted-foreground text-sm"
 		>
-			<CollapsibleTrigger className="group flex max-w-full items-center gap-1.5 rounded-md text-left outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
-				<span className="truncate">{activityLabel(entries, summary)}</span>
+			<CollapsibleTrigger className="group flex max-w-full flex-wrap items-center gap-1.5 rounded-md text-left outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+				<span className="min-w-0 wrap-anywhere">{activityLabel(entries, summary)}</span>
 				{subRuns.subAgentCount > 0 && (
 					<Badge variant="outline" className="gap-1 font-normal text-[11px] tabular-nums">
 						<BotIcon className="size-3" />

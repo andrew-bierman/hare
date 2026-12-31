@@ -158,11 +158,11 @@ function RunOutputBody({
 							className="max-h-72 overflow-hidden rounded-md border bg-muted/30"
 						/>
 					) : markdown ? (
-						<div className="max-h-64 overflow-auto break-words">
+						<div className="max-h-64 overflow-y-auto overflow-x-hidden wrap-anywhere">
 							<MessageResponse isAnimating={animating}>{text}</MessageResponse>
 						</div>
 					) : (
-						<div className="whitespace-pre-wrap break-words">{text}</div>
+						<div className="whitespace-pre-wrap wrap-anywhere">{text}</div>
 					)}
 				</TaskItem>
 			)}
@@ -220,7 +220,7 @@ export const SubAgentRunRowView = memo(function SubAgentRunRowView({
 						type="button"
 						className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-left text-xs"
 					>
-						<span className="truncate font-medium">{name}</span>
+						<span className="min-w-0 max-w-full font-medium wrap-anywhere">{name}</span>
 						<Badge
 							variant={
 								run.status === 'error' || run.status === 'interrupted' ? 'destructive' : 'secondary'
@@ -243,7 +243,9 @@ export const SubAgentRunRowView = memo(function SubAgentRunRowView({
 							</Badge>
 						)}
 						{running && run.progress?.message && (
-							<span className="truncate text-muted-foreground">{run.progress.message}</span>
+							<span className="min-w-0 max-w-full text-muted-foreground wrap-anywhere">
+								{run.progress.message}
+							</span>
 						)}
 					</button>
 				</TaskTrigger>
@@ -256,11 +258,15 @@ export const SubAgentRunRowView = memo(function SubAgentRunRowView({
 			</div>
 			<TaskContent className="mt-1.5 space-y-1.5">
 				{inputSummary && inputSummary !== name && (
-					<TaskItem className="truncate text-muted-foreground text-xs">{inputSummary}</TaskItem>
+					<TaskItem className="text-muted-foreground text-xs wrap-anywhere">
+						{inputSummary}
+					</TaskItem>
 				)}
 				{(progressLabel || percent !== null) && (
 					<TaskItem className="flex flex-col gap-1 text-xs">
-						{progressLabel && <span className="text-muted-foreground">{progressLabel}</span>}
+						{progressLabel && (
+							<span className="text-muted-foreground wrap-anywhere">{progressLabel}</span>
+						)}
 						{percent !== null && (
 							<div
 								role="progressbar"
@@ -284,9 +290,9 @@ export const SubAgentRunRowView = memo(function SubAgentRunRowView({
 							<Badge
 								key={`${milestone.sequence}-${milestone.name}`}
 								variant="secondary"
-								className="gap-1 font-normal text-[11px]"
+								className="h-auto max-w-full gap-1 whitespace-normal font-normal text-[11px] wrap-anywhere"
 							>
-								<CheckCircle2Icon className="size-3 text-emerald-700 dark:text-emerald-400" />
+								<CheckCircle2Icon className="size-3 shrink-0 text-emerald-700 dark:text-emerald-400" />
 								<span>{milestone.name}</span>
 							</Badge>
 						))}
@@ -351,8 +357,8 @@ export const BackgroundRunRow = memo(function BackgroundRunRow({
 		<Task defaultOpen={running || Boolean(run.error)} className="border-t pt-2">
 			<TaskTrigger title={taskName}>
 				<div className="flex w-full cursor-pointer items-center justify-between gap-2 text-xs">
-					<div className="flex min-w-0 items-center gap-2">
-						<span className="truncate font-medium">{taskName}</span>
+					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+						<span className="min-w-0 max-w-full font-medium wrap-anywhere">{taskName}</span>
 						<Badge variant={isError ? 'destructive' : 'secondary'}>
 							{running && <Spinner className="mr-1 size-3" />}
 							{BACKGROUND_STATUS_LABELS[run.status]}

@@ -56,7 +56,7 @@ export const SourcesContent = memo(function SourcesContent({
 	return (
 		<CollapsibleContent
 			className={cn(
-				'mt-3 flex w-fit flex-col gap-2',
+				'mt-3 flex w-full max-w-full flex-col gap-2',
 				'data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 outline-none data-[state=closed]:animate-out data-[state=open]:animate-in',
 				className,
 			)}
@@ -72,7 +72,7 @@ export const Source = memo(function Source({ href, title, children, ...props }: 
 	const showHost = host !== null && host !== title
 	return (
 		<a
-			className="flex items-center gap-2 underline-offset-4 hover:underline"
+			className="flex min-w-0 max-w-full items-start gap-2 underline-offset-4 hover:underline"
 			href={href}
 			rel="noreferrer"
 			target="_blank"
@@ -80,9 +80,15 @@ export const Source = memo(function Source({ href, title, children, ...props }: 
 		>
 			{children ?? (
 				<>
-					<BookIcon className="h-4 w-4 shrink-0" />
-					<span className="block font-medium">{title}</span>
-					{showHost && <span className="text-muted-foreground text-[11px]">{host}</span>}
+					<BookIcon className="mt-0.5 h-4 w-4 shrink-0" />
+					<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+						<span className="min-w-0 font-medium wrap-anywhere">{title}</span>
+						{showHost && (
+							<span className="min-w-0 max-w-full text-muted-foreground text-[11px] wrap-anywhere">
+								{host}
+							</span>
+						)}
+					</span>
 				</>
 			)}
 		</a>
