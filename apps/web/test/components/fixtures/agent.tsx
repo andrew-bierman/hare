@@ -18,6 +18,7 @@ import type { McpServerStatus } from '@hare/definition'
 import { AgentInspector, type InspectorTab } from '@/components/agent-inspector'
 import { MemoryEditorView } from '@/components/agent-memory'
 import { AgentSettingsForm } from '@/components/agent-settings'
+import { AgentVersions } from '@/components/agent-versions'
 import { SkillEditorCard } from '@/components/agent-skill-editor'
 import { AgentSkills } from '@/components/agent-skills'
 import { AgentWebhooks } from '@/components/agent-webhooks'
@@ -249,6 +250,52 @@ export const fixtures: Fixture[] = [
 		),
 		api: agentApi,
 		ready: LONG_WORD,
+	},
+	{
+		file: 'agent-versions.tsx',
+		render: () => (
+			<Padded>
+				<AgentVersions orgId="o" agentId="a" canEdit />
+			</Padded>
+		),
+		api: [
+			[
+				/^GET .*\/orgs\/o\/agents\/a\/versions/,
+				{
+					versions: [
+						{
+							number: 12,
+							createdAt: ISO_DATE,
+							createdBy: LONG_NAME,
+							active: true,
+							changed: [
+								'model',
+								'instructions',
+								`mcp.servers.${LONG_TOOL}`,
+								`tools.${LONG_TOOL}`,
+								LONG_URL,
+								LONG_WORD,
+								'spending.cap',
+								'voice.enabled',
+							],
+						},
+						...many(6, (i) => ({
+							number: 11 - i,
+							createdAt: ISO_DATE,
+							createdBy: i % 2 ? LONG_EMAIL : LONG_NAME,
+							active: false,
+							changed: [
+								`mcp.servers.${LONG_TOOL}_${i}`,
+								LONG_URL,
+								LONG_WORD,
+							],
+						})),
+						{ number: 1, createdAt: ISO_DATE, createdBy: null, active: false, changed: [] },
+					],
+				},
+			],
+		],
+		ready: LONG_NAME,
 	},
 	{
 		file: 'agent-export-import.tsx',
