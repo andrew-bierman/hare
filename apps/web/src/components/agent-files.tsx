@@ -79,7 +79,9 @@ const AgentFileRow = memo(function AgentFileRow({
 		<li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
 			<div className="min-w-0 flex-1 basis-56 space-y-1">
 				<div className="flex flex-wrap items-center gap-2">
-					<span className="truncate font-medium">{file.filename}</span>
+					<span className="truncate font-medium" title={file.filename}>
+						{file.filename}
+					</span>
 					<Badge variant="outline" className="text-[11px]">
 						{file.mediaType}
 					</Badge>
@@ -88,7 +90,9 @@ const AgentFileRow = memo(function AgentFileRow({
 					</span>
 				</div>
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-					<span className="truncate font-mono">{file.workspacePath}</span>
+					<span className="truncate font-mono" title={file.workspacePath}>
+						{file.workspacePath}
+					</span>
 					<LocalDateTime value={file.createdAt} />
 				</div>
 			</div>

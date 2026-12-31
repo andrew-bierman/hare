@@ -220,7 +220,9 @@ export const AttachmentInfo = ({
 
 	return (
 		<div className={cn('min-w-0 flex-1', className)} {...props}>
-			<span className="block truncate font-medium text-xs">{label}</span>
+			<span className="block truncate font-medium text-xs" title={label}>
+				{label}
+			</span>
 			{showMediaType && mediaType && (
 				<span className="block truncate text-[11px] text-muted-foreground">{mediaType}</span>
 			)}
