@@ -79,10 +79,8 @@ export function resolveAsyncToolCall(options: {
 	let requestedAsync: unknown
 	let cleanInput = input
 	if (input && typeof input === 'object' && !Array.isArray(input) && '_async' in input) {
-		const record = input as Record<string, unknown>
-		requestedAsync = record._async
-		const rest = { ...record }
-		delete rest._async
+		const { _async: requested, ...rest } = input as Record<string, unknown>
+		requestedAsync = requested
 		cleanInput = rest
 	}
 	if (!def.tools.async.enabled || !isAsyncEligibleTool(toolName)) {
@@ -113,6 +111,7 @@ export interface AsyncToolRow extends AsyncToolRunInfo {
 /** DO SQLite persistence for background tool runs (`hare_async_tools`). */
 export class AsyncToolStore {
 	readonly #sql: SqlExec
+	readonly #emptyDeliveryThreads = new Set<string>()
 	#ready = false
 
 	constructor(sql: SqlExec) {
@@ -259,6 +258,7 @@ export class AsyncToolStore {
 
 	queueDelivery(handleId: string, text: string) {
 		this.ensureTable()
+		this.#emptyDeliveryThreads.clear()
 		void this.#sql`UPDATE hare_async_tools
 			SET delivery_pending = 1, delivery_text = ${text}
 			WHERE handle_id = ${handleId}`
@@ -266,12 +266,15 @@ export class AsyncToolStore {
 
 	listPendingDeliveries(threadId: string): { handleId: string; text: string }[] {
 		this.ensureTable()
-		return this.#sql<{ handleId: string; text: string }>`SELECT
+		if (this.#emptyDeliveryThreads.has(threadId)) return []
+		const rows = this.#sql<{ handleId: string; text: string }>`SELECT
 			handle_id AS handleId,
 			delivery_text AS text
 		FROM hare_async_tools
 		WHERE thread_id = ${threadId} AND delivery_pending = 1 AND delivery_text IS NOT NULL
 		ORDER BY ended_at ASC`
+		if (rows.length === 0) this.#emptyDeliveryThreads.add(threadId)
+		return rows
 	}
 
 	clearPendingDelivery(handleId: string) {
