@@ -69,14 +69,15 @@ struct AgentPersonaView: View {
 		}
 	}
 
-	/// The states the orb has no motion of its own for get a small mark, as on the web.
+	/// The states the orb has no motion of its own for get a small mark, as on the web. A mascot draws its
+	/// own for trouble and for sleep.
 	private var mark: String? {
-		switch state {
+		let isMascot = model.personaMascot(for: agentID) != nil
+		return switch state {
 		case .tool: "wrench.fill"
 		case .approval: "hand.raised.fill"
-		// A mascot in trouble turns into an exclamation mark itself.
-		case .error: model.personaMascot(for: agentID) == nil ? "exclamationmark.triangle.fill" : nil
-		case .asleep: "moon.fill"
+		case .error: isMascot ? nil : "exclamationmark.triangle.fill"
+		case .asleep: isMascot ? nil : "moon.fill"
 		case .idle, .listening, .thinking, .speaking: nil
 		}
 	}

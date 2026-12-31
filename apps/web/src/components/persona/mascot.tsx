@@ -14,12 +14,13 @@ import {
 export const MASCOT_STATE: Record<PersonaState, AvatarState> = {
 	idle: 'idle',
 	listening: 'listening',
-	thinking: 'thinking',
+	// The library's own `thinking` and `blocked` replace the body; these keep it and add a badge.
+	thinking: 'loading',
 	tool: 'working',
 	speaking: 'speaking',
 	approval: 'waiting',
 	happy: 'done',
-	error: 'blocked',
+	error: 'alert',
 	asleep: 'sleeping',
 }
 

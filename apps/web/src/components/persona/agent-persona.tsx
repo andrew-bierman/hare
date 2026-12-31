@@ -101,8 +101,9 @@ export const AgentPersona = memo(function AgentPersona({
 			ref.current?.style.setProperty('scale', String(1 + Math.min(1, level * 6) * 0.14))
 		})
 	}, [live, still])
-	// A mascot in trouble turns into an exclamation mark itself.
-	const Mark = look.style === 'mascot' && state === 'error' ? undefined : MARKS[state]
+	// A mascot draws its own badge for trouble and for sleep.
+	const ownBadge = look.style === 'mascot' && (state === 'error' || state === 'asleep')
+	const Mark = ownBadge ? undefined : MARKS[state]
 	const dot = <PersonaDot look={look} className="size-4/5" />
 	return (
 		<span

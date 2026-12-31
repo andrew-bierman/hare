@@ -16,6 +16,13 @@ import { AgentPersona, PersonaDot } from '@/components/persona/agent-persona'
 import { SettingsSection } from '@/components/settings-groups'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
 import { PERSONA_STATE_LABELS, type PersonaState } from '@/lib/presence'
 import { cn } from '@/lib/utils'
 import type { SettingsForm } from './settings-form'
@@ -108,24 +115,18 @@ export const PersonaSection = memo(function PersonaSection({
 										animated
 										className="size-32"
 									/>
-									<div
-										role="group"
-										aria-label="Preview a state"
-										className="flex flex-wrap justify-center gap-1"
-									>
-										{PREVIEW_STATES.map((option) => (
-											<Button
-												key={option}
-												type="button"
-												size="xs"
-												variant={state === option ? 'secondary' : 'ghost'}
-												aria-pressed={state === option}
-												onClick={() => setState(option)}
-											>
-												{PERSONA_STATE_LABELS[option]}
-											</Button>
-										))}
-									</div>
+									<Select value={state} onValueChange={(value) => setState(value as PersonaState)}>
+										<SelectTrigger size="sm" aria-label="Preview a state">
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											{PREVIEW_STATES.map((option) => (
+												<SelectItem key={option} value={option}>
+													{PERSONA_STATE_LABELS[option]}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
 								</div>
 								<fieldset className="flex flex-wrap gap-1">
 									<legend className="sr-only">Avatar</legend>

@@ -23,11 +23,12 @@ struct MascotPersona: View {
 		switch state {
 		case .idle: .idle
 		case .listening: .listening
-		case .thinking: .thinking
+		// The library's own `thinking` and `blocked` replace the body; these keep it and add a badge.
+		case .thinking: .loading
 		case .tool: .working
 		case .speaking: .speaking
 		case .approval: .waiting
-		case .error: .blocked
+		case .error: .alert
 		case .asleep: .sleeping
 		}
 	}

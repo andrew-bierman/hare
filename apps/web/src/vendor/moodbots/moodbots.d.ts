@@ -8,11 +8,11 @@ export interface AvatarDefinition {
 export type AvatarState =
 	| 'idle'
 	| 'listening'
-	| 'thinking'
+	| 'loading'
 	| 'working'
 	| 'waiting'
 	| 'speaking'
-	| 'blocked'
+	| 'alert'
 	| 'done'
 	| 'sleeping'
 
