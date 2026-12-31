@@ -9,13 +9,18 @@
 // mid-call the way a direct `destroy()` does.
 //
 // The user set is the union of current members and every user D1 still records for the agent
-// (ledger charges, webhook target/creator, version/skill/agent creators): `removeMember` only
+// (ledger charges — `user_id` and `created_by`, including charges posted under a parent agent —
+// webhook target/creator, version/skill/agent creators): `removeMember` only
 // deletes the member row, so a former member's main instance would otherwise survive with its
 // chats, schedules and reminders. Queried before the `agents` row is deleted, since the
 // cascades then take the recording rows with it. Isolated run instances
 // (`{agentId}.api:{key}.{userId}`) are not enumerable from D1 — their key is random or a hash of
 // an idempotency key, and no column records it — so they are left to the gates in `runs.ts` /
-// `hare-chat.ts`: no new turn starts once the row is gone, and an in-flight turn finishes once.
+// `hare-chat.ts`: every new turn re-reads D1 in `beforeTurn` and is refused once the row is gone,
+// and an in-flight turn (or workflow step) finishes once. A cron reminder armed on an isolated
+// instance does not re-arm once the agent cannot load, so it cannot fire forever either. Only
+// their DO-local data (chats, schedules, workspace files) is retained; uploaded files live in
+// the DO workspace, not R2, so destroying the main instances above is what clears them.
 import { createDb, loadAgentAccess } from '@hare/data'
 import { member } from '@hare/data/auth-schema'
 import { connectInstanceName } from '@hare/data/connect'
@@ -26,7 +31,7 @@ import {
 	agents,
 	ledgerEntries,
 } from '@hare/data/schema'
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { and, eq, isNotNull, or } from 'drizzle-orm'
 import { getAgentByName } from 'agents'
 import { z } from 'zod'
 
@@ -63,9 +68,14 @@ export async function destroyAgentInstancesRpc(
 	const [members, ledger, webhook, agentRow, versions, skills] = await Promise.all([
 		db.select({ userId: member.userId }).from(member).where(eq(member.organizationId, orgId)),
 		db
-			.select({ userId: ledgerEntries.userId })
+			.select({ userId: ledgerEntries.userId, createdBy: ledgerEntries.createdBy })
 			.from(ledgerEntries)
-			.where(and(eq(ledgerEntries.agentId, agentId), isNotNull(ledgerEntries.userId))),
+			.where(
+				and(
+					or(eq(ledgerEntries.agentId, agentId), eq(ledgerEntries.parentAgentId, agentId)),
+					or(isNotNull(ledgerEntries.userId), isNotNull(ledgerEntries.createdBy)),
+				),
+			),
 		db
 			.select({
 				targetUserId: agentWebhookEndpoints.targetUserId,
@@ -85,7 +95,10 @@ export async function destroyAgentInstancesRpc(
 	])
 	const userIds = new Set<string>()
 	for (const { userId } of members) userIds.add(userId)
-	for (const { userId } of ledger) if (userId) userIds.add(userId)
+	for (const { userId, createdBy } of ledger) {
+		if (userId) userIds.add(userId)
+		if (createdBy) userIds.add(createdBy)
+	}
 	for (const row of webhook) {
 		userIds.add(row.targetUserId)
 		if (row.createdBy) userIds.add(row.createdBy)

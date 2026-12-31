@@ -38,6 +38,23 @@ describe('destroyAgentInstances', () => {
 		})
 	})
 
+	it('destroys a former member recorded only as a ledger created_by', async () => {
+		const agentId = await seedAgent()
+		await seedMember({ orgId: 'org-1', userId: 'user-3', role: 'member' })
+		await env.DB.prepare(
+			"insert into ledger_entries (id, organization_id, kind, micro_usd, ref, agent_id, created_by) values (?, 'org-1', 'charge', -100, ?, ?, ?)",
+		)
+			.bind(crypto.randomUUID(), `created-by:${crypto.randomUUID()}`, agentId, 'user-3')
+			.run()
+		await env.DB.prepare(
+			"delete from member where organization_id = 'org-1' and user_id = 'user-3'",
+		).run()
+		expect(await exports.default.destroyAgentInstances({ orgId: 'org-1', agentId })).toEqual({
+			ok: true,
+			result: { destroyed: 2 },
+		})
+	})
+
 	it('refuses an agent that is not in the org', async () => {
 		const agentId = await seedAgent()
 		expect(await exports.default.destroyAgentInstances({ orgId: 'org-other', agentId })).toEqual({
