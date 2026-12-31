@@ -55,9 +55,16 @@ function isPlatformAdminUser(options: {
 }
 
 let nativeClientReady: Promise<unknown> | undefined
-/** Inserts the native client row if it is missing; idempotent, once per isolate. */
+let nativeClientSettled = false
+/** Inserts the native client row if it is missing; idempotent, once per isolate.
+ *
+ * Same Workers rule as `getAuth`: a promise created by a request that ended before it
+ * settled can never settle, so only reuse the cached insert once it has settled; an
+ * unsettled one is re-run (the insert is `onConflictDoNothing`, so a duplicate is a no-op).
+ */
 function ensureNativeClient(db: Db) {
-	nativeClientReady ??= db
+	if (nativeClientReady && nativeClientSettled) return nativeClientReady
+	const run = db
 		.insert(oauthClient)
 		.values({
 			id: NATIVE_CLIENT.clientId,
@@ -75,11 +82,17 @@ function ensureNativeClient(db: Db) {
 			updatedAt: new Date(),
 		})
 		.onConflictDoNothing()
-		.catch((error) => {
-			nativeClientReady = undefined
-			throw error
-		})
-	return nativeClientReady
+	nativeClientReady = run
+	nativeClientSettled = false
+	run.then(
+		() => {
+			nativeClientSettled = true
+		},
+		() => {
+			if (nativeClientReady === run) nativeClientReady = undefined
+		},
+	)
+	return run
 }
 
 const AUTH_BASE_PATH = '/api/auth'
