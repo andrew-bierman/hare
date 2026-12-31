@@ -140,12 +140,19 @@ describe('buildOperationDeps signConnectToken failures', () => {
 		return { orgId, agentId }
 	}
 
+	/** The instance later calls reuse: getAuth replaces one whose init has not settled. */
+	const settledAuth = async () => {
+		const auth = getAuth()
+		await auth.$context
+		return auth
+	}
+
 	const sign = async (agentId: string, orgId: string) =>
 		buildOperationDeps().signConnectToken?.({ userId: 'u', organizationId: orgId, agentId })
 
 	it('does not report a signer fault as a client error', async () => {
 		const { orgId, agentId } = await seedAgent()
-		vi.spyOn(getAuth().api, 'signJWT').mockRejectedValue(
+		vi.spyOn((await settledAuth()).api, 'signJWT').mockRejectedValue(
 			new APIError('INTERNAL_SERVER_ERROR', { message: 'signing key unavailable' }),
 		)
 		const failure = await sign(agentId, orgId).catch((error: unknown) => error)
@@ -156,7 +163,7 @@ describe('buildOperationDeps signConnectToken failures', () => {
 
 	it('keeps a rate-limit refusal as 429', async () => {
 		const { orgId, agentId } = await seedAgent()
-		vi.spyOn(getAuth().api, 'signJWT').mockRejectedValue(
+		vi.spyOn((await settledAuth()).api, 'signJWT').mockRejectedValue(
 			new APIError('TOO_MANY_REQUESTS', { message: 'slow down' }),
 		)
 		await expect(sign(agentId, orgId)).rejects.toMatchObject({
