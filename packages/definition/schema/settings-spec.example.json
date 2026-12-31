@@ -357,6 +357,87 @@
 					"multiline": true
 				}
 			},
+			"persona.style": {
+				"type": "Picker",
+				"props": {
+					"label": "Avatar",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/style"
+					},
+					"options": [
+						{
+							"value": "orb",
+							"label": "Orb",
+							"detail": null
+						},
+						{
+							"value": "mascot",
+							"label": "Mascot",
+							"detail": null
+						}
+					]
+				}
+			},
+			"persona.mascot": {
+				"type": "Picker",
+				"props": {
+					"label": "Mascot",
+					"hint": "Shown when the avatar is Mascot.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/mascot"
+					},
+					"options": [
+						{
+							"value": "auto",
+							"label": "Automatic: picked for this agent",
+							"detail": null
+						},
+						{
+							"value": "robot",
+							"label": "Robot",
+							"detail": null
+						},
+						{
+							"value": "cat",
+							"label": "Cat",
+							"detail": null
+						},
+						{
+							"value": "fox",
+							"label": "Fox",
+							"detail": null
+						},
+						{
+							"value": "owl",
+							"label": "Owl",
+							"detail": null
+						},
+						{
+							"value": "ghost",
+							"label": "Ghost",
+							"detail": null
+						},
+						{
+							"value": "bunny",
+							"label": "Bunny",
+							"detail": null
+						},
+						{
+							"value": "octopus",
+							"label": "Octopus",
+							"detail": null
+						},
+						{
+							"value": "frog",
+							"label": "Frog",
+							"detail": null
+						}
+					]
+				}
+			},
 			"persona.color": {
 				"type": "Picker",
 				"props": {
@@ -481,6 +562,8 @@
 				"children": [
 					"name",
 					"description",
+					"persona.style",
+					"persona.mascot",
 					"persona.color",
 					"limits.dailyCapUsd",
 					"limits.capMode",
@@ -4134,6 +4217,8 @@
 				"name": "A",
 				"description": "",
 				"persona": {
+					"style": "orb",
+					"mascot": "auto",
 					"color": "auto"
 				},
 				"model": {

@@ -1,6 +1,40 @@
-// How an agent looks: the colour of the orb that stands for it in chat and calls. Stored in the definition,
+// How an agent looks: what stands for it in chat and calls, and in which colour. Stored in the definition,
 // so it is versioned, exported and shared by every client. `auto` is picked from the agent id, the same
 // everywhere.
+
+export const PERSONA_STYLES = ['orb', 'mascot'] as const
+
+export type PersonaStyle = (typeof PERSONA_STYLES)[number]
+
+export const PERSONA_STYLE_LABELS: Record<PersonaStyle, string> = {
+	orb: 'Orb',
+	mascot: 'Mascot',
+}
+
+/** Avatars from the Moodbots gallery, by their id there. */
+export const PERSONA_MASCOTS = [
+	'robot',
+	'cat',
+	'fox',
+	'owl',
+	'ghost',
+	'bunny',
+	'octopus',
+	'frog',
+] as const
+
+export type PersonaMascot = (typeof PERSONA_MASCOTS)[number]
+
+export const PERSONA_MASCOT_LABELS: Record<PersonaMascot, string> = {
+	robot: 'Robot',
+	cat: 'Cat',
+	fox: 'Fox',
+	owl: 'Owl',
+	ghost: 'Ghost',
+	bunny: 'Bunny',
+	octopus: 'Octopus',
+	frog: 'Frog',
+}
 
 export const PERSONA_COLORS = ['graphite', 'indigo', 'teal', 'green', 'amber', 'rose'] as const
 
@@ -26,10 +60,17 @@ export const PERSONA_COLOR_HEX: Record<PersonaColor, `#${string}`> = {
 }
 
 export interface PersonaChoice {
+	/** The orb when left out. */
+	style?: PersonaStyle
+	/** Which mascot, when the style is `mascot`. */
+	mascot?: PersonaMascot | 'auto'
 	color: PersonaColor | 'auto'
 }
 
 export interface PersonaLook {
+	/** The orb when left out. */
+	style?: PersonaStyle
+	mascot?: PersonaMascot
 	color: PersonaColor
 }
 
@@ -45,7 +86,7 @@ function hash(text: string): number {
 	return value >>> 0
 }
 
-/** The look actually shown: the saved colour, or with `auto` one picked from the agent id. */
+/** The look actually shown: the saved style, mascot and colour, `auto` picking from the agent id. */
 export function resolvePersona({
 	choice,
 	agentId,
@@ -54,6 +95,11 @@ export function resolvePersona({
 	agentId: string
 }): PersonaLook {
 	return {
+		style: choice?.style ?? 'orb',
+		mascot:
+			!choice?.mascot || choice.mascot === 'auto'
+				? PERSONA_MASCOTS[hash(`mascot:${agentId}`) % PERSONA_MASCOTS.length]!
+				: choice.mascot,
 		color:
 			!choice || choice.color === 'auto'
 				? AUTO_COLORS[hash(`color:${agentId}`) % AUTO_COLORS.length]!

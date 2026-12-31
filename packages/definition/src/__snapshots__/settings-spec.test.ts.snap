@@ -700,6 +700,87 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "Picker",
     },
+    "persona.mascot": {
+      "props": {
+        "disabled": false,
+        "hint": "Shown when the avatar is Mascot.",
+        "label": "Mascot",
+        "options": [
+          {
+            "detail": null,
+            "label": "Automatic: picked for this agent",
+            "value": "auto",
+          },
+          {
+            "detail": null,
+            "label": "Robot",
+            "value": "robot",
+          },
+          {
+            "detail": null,
+            "label": "Cat",
+            "value": "cat",
+          },
+          {
+            "detail": null,
+            "label": "Fox",
+            "value": "fox",
+          },
+          {
+            "detail": null,
+            "label": "Owl",
+            "value": "owl",
+          },
+          {
+            "detail": null,
+            "label": "Ghost",
+            "value": "ghost",
+          },
+          {
+            "detail": null,
+            "label": "Bunny",
+            "value": "bunny",
+          },
+          {
+            "detail": null,
+            "label": "Octopus",
+            "value": "octopus",
+          },
+          {
+            "detail": null,
+            "label": "Frog",
+            "value": "frog",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/persona/mascot",
+        },
+      },
+      "type": "Picker",
+    },
+    "persona.style": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Avatar",
+        "options": [
+          {
+            "detail": null,
+            "label": "Orb",
+            "value": "orb",
+          },
+          {
+            "detail": null,
+            "label": "Mascot",
+            "value": "mascot",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/persona/style",
+        },
+      },
+      "type": "Picker",
+    },
     "responseSchema": {
       "props": {
         "text": "No response schema: non-chat turns answer with plain text. Edit it on the web.",
@@ -859,6 +940,8 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       "children": [
         "name",
         "description",
+        "persona.style",
+        "persona.mascot",
         "persona.color",
         "limits.dailyCapUsd",
         "limits.capMode",
@@ -4241,6 +4324,8 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       "name": "A",
       "persona": {
         "color": "auto",
+        "mascot": "auto",
+        "style": "orb",
       },
       "responseSchema": null,
       "schedules": {

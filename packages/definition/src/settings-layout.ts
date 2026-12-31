@@ -3,7 +3,7 @@ import { compactionSummary, effectiveCompaction } from './compaction'
 import { subrequestBudgetSummary, type TurnSubrequestBudget } from './turn-budget'
 import { effortLabel, summaryEffort } from './effort'
 import { maskEndpointCredentials } from './mcp-url'
-import { PERSONA_COLOR_LABELS } from './persona'
+import { PERSONA_COLOR_LABELS, PERSONA_MASCOT_LABELS, PERSONA_STYLE_LABELS } from './persona'
 import {
 	type NumericRecommendation,
 	overflowWarningForField,
@@ -398,6 +398,13 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 				fields: [
 					{ path: 'name', label: 'Name' },
 					{ path: 'description', label: 'Description', multiline: true },
+					{ path: 'persona.style', label: 'Avatar', options: PERSONA_STYLE_LABELS },
+					{
+						path: 'persona.mascot',
+						label: 'Mascot',
+						hint: 'Shown when the avatar is Mascot.',
+						options: { auto: AUTOMATIC, ...PERSONA_MASCOT_LABELS },
+					},
 					{
 						path: 'persona.color',
 						label: 'Persona colour',

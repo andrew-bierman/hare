@@ -31,4 +31,17 @@ struct PersonaTests {
 		#expect(resolve(["name": "Hare"]) == .rose)
 		#expect(resolve(nil) == .rose)
 	}
+
+	/// The same picks as the web's `resolvePersona` for these ids.
+	@Test func aMascotReplacesTheOrbOnlyWhenTheDefinitionAsksForOne() {
+		func resolve(_ definition: JSONValue?) -> PersonaMascot? {
+			PersonaMascot.resolve(definition: definition, agentID: "agent-1")
+		}
+		#expect(resolve(nil) == nil)
+		#expect(resolve(["persona": ["color": "green"]]) == nil)
+		#expect(resolve(["persona": ["style": "orb", "mascot": "owl"]]) == nil)
+		#expect(resolve(["persona": ["style": "mascot", "mascot": "owl"]]) == .owl)
+		#expect(resolve(["persona": ["style": "mascot"]]) == PersonaMascot.automatic(agentID: "agent-1"))
+		#expect(PersonaMascot.automatic(agentID: "agent-1") == .frog)
+	}
 }

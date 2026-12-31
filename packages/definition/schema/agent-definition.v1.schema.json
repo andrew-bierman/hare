@@ -25,13 +25,23 @@
 		"persona": {
 			"type": "object",
 			"properties": {
+				"style": {
+					"default": "orb",
+					"type": "string",
+					"enum": ["orb", "mascot"]
+				},
+				"mascot": {
+					"default": "auto",
+					"type": "string",
+					"enum": ["auto", "robot", "cat", "fox", "owl", "ghost", "bunny", "octopus", "frog"]
+				},
 				"color": {
 					"default": "auto",
 					"type": "string",
 					"enum": ["auto", "graphite", "indigo", "teal", "green", "amber", "rose"]
 				}
 			},
-			"required": ["color"],
+			"required": ["style", "mascot", "color"],
 			"additionalProperties": false
 		},
 		"model": {

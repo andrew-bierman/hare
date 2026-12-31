@@ -14,6 +14,8 @@ public final class AppModel {
 	public internal(set) var agents: [Agent] = []
 	/// `persona.color` by agent, for the agents whose definition has been read; see `personaColor(for:)`.
 	public internal(set) var personaColors: [Agent.ID: PersonaColor] = [:]
+	/// The mascot by agent, for those whose definition asks for one; see `personaMascot(for:)`.
+	public internal(set) var personaMascots: [Agent.ID: PersonaMascot] = [:]
 	public var selectedOrgID: Org.ID? {
 		didSet {
 			// The old org's agents must not show under the new one while its own load.
@@ -499,6 +501,7 @@ public final class AppModel {
 		user = nil
 		agents = []
 		personaColors = [:]
+		personaMascots = [:]
 		settledAgents = nil
 		loadedActivity = nil
 		failedActivity = nil

@@ -112,6 +112,8 @@ public actor StubHareClient: HareClient {
 	var nextWebhookNumber = 2
 	var nextWebhookSecretNumber = 1
 	var versions: [Agent.ID: (Int, JSONValue)] = [:]
+	/// What the sample agents wear instead of the orb.
+	let mascot: PersonaMascot?
 
 	var joinedOrgs: [Org] = []
 	var leftOrgs: Set<Org.ID> = []
@@ -140,8 +142,9 @@ public actor StubHareClient: HareClient {
 	public init(
 		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false,
 		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty, firstReplyFails: Bool = false,
-		thread: [UIMessage] = [], initialFrames: [JSONValue] = []
+		thread: [UIMessage] = [], initialFrames: [JSONValue] = [], mascot: PersonaMascot? = nil
 	) {
+		self.mascot = mascot
 		self.signedIn = signedIn
 		self.schema = schema
 		self.deleteAccountFails = deleteAccountFails

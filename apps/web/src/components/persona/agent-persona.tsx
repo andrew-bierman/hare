@@ -1,6 +1,7 @@
-// The agent's identity: the AI Elements Persona orb in the agent's colour. Persona animates idle,
-// listening, thinking and speaking; the other states borrow one of those and add a small mark, so they
-// still read apart. A plain dot of the same colour stands in while the orb loads or if it cannot.
+// The agent's identity in its colour: the AI Elements Persona orb, or a mascot if the agent has one. Persona
+// animates idle, listening, thinking and speaking; the other states borrow one of those and add a small
+// mark, so they still read apart. A plain dot of the same colour stands in while either loads, or if the
+// orb cannot.
 import { PERSONA_COLOR_HEX, PERSONA_COLORS, type PersonaLook } from '@hare/definition'
 import {
 	CheckIcon,
@@ -36,6 +37,8 @@ const ORB_STATE: Record<PersonaState, OrbState> = {
 	error: 'idle',
 	asleep: 'idle',
 }
+
+const Mascot = import.meta.env.SSR ? () => null : lazy(() => import('./mascot'))
 
 const MARKS: Partial<Record<PersonaState, LucideIcon>> = {
 	tool: WrenchIcon,
@@ -98,7 +101,8 @@ export const AgentPersona = memo(function AgentPersona({
 			ref.current?.style.setProperty('scale', String(1 + Math.min(1, level * 6) * 0.14))
 		})
 	}, [live, still])
-	const Mark = MARKS[state]
+	// A mascot in trouble turns into an exclamation mark itself.
+	const Mark = look.style === 'mascot' && state === 'error' ? undefined : MARKS[state]
 	const dot = <PersonaDot look={look} className="size-4/5" />
 	return (
 		<span
@@ -106,13 +110,25 @@ export const AgentPersona = memo(function AgentPersona({
 			data-slot="persona"
 			data-state={state}
 			data-color={look.color}
+			data-style={look.style ?? 'orb'}
 			role={label ? 'img' : undefined}
 			aria-label={label ? `${label}: ${PERSONA_STATE_LABELS[state]}` : undefined}
 			aria-hidden={label ? undefined : true}
 			className={cn('relative inline-block size-10 shrink-0 select-none', className)}
 		>
 			<span className={cn('grid size-full place-items-center', state === 'asleep' && 'opacity-40')}>
-				{mounted && !failed ? (
+				{mounted && look.style === 'mascot' ? (
+					<Suspense fallback={dot}>
+						<Mascot
+							mascot={look.mascot ?? 'robot'}
+							color={look.color}
+							state={state}
+							still={still}
+							// Props reach outside the avatar's own box.
+							className="size-4/5"
+						/>
+					</Suspense>
+				) : mounted && !failed ? (
 					<Suspense fallback={dot}>
 						<Persona
 							// Upstream does not repaint a mounted orb on a colour change, so remount.

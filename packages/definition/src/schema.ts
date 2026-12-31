@@ -16,7 +16,7 @@ import {
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit/browser'
 import { z } from 'zod'
-import { PERSONA_COLORS } from './persona'
+import { PERSONA_COLORS, PERSONA_MASCOTS, PERSONA_STYLES } from './persona'
 import { ModelProviderOptions, ModelSampling } from './sampling'
 import { AgentWorkflowDefinition, WORKFLOW_LIMITS } from './workflow'
 
@@ -141,9 +141,13 @@ export const AgentDefinitionV1 = z
 		host: z.literal('chat').default('chat'),
 		name: z.string().min(1).max(80),
 		description: z.string().max(500).default(''),
-		/** The colour of the orb shown for this agent; `auto` is picked from the agent id. */
+		/** The avatar shown for this agent and its colour; an `auto` colour is picked from the agent id. */
 		persona: z
-			.strictObject({ color: z.enum(['auto', ...PERSONA_COLORS]).default('auto') })
+			.strictObject({
+				style: z.enum(PERSONA_STYLES).default('orb'),
+				mascot: z.enum(['auto', ...PERSONA_MASCOTS]).default('auto'),
+				color: z.enum(['auto', ...PERSONA_COLORS]).default('auto'),
+			})
 			.prefault({}),
 		model: z.strictObject({
 			id: ModelId,

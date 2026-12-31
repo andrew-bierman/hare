@@ -39,16 +39,46 @@ public enum PersonaColor: String, CaseIterable, Hashable, Sendable {
 		definition?["persona"]?["color"]?.string.flatMap(PersonaColor.init(rawValue:)) ?? automatic(agentID: agentID)
 	}
 
-	/// Picked from the agent id: FNV-1a over UTF-16 code units, as the web hashes it. Graphite reads as
-	/// grey, so only a definition that names it gets it.
+	/// Picked from the agent id, as the web picks it. Graphite reads as grey, so only a definition that
+	/// names it gets it.
 	public static func automatic(agentID: String) -> PersonaColor {
-		var hash: UInt32 = 0x811c9dc5
-		for unit in "color:\(agentID)".utf16 {
-			hash = (hash ^ UInt32(unit)) &* 0x01000193
-		}
 		let hues = allCases.filter { $0 != .graphite }
-		return hues[Int(hash % UInt32(hues.count))]
+		return hues[Int(personaHash("color:\(agentID)") % UInt32(hues.count))]
 	}
+}
+
+/// The mascot an agent wears instead of the orb: `persona.mascot` in its definition while `persona.style` is
+/// `mascot`. The raw values are Moodbots avatar ids, in the web's order so automatic picks agree.
+public enum PersonaMascot: String, CaseIterable, Hashable, Sendable {
+	case robot
+	case cat
+	case fox
+	case owl
+	case ghost
+	case bunny
+	case octopus
+	case frog
+
+	/// The mascot a definition asks for, or nil for the orb. A missing or unknown shape is automatic.
+	public static func resolve(definition: JSONValue?, agentID: String) -> PersonaMascot? {
+		guard definition?["persona"]?["style"]?.string == "mascot" else { return nil }
+		return definition?["persona"]?["mascot"]?.string.flatMap(PersonaMascot.init(rawValue:))
+			?? automatic(agentID: agentID)
+	}
+
+	/// Picked from the agent id, as the web picks it.
+	public static func automatic(agentID: String) -> PersonaMascot {
+		allCases[Int(personaHash("mascot:\(agentID)") % UInt32(allCases.count))]
+	}
+}
+
+/// FNV-1a over UTF-16 code units, as the web hashes it.
+private func personaHash(_ text: String) -> UInt32 {
+	var hash: UInt32 = 0x811c9dc5
+	for unit in text.utf16 {
+		hash = (hash ^ UInt32(unit)) &* 0x01000193
+	}
+	return hash
 }
 
 /// What the agent is doing, as one value, so every place that shows it agrees.
