@@ -85,12 +85,13 @@ async function seed(options: {
 function makeApi(options: {
 	userId: string
 	orgId: string
+	kek?: { byokKek: string } | { webhookKek: string }
 	liveFetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 }) {
 	return createApi({
 		db,
 		mode: 'hosted',
-		byokKek: KEK,
+		...(options.kek ?? { byokKek: KEK }),
 		liveFetch: options.liveFetch,
 		signConnectToken: async ({ agentId }) => ({
 			token: 'hare-connect-tok',
@@ -247,6 +248,22 @@ describe('POST /agents/:agentId/live/session', () => {
 			}),
 		)
 		expect(sdpRes.status).toBe(403)
+	})
+
+	it('reads the provider key where only WEBHOOK_KEK is set, as production does', async () => {
+		const { userId, orgId, agentId } = await seed({
+			liveModel: 'google/gemini-live-1',
+			provider: 'google',
+		})
+		const api = makeApi({ userId, orgId, kek: { webhookKek: KEK } })
+		const res = await api.fetch(
+			new Request(`http://localhost/api/v1/agents/${agentId}/live/session`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({}),
+			}),
+		)
+		expect(res.status).toBe(200)
 	})
 
 	it('loads agent, org billing, membership, and active version in a single joined D1 query', async () => {
