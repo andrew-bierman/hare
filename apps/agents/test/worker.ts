@@ -10,6 +10,7 @@ import { defaultSettingsMiddleware, type LanguageModel, tool, wrapLanguageModel 
 import { z } from 'zod'
 import { GeminiLiveSTT } from '../src/google-live'
 import { FakeGptLiveServer } from './gptlive-fake-server'
+import { fakeMcpServer } from './mcp-server'
 import { UtteranceSTT } from '../src/speech'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
 import { creditsReasoningEffort } from '../src/hare-chat-model-helpers'
@@ -583,12 +584,29 @@ function fakeAiBinding(runs: AiRun[]) {
 	}
 }
 
+const e2eMcp = fakeMcpServer({ origin: 'https://e2e-mcp.test', toolName: 'e2e_ping' })
+let e2eMcpInstalled = false
+
+function installE2eMcpFetch() {
+	if (e2eMcpInstalled) return
+	e2eMcpInstalled = true
+	const realFetch = globalThis.fetch
+	globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = input instanceof Request ? input.url : String(input)
+		if (new URL(url).origin === e2eMcp.origin) {
+			return e2eMcp.fetch(input instanceof Request ? input : new Request(input, init))
+		}
+		return realFetch(input, init)
+	}
+}
+
 export class HareChat extends ProductionHareChat {
 	#runs: AiRun[] = []
 	#production = false
 
 	/** The production class installs its Chromium browser at construction, so a fake binding has to be there first. */
 	constructor(ctx: DurableObjectState, env: Env) {
+		if ((env.HARE_ENV as string) === 'e2e') installE2eMcpFetch()
 		const BROWSER = { fetch: async () => new Response(null, { status: 503 }) }
 		super(ctx, browserBinding.fake ? { ...env, BROWSER } : env)
 	}

@@ -6,6 +6,7 @@ import { connectInstanceName } from '@hare/data/connect'
 import type { McpServerStatus, SubAgentMcpStatus } from '@hare/definition'
 import { getAgentByName } from 'agents'
 import { describe, expect, it, vi } from 'vitest'
+import { proxiedMcpTools } from '../src/subagent-mcp'
 import {
 	call,
 	connect,
@@ -86,6 +87,37 @@ async function delegate(options: {
 	const turn = await (await agent(parent)).lastTurnToolsOfForTest(runId)
 	return turn?.tools ?? []
 }
+
+describe('proxied MCP tools', () => {
+	it('builds tools whose input schema matches the descriptor and execute delegates the call', async () => {
+		const schema = { type: 'object', properties: { q: { type: 'string' } } }
+		const call = vi.fn((input: { args: Record<string, unknown> }) =>
+			Promise.resolve({ ok: true, args: input.args }),
+		)
+		const tools = proxiedMcpTools({
+			descriptors: [{ serverId: 'gh-main', name: 'search', inputSchema: structuredClone(schema) }],
+			call,
+		})
+		const tool = tools.tool_ghmain_search
+		expect(tool?.inputSchema).toBeDefined()
+		// The AI SDK schema wrapper exposes the raw JSON Schema it was built from.
+		expect(
+			(tool?.inputSchema as { jsonSchema?: unknown }).jsonSchema ?? tool?.inputSchema,
+		).toMatchObject({
+			type: 'object',
+			properties: { q: { type: 'string' } },
+		})
+		await expect(tool?.execute?.({ q: 'hare' }, undefined as never)).resolves.toEqual({
+			ok: true,
+			args: { q: 'hare' },
+		})
+		expect(call).toHaveBeenCalledWith({ serverId: 'gh-main', name: 'search', args: { q: 'hare' } })
+
+		// A descriptor without a schema falls back to an empty-object schema.
+		const bare = proxiedMcpTools({ descriptors: [{ serverId: 'gh-main', name: 'ping' }], call })
+		expect(bare.tool_ghmain_ping?.inputSchema).toBeDefined()
+	})
+})
 
 describe('a sub-agent with an OAuth MCP server', () => {
 	it('offers the sign-in in the parent thread, then calls the tool on its own instance', async () => {

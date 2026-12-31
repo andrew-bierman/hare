@@ -29,6 +29,12 @@ export interface McpOwner {
 
 const EMPTY_OBJECT_SCHEMA = jsonSchema<Record<string, unknown>>({ type: 'object' })
 
+// `jsonSchema()` only wraps the raw schema in a small object (no compilation or validation), so
+// building one per descriptor is cheaper than serializing the whole schema tree to cache it.
+function resolveInputSchema(raw: Record<string, unknown> | undefined) {
+	return raw ? jsonSchema<Record<string, unknown>>(raw) : EMPTY_OBJECT_SCHEMA
+}
+
 /**
  * The key the Agents SDK gives an MCP tool in a tool set. Approval, tool search and activity counts all
  * match on it, so a proxied tool is named exactly as the SDK would name it.
@@ -58,9 +64,7 @@ export function proxiedMcpTools({
 			title: d.title,
 			description: d.description,
 			// The server validates arguments; this only tells the model their shape.
-			inputSchema: d.inputSchema
-				? jsonSchema<Record<string, unknown>>(d.inputSchema)
-				: EMPTY_OBJECT_SCHEMA,
+			inputSchema: resolveInputSchema(d.inputSchema),
 			execute: (args) => call({ serverId: d.serverId, name: d.name, args }),
 		})
 	}

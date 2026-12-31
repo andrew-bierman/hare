@@ -96,10 +96,11 @@ export async function saveMcpServer(options: {
 	request: APIRequestContext
 	agentPath: string
 	name: string
+	url?: string
 }) {
-	const { request, agentPath, name } = options
+	const { request, agentPath, name, url = 'https://mcp.example.com/mcp' } = options
 	const { body } = await callApi<SavedAgent>({ request, path: `${agentPath}/definition` })
-	const server = { name, url: 'https://mcp.example.com/mcp', transport: 'auto', approval: 'auto' }
+	const server = { name, url, transport: 'auto', approval: 'auto' }
 	const saved = await callApi({
 		request,
 		method: 'POST',

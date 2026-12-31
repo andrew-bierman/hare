@@ -1,7 +1,7 @@
 // Non-chat agent run operation (`POST /orgs/:orgId/agents/:agentId/runs`).
 // Reuses the spend gate with origin `'api'` (obeys daily caps, credit balance, and suspension)
 // before invoking the configured agent runner.
-import { evaluateSpendGate, loadAgentTurn, type RefusalCode } from '@hare/data'
+import { evaluateSpendGate, loadAgentAccess, loadAgentTurn, type RefusalCode } from '@hare/data'
 import { byokProviderOf, parseDefinition } from '@hare/definition'
 import {
 	effectiveEventCeilingUsd,
@@ -65,50 +65,69 @@ export const runAgentOp = defineOperation({
 			throw new OperationError('BAD_REQUEST', 'Provide a prompt or at least one file attachment.')
 		}
 
-		const row = await loadAgentTurn(ctx.db, input.agentId)
-		if (!row || row.organizationId !== org.id) {
-			throw new OperationError('NOT_FOUND', 'Agent not found.')
-		}
-		if (row.blocked) {
-			throw new OperationError('FORBIDDEN', row.blocked.message)
-		}
-		if (!row.versionId || row.versionNumber === null) {
-			throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')
-		}
-
 		// A keyed run may be a retry whose first attempt spent the balance. The agent replays its result, and
-		// gates it itself (with the same refusals) when it has not run yet, so skip definition parsing and
-		// spend-gate D1 reads when an idempotency key is provided.
-		if (!input.idempotencyKey) {
+		// gates it itself (with the same refusals) when it has not run yet, so skip joining `agent_versions`
+		// (deserializing the full definition JSON) and skip spend-gate D1 reads when an idempotency key is provided.
+		let resolvedAgentId: string
+		if (input.idempotencyKey) {
+			const access = await loadAgentAccess(ctx.db, {
+				agentId: input.agentId,
+				organizationId: org.id,
+				checkBlocked: true,
+			})
+			if (!access) {
+				throw new OperationError('NOT_FOUND', 'Agent not found.')
+			}
+			if (access.blocked) {
+				throw new OperationError('FORBIDDEN', access.blocked.message)
+			}
+			if (!access.activeVersionId) {
+				throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')
+			}
+			resolvedAgentId = access.agentId
+		} else {
+			const row = await loadAgentTurn(ctx.db, input.agentId)
+			if (!row || row.organizationId !== org.id) {
+				throw new OperationError('NOT_FOUND', 'Agent not found.')
+			}
+			if (row.blocked) {
+				throw new OperationError('FORBIDDEN', row.blocked.message)
+			}
+			if (!row.versionId || row.versionNumber === null) {
+				throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')
+			}
 			const def = parseDefinition(row.definition)
-			// A model on the org's own provider key or gateway is not billed, so the run is not gated on spend.
+			// A model on the org's own provider key or gateway is not billed, and `loadAgentTurn` already
+			// verified neither the org nor the agent is suspended, so skip the redundant spend-gate D1 batch.
 			const provider = byokProviderOf(def.model.id)
 			const unbilled =
 				provider !== null &&
 				(await byokProvidersForOrg(ctx.db, org.id)).activeProviders.has(provider)
-			const decision = await evaluateSpendGate(ctx.db, {
-				unbilled,
-				orgId: org.id,
-				agentId: row.agentId,
-				agentCapMicroUsd: estimateToMicroUsd(def.limits.dailyCapUsd),
-				capMode: def.limits.capMode,
-				eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(def.limits)),
-				origin: 'api',
-				mode: ctx.mode,
-				...(ctx.now ? { now: ctx.now() } : {}),
-			})
-			if (decision.action === 'refuse') {
-				throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
+			if (!unbilled) {
+				const decision = await evaluateSpendGate(ctx.db, {
+					unbilled: false,
+					orgId: org.id,
+					agentId: row.agentId,
+					agentCapMicroUsd: estimateToMicroUsd(def.limits.dailyCapUsd),
+					capMode: def.limits.capMode,
+					eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(def.limits)),
+					origin: 'api',
+					mode: ctx.mode,
+					...(ctx.now ? { now: ctx.now() } : {}),
+				})
+				if (decision.action === 'refuse') {
+					throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
+				}
 			}
+			resolvedAgentId = row.agentId
 		}
-
 		if (!ctx.runAgent) {
 			throw new OperationError('BAD_REQUEST', 'Agent runner is not configured.')
 		}
 
 		return ctx.runAgent({
 			orgId: org.id,
-			agentId: row.agentId,
+			agentId: resolvedAgentId,
 			userId: ctx.principal.user.id,
 			prompt: input.prompt,
 			...(input.files && input.files.length > 0 ? { files: input.files } : {}),
