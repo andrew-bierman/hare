@@ -28,6 +28,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 			'byokKek',
 			'db',
 			'emailSignIn',
+			'fetch',
 			'files',
 			'getOpenApiSpec',
 			'hareHosts',
