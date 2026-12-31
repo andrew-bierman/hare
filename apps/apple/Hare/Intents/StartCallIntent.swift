@@ -57,10 +57,17 @@ struct StartCallIntent: AppIntent {
 	}
 
 	#if os(iOS)
-		/// Without CallKit, or before the microphone is allowed, a call can only start with the app on screen.
+		/// Without CallKit, before the microphone is allowed, or on a locked phone that may not be called from,
+		/// a call can only start with the app on screen.
 		@MainActor
 		private func needsForeground(_ model: AppModel) async -> Bool {
 			guard UIApplication.shared.applicationState != .active else { return false }
+			// Protected data is unavailable once the phone has locked; opening the app makes iOS ask to unlock.
+			if !UIApplication.shared.isProtectedDataAvailable,
+				!UserDefaults.standard.bool(forKey: HandsFreeCall.lockedCallsKey)
+			{
+				return true
+			}
 			if AVAudioApplication.shared.recordPermission != .granted || model.isDemoMode { return true }
 			return await !CallKitCall.isAvailable()
 		}

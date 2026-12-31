@@ -13,6 +13,10 @@ public enum HandsFreeCall {
 		region != "CN" && storefront != "CHN"
 	}
 
+	/// UserDefaults/@AppStorage key: whether Siri may start a call on a locked phone. Off until the member says so,
+	/// as anyone holding the phone could then talk to an agent and use its tools.
+	public static let lockedCallsKey = "hare.allowCallsWhileLocked"
+
 	/// How many agents the car lists under Recent.
 	public static let recentLimit = 4
 

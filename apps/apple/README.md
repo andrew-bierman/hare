@@ -147,8 +147,10 @@ xcodebuild -project Hare.xcodeproj -scheme Hare -derivedDataPath ~/.cache/hare-a
 
 `Hare/Intents/StartCallIntent.swift` is in every build and needs no entitlement: "Call Assistant in Hare" or "Talk
 to Hare" starts a voice call, with the agent spoken to last when none is named. On iPhone and iPad it starts the
-call through CallKit without opening the app, also from a locked device; it opens the app first if the microphone
-isn't allowed yet or CallKit isn't used. It uses the car's screen instead when Hare is open in CarPlay. The logic both share (recent agents, call states, the reasons a call
+call through CallKit without opening the app, also from a locked device if
+Account > Start Calls While Locked is on (off by default; otherwise iOS asks to unlock). It opens the app first if the
+microphone isn't allowed yet or CallKit isn't used. CallKit is never used in China (device region or storefront).
+It uses the car's screen instead when Hare is open in CarPlay. The logic both share (recent agents, call states, the reasons a call
 can't start) is `HandsFreeCall` in `HareKit`, tested in `HandsFreeCallTests`.
 
 ## Build and test (headless, Xcode 16+)
