@@ -18,7 +18,7 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertFalse(send.isEnabled, "Send should be disabled while the draft is empty")
 
 		focusAndType("Hello stub", into: composer, in: app)
-		XCTAssertTrue(waitForEnabled(send, timeout: 8), "Send should enable once signed-in, consented, and connected")
+		XCTAssertTrue(waitForEnabled(send, timeout: 8), "Send should enable once signed-in and connected")
 		RunLoop.current.run(until: Date().addingTimeInterval(0.4))
 		send.tap()
 		XCTAssertTrue(waitForDisabled(send, timeout: 8), "Send should disable again after the draft is sent")
