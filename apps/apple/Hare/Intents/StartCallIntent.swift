@@ -51,10 +51,7 @@ struct StartCallIntent: AppIntent {
 		model.startCall(with: target, allowBargeIn: HandsFreeCall.allowBargeIn)
 		// Stay until the call is up, so a launch in the background isn't suspended half way.
 		let voice = model.activeCall?.session
-		for _ in 0..<75 {
-			try await Task.sleep(for: .milliseconds(200))
-			guard voice?.phase == .requestingMicrophone || voice?.phase == .connecting else { break }
-		}
+		await voice?.waitUntilStarted()
 		if voice?.phase == .idle, let error = voice?.errorText { throw StartCallError.failed(error) }
 		return .result()
 	}

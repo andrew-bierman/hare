@@ -123,6 +123,16 @@ public final class VoiceSession: Identifiable {
 		finish()
 	}
 
+	/// Returns once a call just placed is up or over, or after `timeout`.
+	public func waitUntilStarted(timeout: Duration = .seconds(15)) async {
+		let clock = ContinuousClock()
+		let deadline = clock.now + timeout
+		// The first pause lets the task running `call()` leave `.idle`.
+		repeat {
+			guard (try? await clock.sleep(for: .milliseconds(200))) != nil else { return }
+		} while (phase == .requestingMicrophone || phase == .connecting) && clock.now < deadline
+	}
+
 	/// Ends the call.
 	public func hangUp() {
 		hungUp = true

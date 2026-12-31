@@ -321,6 +321,18 @@ struct SystemCallTests {
 		#expect(session.errorText == VoiceSession.dropped)
 	}
 
+	@Test func waitsUntilTheCallIsUp() async {
+		let socket = socket
+		let audio = audio
+		let session = VoiceSession(connector: { socket }, makeAudio: { audio }, permission: { true })
+		let task = Task { await session.call() }
+		socket.push(["type": "audio_config", "format": "pcm16", "sampleRate": 24_000])
+		await session.waitUntilStarted()
+		#expect(session.phase == .inCall)
+		session.hangUp()
+		await task.value
+	}
+
 	@Test func stillCallsWhenTheSystemRefuses() async {
 		let system = FakeSystemCall(takesCall: false)
 		let (session, task) = await inCall(system)
