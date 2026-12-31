@@ -31,6 +31,11 @@ extension APIClient {
 			body: try encoder.encode(body))
 	}
 
+	public func deleteAgent(orgId: Org.ID, agentId: Agent.ID) async throws -> DeleteAgentResponse {
+		try await call(
+			DeleteAgentResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))", method: "DELETE")
+	}
+
 	public func listAgentSkills(orgId: Org.ID, agentId: Agent.ID) async throws -> [AgentSkill] {
 		try await get(AgentSkillsResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/skills").skills
 	}

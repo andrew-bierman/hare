@@ -27,6 +27,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 			'background',
 			'byokKek',
 			'db',
+			'destroyAgentInstances',
 			'emailSignIn',
 			'fetch',
 			'files',

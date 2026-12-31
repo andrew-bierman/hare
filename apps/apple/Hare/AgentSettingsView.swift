@@ -29,6 +29,9 @@ struct AgentSettingsView: View {
 	@State private var showsSaveError = false
 	@State private var isPaused = false
 	@State private var isPausing = false
+	@State private var confirmsDelete = false
+	@State private var isDeleting = false
+	@State private var deleteError: String?
 	@State private var pauseError: String?
 	@State private var saveSuccessCount = 0
 	@State private var pauseFeedbackCount = 0
@@ -168,6 +171,27 @@ struct AgentSettingsView: View {
 		} message: {
 			Text(pauseError ?? "")
 		}
+		.confirmationDialog(
+			"Delete \(agent.name)?",
+			isPresented: $confirmsDelete,
+			titleVisibility: .visible
+		) {
+			Button("Delete Agent", role: .destructive) { Task { await deleteAgent() } }
+			Button("Cancel", role: .cancel) {}
+		} message: {
+			Text("This removes the agent, its settings, chats, files, schedules, webhooks and workflows. Usage and billing history stay. This cannot be undone.")
+		}
+		.alert(
+			"Couldn't Delete Agent",
+			isPresented: Binding(
+				get: { deleteError != nil },
+				set: { if !$0 { deleteError = nil } }
+			)
+		) {
+			Button("OK", role: .cancel) {}
+		} message: {
+			Text(deleteError ?? "")
+		}
 		.sheet(isPresented: $showsConnectedApps) {
 			if let session { ConnectedAppsView(session: session) }
 		}
@@ -290,6 +314,10 @@ struct AgentSettingsView: View {
 					)
 				}
 				.disabled(isPausing)
+				Button("Delete agent", systemImage: "trash", role: .destructive) {
+					confirmsDelete = true
+				}
+				.disabled(isDeleting)
 			}
 			if let model, model.canEdit {
 				Button("Browse MCP Catalog", systemImage: "books.vertical") {
@@ -327,6 +355,20 @@ struct AgentSettingsView: View {
 			await app.loadAgents()
 		} catch {
 			pauseError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func deleteAgent() async {
+		guard !isDeleting, let orgID = app.selectedOrgID else { return }
+		isDeleting = true
+		defer { isDeleting = false }
+		do {
+			_ = try await app.client.deleteAgent(orgId: orgID, agentId: agent.id)
+			await app.loadAgents()
+			finish()
+		} catch {
+			deleteError = error.localizedDescription
 		}
 	}
 

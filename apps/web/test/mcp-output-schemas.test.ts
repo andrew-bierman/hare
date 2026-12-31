@@ -492,6 +492,20 @@ describe('MCP output schemas', () => {
 		await sample('previewImport', { definition: exported }, organizationId)
 		await sample('importAgent', { definition: exported }, organizationId)
 
+		// Deleting the agent last: every sample above still needs it.
+		await sample(
+			'createAgent',
+			{
+				templateId: 'assistant',
+				name: 'Schema Agent to delete',
+				modelId: CHAT_MODEL,
+				timezone: 'America/New_York',
+			},
+			organizationId,
+		)
+		const deletableId = z.object({ id: z.string() }).parse(samples.get('createAgent')).id
+		await sample('deleteAgent', { agentId: deletableId }, organizationId)
+
 		// Members & invites.
 		await sample('listMembersAndInvites', undefined, organizationId)
 		await sample('createInviteLink', undefined, organizationId)

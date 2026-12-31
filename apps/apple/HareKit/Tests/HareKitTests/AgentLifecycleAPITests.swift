@@ -211,6 +211,18 @@ struct AgentLifecycleAPITests {
 		#expect(bodies == [["paused": true], ["paused": false]])
 	}
 
+	@Test func deleteAgentRoundTrips() async throws {
+		let (client, transport) = try makeLifecycleClient { request in
+			#expect(request.httpMethod == "DELETE")
+			#expect(request.url?.absoluteString == "https://hare.test/api/v1/orgs/org_1/agents/agent_1")
+			return (200, #"{"deleted":true,"id":"agent_1"}"#)
+		}
+		let deleted = try await client.deleteAgent(orgId: "org_1", agentId: "agent_1")
+		#expect(deleted.deleted)
+		#expect(deleted.id == "agent_1")
+		#expect(await transport.requests.count == 1)
+	}
+
 	@Test func lifecycleErrorsSurfaceHaresMessage() async throws {
 		let (client, _) = try makeLifecycleClient { _ in
 			(403, #"{"error":"FORBIDDEN","message":"Only owners and admins can create agents."}"#)
@@ -251,5 +263,11 @@ struct AgentLifecycleAPITests {
 		let afterResume = try await client.agents(orgId: "org_personal")
 		#expect(afterResume.first?.status == .active)
 		#expect(afterResume.count == (StubHareClient.sampleAgents["org_personal"]?.count ?? 0) + 1)
+
+		let deleted = try await client.deleteAgent(orgId: "org_personal", agentId: created.id)
+		#expect(deleted.deleted)
+		#expect(deleted.id == created.id)
+		let afterDelete = try await client.agents(orgId: "org_personal")
+		#expect(!afterDelete.contains { $0.id == created.id })
 	}
 }

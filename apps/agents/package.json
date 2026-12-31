@@ -20,6 +20,7 @@
 		"@hare/kit": "workspace:*",
 		"agents": "catalog:",
 		"ai": "catalog:",
+		"drizzle-orm": "catalog:",
 		"jose": "catalog:",
 		"zod": "catalog:"
 	},

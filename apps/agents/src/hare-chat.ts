@@ -1690,7 +1690,7 @@ export class HareChat extends VoiceThink<Env> {
 		const lines: string[] = []
 		let room = LIVE_HISTORY_CHARS
 		for (let i = this.messages.length - 1; i >= 0 && room > 0; i--) {
-			const { role, parts } = this.messages[i]!
+			const { role, parts } = this.messages[i]
 			const text = parts
 				.map((p) => (p.type === 'text' ? p.text : ''))
 				.join(' ')
@@ -3755,8 +3755,8 @@ export class HareChat extends VoiceThink<Env> {
 			throw new Error(failed.map((r) => `${r.name}: ${r.error}`).join('\n'))
 		if (batch) return results
 		const [only] = results
-		if (detached) return { runId: only!.runId, status: only!.status }
-		return only!.summary ?? ''
+		if (detached) return { runId: only.runId, status: only.status }
+		return only.summary ?? ''
 	}
 
 	/**
@@ -4034,7 +4034,16 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** A reminder came due: submit it as a new turn, idempotent on the schedule id and fire time. */
 	async runReminder(payload: ReminderPayload, schedule: Schedule<ReminderPayload>) {
-		const def = await this.#peek()
+		// A deleted agent's cron series ends here, or an isolated run instance (never destroyed, see
+		// delete-agent.ts) would fire refused turns forever. Every other load failure, a pause
+		// included, still re-arms below.
+		let def: AgentDefinition | null
+		try {
+			def = (await this.#load()).def
+		} catch (error) {
+			if (error instanceof AgentUnavailableError && error.status === 'NOT_FOUND') return
+			def = null
+		}
 		// Armed before anything can return or throw, so the series outlives a turn that fails or a setting that
 		// is off. Idempotent: a retried callback arms the same occurrence once.
 		if (payload.cron) {

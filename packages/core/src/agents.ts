@@ -313,3 +313,36 @@ export const setAgentPausedOp = defineOperation({
 		return { paused: input.paused }
 	},
 })
+
+export const DeleteAgentOutput = z.object({ deleted: z.boolean(), id: z.string() })
+
+/**
+ * Deletes an agent for real: every member's Durable Object instance is destroyed first (schedules,
+ * reminders, sub-agent facets, live voice sessions and workspace files go with it), then the `agents`
+ * row is removed and D1 cascades to its versions, webhook endpoint, MCP header secrets, runs and
+ * skills. `ledger_entries` has no foreign key on purpose, so billing and usage history survive.
+ */
+export const deleteAgentOp = defineOperation({
+	name: 'deleteAgent',
+	summary: 'Delete an agent, its history and its running state',
+	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'DELETE', path: '/orgs/:orgId/agents/:agentId' },
+	input: AgentIdInput,
+	output: DeleteAgentOutput,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const [agent] = await ctx.db
+			.select({ id: agents.id })
+			.from(agents)
+			.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, org.id)))
+			.limit(1)
+		if (!agent) throw new OperationError('NOT_FOUND', 'Agent not found.')
+		// Destroy before the row goes: a schedule or voice session that outlived the row would keep
+		// spending. A failure leaves the row in place, so the delete can simply be retried.
+		await ctx.destroyAgentInstances?.({ orgId: org.id, agentId: agent.id })
+		await ctx.db.delete(agents).where(eq(agents.id, agent.id))
+		return { deleted: true, id: agent.id }
+	},
+})

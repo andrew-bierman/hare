@@ -4,8 +4,8 @@ extension StubHareClient {
 	// MARK: - Agents & Skills
 
 	public func agents(orgId: Org.ID) async throws -> [Agent] {
-		let created = createdAgentsByOrg[orgId] ?? []
-		let base = Self.sampleAgents[orgId] ?? []
+		let created = (createdAgentsByOrg[orgId] ?? []).filter { !deletedAgentIDs.contains($0.id) }
+		let base = (Self.sampleAgents[orgId] ?? []).filter { !deletedAgentIDs.contains($0.id) }
 		return (created + base).map { agent in
 			guard pausedAgentIDs.contains(agent.id) else { return agent }
 			return Agent(
@@ -39,6 +39,13 @@ extension StubHareClient {
 			pausedAgentIDs.remove(agentId)
 		}
 		return SetAgentPausedResponse(paused: paused)
+	}
+
+	public func deleteAgent(orgId: Org.ID, agentId: Agent.ID) async throws -> DeleteAgentResponse {
+		createdAgentsByOrg[orgId]?.removeAll { $0.id == agentId }
+		deletedAgentIDs.insert(agentId)
+		pausedAgentIDs.remove(agentId)
+		return DeleteAgentResponse(deleted: true, id: agentId)
 	}
 
 	public func listAgentSkills(orgId: Org.ID, agentId: Agent.ID) async throws -> [AgentSkill] {

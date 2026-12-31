@@ -18,6 +18,7 @@ import {
 import { getActivityOp } from './activity'
 import {
 	createAgentOp,
+	deleteAgentOp,
 	DuplicateAgentBody,
 	duplicateAgentOp,
 	listAgentsOp,
@@ -279,6 +280,10 @@ export function createApi(deps: ApiDeps) {
 			...(body && typeof body === 'object' ? body : {}),
 			agentId: params.agentId,
 		}),
+	})
+	const deleteAgent = opRoute(deps, deleteAgentOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
 	})
 	const agentSettings = opRoute(deps, getAgentSettingsOp, {
 		hasBody: false,
@@ -708,6 +713,7 @@ export function createApi(deps: ApiDeps) {
 		.post('/orgs/:orgId/agents', create.handler, create.hook)
 		.post('/orgs/:orgId/agents/:agentId/duplicate', duplicate.handler, duplicate.hook)
 		.put('/orgs/:orgId/agents/:agentId/paused', setPaused.handler, setPaused.hook)
+		.delete('/orgs/:orgId/agents/:agentId', deleteAgent.handler, deleteAgent.hook)
 		.get('/orgs/:orgId/agents/:agentId/settings', agentSettings.handler, agentSettings.hook)
 		.get('/orgs/:orgId/agents/:agentId/definition', agentDefinition.handler, agentDefinition.hook)
 		.get(

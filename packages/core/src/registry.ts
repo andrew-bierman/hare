@@ -3,6 +3,7 @@
 import { getActivityOp } from './activity'
 import {
 	createAgentOp,
+	deleteAgentOp,
 	duplicateAgentOp,
 	listAgentsOp,
 	newAgentOptionsOp,
@@ -112,6 +113,7 @@ export const operations: readonly Operation[] = [
 	createAgentOp,
 	duplicateAgentOp,
 	setAgentPausedOp,
+	deleteAgentOp,
 	runAgentOp,
 	// Chat file attachments
 	uploadAgentFileOp,

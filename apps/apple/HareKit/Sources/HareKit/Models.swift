@@ -201,6 +201,17 @@ public struct SetAgentPausedResponse: Codable, Hashable, Sendable {
 	}
 }
 
+/// `DELETE /api/v1/orgs/{orgId}/agents/{agentId}`: the deleted agent's id.
+public struct DeleteAgentResponse: Codable, Hashable, Sendable {
+	public let deleted: Bool
+	public let id: String
+
+	public init(deleted: Bool, id: String) {
+		self.deleted = deleted
+		self.id = id
+	}
+}
+
 /// `POST /api/v1/orgs/{orgId}/agents/{agentId}/connect-token`: a five-minute token for the agent
 /// WebSocket, `/agents/{agent}/{name}?hare_token={token}`. Fetch a fresh one on every reconnect.
 public struct ConnectToken: Codable, Hashable, Sendable {
