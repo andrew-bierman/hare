@@ -25,6 +25,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarRail,
+	useSidebar,
 } from '@/components/ui/sidebar'
 
 // Three groups so "org owner" and "hare super admin" can't be confused: home and the workspace's
@@ -63,6 +64,11 @@ export const AppSidebar = React.memo(function AppSidebar({
 	const pathname = useLocation({ select: (location) => location.pathname })
 	const { openCommandPalette, preloadCommandPalette } = useCommandPalette()
 	const visible = isPlatformAdmin ? adminGroups : groups
+	const { setOpenMobile } = useSidebar()
+	// The phone sidebar is an overlay: leave it once it has taken you somewhere.
+	React.useEffect(() => {
+		if (pathname) setOpenMobile(false)
+	}, [pathname, setOpenMobile])
 	return (
 		<Sidebar collapsible="icon" {...props}>
 			<SidebarHeader>

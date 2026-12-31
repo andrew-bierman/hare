@@ -66,6 +66,7 @@ describe('buildWebhookCurlSnippet', () => {
 	it('uses a placeholder secret by default and includes Standard Webhooks signing headers', () => {
 		const snippet = buildWebhookCurlSnippet({
 			url: 'https://hare.example.com/webhooks/ag_123',
+			payload: JSON.stringify({ event: 'agent.ping', message: 'Hello from webhook test' }),
 		})
 		expect(snippet).toContain("SECRET='whsec_YOUR_WEBHOOK_SECRET'")
 		expect(snippet).toContain('webhook-id: $ID')
@@ -75,11 +76,11 @@ describe('buildWebhookCurlSnippet', () => {
 		expect(snippet).toContain("curl -X POST 'https://hare.example.com/webhooks/ag_123'")
 	})
 
-	it('substitutes a freshly revealed secret, sets workflow event name, and shell-escapes quotes', () => {
+	it('substitutes a freshly revealed secret, includes the payload, and shell-escapes quotes', () => {
 		const snippet = buildWebhookCurlSnippet({
 			url: "https://hare.example.com/webhooks/a'b",
 			secret: 'whsec_test_123',
-			workflow: 'deploy-check',
+			payload: JSON.stringify({ event: 'workflow.deploy-check.test', message: "hi 'there'" }),
 		})
 		expect(snippet).toContain("SECRET='whsec_test_123'")
 		expect(snippet).toContain('workflow.deploy-check.test')

@@ -33,6 +33,8 @@ public final class AppModel {
 	/// folding iPhone Duo, or locking the screen keeps the call running until explicitly ended.
 	public internal(set) var activeCall: ActiveCall?
 	public var isCallSheetPresented = false
+	/// Set by the iOS app so calls show as phone calls; `agentName` is who the system says is on the line.
+	@ObservationIgnored public var makeSystemCall: (@MainActor (_ agentName: String) -> any SystemCall)?
 	/// OAuth apps authorized by the signed-in account (`GET /api/v1/me/connected-apps`).
 	public internal(set) var connectedApps: [ConnectedOAuthApp] = []
 	public internal(set) var hasLoadedConnectedApps = false
@@ -348,7 +350,9 @@ public final class AppModel {
 	}
 
 	/// A voice call with an agent in the selected org; it opens its socket when called.
-	public func voiceSession(for agent: Agent, allowBargeIn: Bool = false) -> VoiceSession? {
+	public func voiceSession(
+		for agent: Agent, allowBargeIn: Bool = false, systemCall: (any SystemCall)? = nil
+	) -> VoiceSession? {
 		guard let orgID = selectedOrgID else { return nil }
 		noteCall(with: agent, orgID: orgID)
 		let client = client
@@ -363,7 +367,8 @@ public final class AppModel {
 					throw error
 				}
 			},
-			allowBargeIn: allowBargeIn
+			allowBargeIn: allowBargeIn,
+			systemCall: systemCall
 		)
 	}
 
@@ -376,7 +381,9 @@ public final class AppModel {
 			}
 			active.session.hangUp()
 		}
-		guard let voice = voiceSession(for: agent, allowBargeIn: allowBargeIn) else { return }
+		// Demo mode has no voice, so there is no call to show the system.
+		let systemCall = isDemoMode ? nil : makeSystemCall?(agent.name)
+		guard let voice = voiceSession(for: agent, allowBargeIn: allowBargeIn, systemCall: systemCall) else { return }
 		activeCall = ActiveCall(agent: agent, session: voice)
 		isCallSheetPresented = true
 		Task { await voice.call() }

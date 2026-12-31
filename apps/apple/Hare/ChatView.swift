@@ -440,10 +440,13 @@ private struct ChatThread: View {
 							isUserScrolling: phase == .tracking || phase == .interacting || phase == .decelerating)
 					}
 					.onScrollGeometryChange(for: ChatScrollMetrics.self) { geometry in
+						// `visibleRect` reaches behind the composer and keyboard, so a short reply under them
+						// would read as already at the bottom.
 						ChatScrollMetrics(
 							contentHeight: Double(geometry.contentSize.height),
-							visibleMaxY: Double(geometry.visibleRect.maxY),
-							visibleHeight: Double(geometry.visibleRect.height)
+							visibleMaxY: Double(geometry.visibleRect.maxY - geometry.contentInsets.bottom),
+							visibleHeight: Double(
+								geometry.visibleRect.height - geometry.contentInsets.top - geometry.contentInsets.bottom)
 						)
 					} action: { old, new in
 						if scrollPolicy.geometryChanged(from: old, to: new, hasMessages: !shown.isEmpty) {

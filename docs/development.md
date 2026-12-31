@@ -25,6 +25,7 @@ App-specific commands:
 bun run --cwd apps/web dev       # run only hare-web (under portless)
 bun run --cwd apps/web dev:app   # run only hare-web without portless
 bun run --cwd apps/web test:e2e  # Playwright end-to-end tests
+bun run --cwd apps/web test:components  # Overflow checks on every component, in Chromium
 bun run db:sql-ratchet                # check the raw D1 SQL ratchet (also runs in CI)
 ```
 

@@ -322,7 +322,10 @@ export const ChatMessage = memo(function ChatMessage({
 					<ReportMessageAction messageId={message.id} conversationId={conversationId} />
 					{time !== undefined && <MessageTime time={time} agentTimezone={agentTimezone} />}
 					{answeredBy && (
-						<span className="max-w-full truncate px-1 text-muted-foreground text-xs">
+						<span
+							className="max-w-full truncate px-1 text-muted-foreground text-xs"
+							title={answeredBy}
+						>
 							{answeredBy}
 						</span>
 					)}
