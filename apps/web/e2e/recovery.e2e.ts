@@ -8,8 +8,10 @@ test.use({ allowConsoleErrors: true })
 /** Answers a request with 500 until `recover`. */
 async function failing(page: Page, api: RegExp) {
 	let broken = true
+	// Only API requests: the page URL itself can end with the same suffix (the /provider-keys
+	// page), and answering its document load with the JSON body would replace the app with it.
 	await page.route(
-		(url) => api.test(url.pathname),
+		(url) => url.pathname.startsWith('/api/') && api.test(url.pathname),
 		(route) =>
 			broken
 				? route.fulfill({ status: 500, json: { error: 'INTERNAL', message: 'It broke.' } })

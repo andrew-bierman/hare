@@ -147,8 +147,18 @@ function cookieHeader({ cookie }: Member) {
 /** Creates an agent from a template through the New agent dialog and opens its chat. */
 export async function createAgent(page: Page, template = 'Assistant', name = template) {
 	await page.goto('/agents')
-	await page.getByRole('button', { name: 'New agent' }).first().click()
 	const dialog = page.getByRole('dialog')
+	// A click that lands before hydration is lost, so re-click until the dialog appears.
+	for (let attempt = 0; attempt < 5; attempt++) {
+		await page.getByRole('button', { name: 'New agent' }).first().click()
+		try {
+			await expect(dialog).toBeVisible({ timeout: 2_000 })
+			break
+		} catch {
+			// The click landed before hydration; try again.
+		}
+	}
+	await expect(dialog).toBeVisible()
 	await dialog.getByText(template, { exact: true }).click()
 	await dialog.getByLabel('Name').fill(name)
 	await dialog.getByRole('button', { name: 'Create agent' }).click()
