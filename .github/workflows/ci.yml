@@ -543,7 +543,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs:
-      [changes, lint, typecheck, unit-tests, component-overflow, e2e-hare-web, ios-e2e, apple-platforms]
+      [
+        changes,
+        lint,
+        typecheck,
+        unit-tests,
+        component-overflow,
+        e2e-hare-web,
+        ios-e2e,
+        apple-platforms,
+      ]
     if: always()
     steps:
       - name: Check all required jobs succeeded
