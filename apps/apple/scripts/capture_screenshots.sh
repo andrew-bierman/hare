@@ -125,7 +125,6 @@ for target in "${TARGET_LIST[@]}"; do
     sleep 0.5
     xcrun simctl launch "${UDID}" "${BUNDLE_ID}" \
       -HareStubData YES \
-      -HareAIDataSharingAcknowledged YES \
       -HareStubActivity sample \
       -HareStubThread YES \
       -HareStubMcpServers YES \
