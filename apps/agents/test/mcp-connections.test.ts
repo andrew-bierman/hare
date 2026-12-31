@@ -481,6 +481,13 @@ describe('HareAgents.getMcpConnections Workers RPC', () => {
 		expect(disconnected.state).toBe('disconnected')
 		expect(disconnected.error).toBeNull()
 
+		// The choice outlives later status reads, which would otherwise reconnect the server.
+		const after = await (await agent(agentId, 'user-1')).getMcpStatus()
+		expect(after.find((s) => s.name === 'secure')?.state).toBe('disconnected')
+
+		const reconnected = await (await agent(agentId, 'user-1')).connectMcpServer('secure')
+		expect(reconnected.state).not.toBe('disconnected')
+
 		const signedOut = await (await agent(agentId, 'user-1')).signOutMcpServer('secure')
 		expect(signedOut.name).toBe('secure')
 	})

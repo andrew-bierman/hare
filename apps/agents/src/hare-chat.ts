@@ -480,6 +480,7 @@ const VoiceThink = withVoice(Think)
 
 /** Storage key of the context block versions the thread's prompt was last rendered from. */
 const RENDERED_BLOCKS_KEY = 'hare:rendered-context-blocks'
+const MCP_DISCONNECTED_PREFIX = 'mcp-disconnected:'
 
 const SPOKEN_LIMIT = 600
 
@@ -2809,7 +2810,9 @@ export class HareChat extends VoiceThink<Env> {
 		const { agentId } = this.#identity()
 		const kek = this.env.MCP_SECRET_KEK?.trim() || this.env.WEBHOOK_KEK?.trim()
 		this.#configureElicitation(def)
-		const validServers = def.mcp.servers.filter((s) => !this.#mcpProblem(s.url))
+		const validServers = def.mcp.servers.filter(
+			(s) => !this.#mcpProblem(s.url) && !this.#isMcpDisconnected(s.name),
+		)
 		const secretsByServer =
 			validServers.length > 0
 				? await getMcpServerSecrets(createDb(this.env.DB), {
@@ -3030,6 +3033,11 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/** The definition's servers with this member's connection state. */
+	/** Whether this member disconnected the server, which holds until they connect it again. */
+	#isMcpDisconnected(name: string) {
+		return this.ctx.storage.kv.get(`${MCP_DISCONNECTED_PREFIX}${name}`) === true
+	}
+
 	#mcpStatus(def: AgentDefinition): McpServerStatus[] {
 		const mcpState = this.getMcpServers()
 		const servers = mcpState.servers
@@ -3043,7 +3051,11 @@ export class HareChat extends VoiceThink<Env> {
 		return def.mcp.servers.map(({ name, url, transport }) => {
 			const problem = this.#mcpProblem(url)
 			const server = problem ? undefined : servers[name]
-			const state = problem ? 'rejected' : (server?.state ?? 'connecting')
+			const state = problem
+				? 'rejected'
+				: this.#isMcpDisconnected(name)
+					? 'disconnected'
+					: (server?.state ?? 'connecting')
 			const authUrl = server?.state === 'authenticating' ? httpsOnly(server.auth_url) : null
 			const serverTools = problem ? [] : (toolsByServer.get(name) ?? [])
 			const authState =
@@ -5664,6 +5676,7 @@ export class HareChat extends VoiceThink<Env> {
 	@callable()
 	async connectMcpServer(name: string): Promise<McpServerStatus> {
 		const { def, row } = await this.#load()
+		this.ctx.storage.kv.delete(`${MCP_DISCONNECTED_PREFIX}${name}`)
 		await this.#reconcileMcp(def, row.organizationId)
 		await this.#renewExpiredSignIns(def)
 		const status = this.#mcpStatus(def).find((s) => s.name === name)
@@ -5699,11 +5712,14 @@ export class HareChat extends VoiceThink<Env> {
 		const { def } = await this.#load()
 		const entry = def.mcp.servers.find((s) => s.name === name)
 		if (!entry) throw new Error(`No MCP server named ${name}`)
+		this.ctx.storage.kv.put(`${MCP_DISCONNECTED_PREFIX}${name}`, true)
 		await Promise.all(
 			this.#asyncTools
 				.listRunningByServer(name)
 				.map((row) => this.#cancelAsyncToolRun(row.handleId)),
 		)
+		// A sync already under way may still be adding this server; remove it after that one.
+		await this.#mcpSync
 		if (this.getMcpServers().servers[name]) {
 			await this.removeMcpServer(name).catch((error: unknown) =>
 				console.error(`MCP server ${name} did not disconnect`, error),

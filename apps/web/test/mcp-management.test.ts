@@ -74,13 +74,7 @@ const catalogEntries: McpCatalogEntry[] = [
 
 describe('summarizeMcpFleet', () => {
 	it('counts a server the member disconnected as neither failed nor connecting', () => {
-		const server: McpServerConfig = {
-			name: 'docs',
-			url: 'https://docs.example/mcp',
-			transport: 'auto',
-			approval: 'never',
-			elicitation: 'off',
-		}
+		const server = serverConfig('docs')
 		const summary = summarizeMcpFleet({
 			servers: [server],
 			saved: [server],
