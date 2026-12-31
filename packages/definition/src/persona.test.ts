@@ -19,7 +19,7 @@ describe('persona', () => {
 
 	it('spreads agents over the colours', () => {
 		const looks = Array.from({ length: 60 }, (_, i) => resolvePersona({ agentId: `agent-${i}` }))
-		expect(new Set(looks.map((l) => l.color)).size).toBe(PERSONA_COLORS.length)
+		expect(new Set(looks.map((l) => l.color))).toEqual(new Set(PERSONA_COLORS.slice(1)))
 	})
 
 	it('keeps a chosen colour', () => {

@@ -33,6 +33,9 @@ export interface PersonaLook {
 	color: PersonaColor
 }
 
+/** Graphite reads as grey on a large orb, so it is picked by hand only. Apple does the same. */
+const AUTO_COLORS = PERSONA_COLORS.slice(1)
+
 /** FNV-1a: small, stable across runtimes and easy to port to Swift. */
 function hash(text: string): number {
 	let value = 0x811c9dc5
@@ -53,7 +56,7 @@ export function resolvePersona({
 	return {
 		color:
 			!choice || choice.color === 'auto'
-				? PERSONA_COLORS[hash(`color:${agentId}`) % PERSONA_COLORS.length]
+				? AUTO_COLORS[hash(`color:${agentId}`) % AUTO_COLORS.length]!
 				: choice.color,
 	}
 }
