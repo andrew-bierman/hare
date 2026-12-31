@@ -521,6 +521,9 @@ function buildSubAgentFrames() {
 	]
 }
 
+// A click that can never succeed must fail fast: the tests' own long timeout would overrun the CI shard.
+test.use({ actionTimeout: 30_000 })
+
 test.describe('overflow audit', () => {
 	test.setTimeout(360_000)
 	test.skip(({ isMobile }) => isMobile, 'overflow audit drives its own 320-1440 width matrix')
@@ -716,12 +719,6 @@ test.describe('overflow audit', () => {
 				queuedMessageIds: ['msg-queued-1'],
 			}),
 		)
-		liveWs!.send(
-			JSON.stringify({
-				type: 'hare_elicitations',
-				pending: injectedElicitations,
-			}),
-		)
 		for (const frame of subAgentFrames) {
 			liveWs!.send(JSON.stringify(frame))
 		}
@@ -731,7 +728,13 @@ test.describe('overflow audit', () => {
 
 		const log = page.getByRole('log')
 		await expect(log.getByText(LONG_FILENAME.slice(0, 24))).toBeVisible()
-		await expect(page.locator('[data-elicitation-prompt="elicit-form-1"]')).toBeVisible()
+		// Resent until shown: the app's first getElicitations reply can land afterwards and empty the list.
+		await expect(async () => {
+			liveWs!.send(JSON.stringify({ type: 'hare_elicitations', pending: injectedElicitations }))
+			await expect(page.locator('[data-elicitation-prompt="elicit-form-1"]')).toBeVisible({
+				timeout: 1_000,
+			})
+		}).toPass()
 		await expect(page.locator('[data-elicitation-prompt="elicit-url-1"]')).toBeVisible()
 		await expect(log.getByText(/Queued/i).first()).toBeVisible()
 		await expect(page.getByRole('region', { name: 'Running tasks' })).toBeVisible()

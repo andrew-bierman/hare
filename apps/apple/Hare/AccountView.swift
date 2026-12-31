@@ -14,6 +14,9 @@ struct AccountView: View {
 	@State private var showsJoinInviteSheet = false
 	@State private var unlinkingAccountID: String?
 	@State private var linkedAccountError: String?
+	#if os(iOS)
+		@AppStorage(HandsFreeCall.lockedCallsKey) private var allowsLockedCalls = false
+	#endif
 	@Environment(\.openURL) private var openURL
 
 	var body: some View {
@@ -111,6 +114,18 @@ struct AccountView: View {
 				}
 				.accessibilityIdentifier("notificationPreferencesButton")
 			}
+			#if os(iOS)
+				Section {
+					Toggle("Start Calls While Locked", isOn: $allowsLockedCalls)
+						.accessibilityIdentifier("lockedCallsToggle")
+				} header: {
+					Text("Siri Calls")
+				} footer: {
+					Text(
+						"Lets Siri start a call without unlocking, such as in a car. Anyone holding this iPhone or iPad can then talk to your agents."
+					)
+				}
+			#endif
 			Section("Support") {
 				NavigationLink {
 					SupportView()

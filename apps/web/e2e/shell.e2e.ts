@@ -370,3 +370,17 @@ test.describe('keyboard', () => {
 		}
 	})
 })
+
+test('the phone sidebar closes once it has taken you somewhere', async ({
+	page,
+	isMobile,
+	member: _,
+}) => {
+	test.skip(!isMobile, 'the sidebar is only an overlay on phones')
+	await page.goto('/usage')
+	await openSidebar(page, isMobile)
+	const sheet = page.getByRole('dialog', { name: 'Sidebar' })
+	await sheet.getByRole('link', { name: 'Members' }).click()
+	await expect(page).toHaveURL(/\/members$/)
+	await expect(sheet).toBeHidden()
+})

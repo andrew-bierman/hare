@@ -97,6 +97,10 @@ final class FakeAudio: VoiceAudio, @unchecked Sendable {
 
 	var isPlaying: Bool { lock.withLock { playing } }
 
+	func resume() { lock.withLock { resumes += 1 } }
+
+	private(set) var resumes = 0
+
 	func stop() { continuation.finish() }
 
 	func speak(level: Float) {
@@ -250,6 +254,99 @@ struct VoiceAudioDecodeTests {
 		for message in cases {
 			#expect(message.encodedJSON == message.json.jsonString)
 		}
+	}
+}
+
+/// Stands in for CallKit: records what the session tells the system.
+@MainActor
+final class FakeSystemCall: SystemCall {
+	let takesCall: Bool
+	private(set) var events: [String] = []
+	private var ended = false
+
+	init(takesCall: Bool = true) {
+		self.takesCall = takesCall
+	}
+
+	func begin(_ voice: VoiceSession) async -> Bool {
+		events.append("begin")
+		return takesCall
+	}
+
+	func connected() { events.append("connected") }
+	func setMuted(_ muted: Bool) { events.append(muted ? "muted" : "unmuted") }
+
+	func end(byRemote: Bool) {
+		guard !ended else { return }
+		ended = true
+		events.append(byRemote ? "ended by remote" : "ended")
+	}
+}
+
+@MainActor
+struct SystemCallTests {
+	let socket = FakeVoiceSocket()
+	let audio = FakeAudio()
+
+	func inCall(_ system: FakeSystemCall) async -> (VoiceSession, Task<Void, Never>) {
+		let socket = socket
+		let audio = audio
+		let session = VoiceSession(
+			connector: { socket }, makeAudio: { audio }, permission: { true }, systemCall: system)
+		let task = Task { await session.call() }
+		socket.push(["type": "audio_config", "format": "pcm16", "sampleRate": 24_000])
+		await eventually { session.phase == .inCall }
+		return (session, task)
+	}
+
+	@Test func reportsConnectMuteAndHangUp() async {
+		let system = FakeSystemCall()
+		let (session, task) = await inCall(system)
+		session.toggleMute()
+		session.setMuted(true)
+		session.setMuted(false)
+		session.audioSessionActivated()
+		#expect(audio.resumes == 1)
+		session.hangUp()
+		await task.value
+		#expect(system.events == ["begin", "connected", "muted", "unmuted", "ended"])
+	}
+
+	@Test func reportsADroppedCall() async {
+		let system = FakeSystemCall()
+		let (session, task) = await inCall(system)
+		socket.close()
+		await task.value
+		#expect(system.events == ["begin", "connected", "ended by remote"])
+		#expect(session.errorText == VoiceSession.dropped)
+	}
+
+	@Test func waitsUntilTheCallIsUp() async {
+		let socket = socket
+		let audio = audio
+		let session = VoiceSession(connector: { socket }, makeAudio: { audio }, permission: { true })
+		let task = Task { await session.call() }
+		socket.push(["type": "audio_config", "format": "pcm16", "sampleRate": 24_000])
+		await session.waitUntilStarted()
+		#expect(session.phase == .inCall)
+		session.hangUp()
+		await task.value
+	}
+
+	@Test func stillCallsWhenTheSystemRefuses() async {
+		let system = FakeSystemCall(takesCall: false)
+		let (session, task) = await inCall(system)
+		session.hangUp()
+		await task.value
+		#expect(system.events.first == "begin")
+		#expect(session.errorText == nil)
+	}
+
+	@Test func noCallKitInChina() {
+		#expect(HandsFreeCall.allowsCallKit(region: "US", storefront: "USA"))
+		#expect(HandsFreeCall.allowsCallKit(region: nil, storefront: nil))
+		#expect(!HandsFreeCall.allowsCallKit(region: "CN", storefront: "USA"))
+		#expect(!HandsFreeCall.allowsCallKit(region: "US", storefront: "CHN"))
 	}
 }
 

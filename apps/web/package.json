@@ -9,6 +9,7 @@
 		"dev": "portless",
 		"dev:app": "vite dev",
 		"preview": "vite preview",
+		"test:components": "vitest run --config vitest.components.config.ts",
 		"test:e2e": "playwright test",
 		"typecheck": "tsc --noEmit",
 		"types": "wrangler types env.d.ts --include-runtime false"
@@ -78,6 +79,7 @@
 		"@types/react": "^19.2.17",
 		"@types/react-dom": "^19.2.3",
 		"@vitejs/plugin-react": "6.3.1",
+		"@vitest/browser-playwright": "5.1.2",
 		"tailwindcss": "4.3.5",
 		"vite": "catalog:",
 		"vitest": "catalog:",

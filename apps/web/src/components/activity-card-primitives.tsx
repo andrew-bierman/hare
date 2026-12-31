@@ -93,7 +93,7 @@ export function Row({
 			{icon}
 			<div className="min-w-0 flex-1">
 				<div className="truncate font-medium">{title}</div>
-				<div className="text-muted-foreground wrap-anywhere">{detail}</div>
+				<div className="line-clamp-2 text-muted-foreground wrap-anywhere">{detail}</div>
 			</div>
 			{hasValue || hasNote ? (
 				<div className="shrink-0 text-right tabular-nums">

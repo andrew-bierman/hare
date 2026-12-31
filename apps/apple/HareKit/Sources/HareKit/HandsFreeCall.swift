@@ -8,6 +8,15 @@ public enum HandsFreeCall {
 	/// the agent speaks, and the driver interrupts with a button.
 	public static let allowBargeIn = false
 
+	/// Whether a call may use CallKit. China doesn't allow it, and App Review rejects apps that show it there.
+	public static func allowsCallKit(region: String?, storefront: String?) -> Bool {
+		region != "CN" && storefront != "CHN"
+	}
+
+	/// UserDefaults/@AppStorage key: whether Siri may start a call on a locked phone. Off until the member says so,
+	/// as anyone holding the phone could then talk to an agent and use its tools.
+	public static let lockedCallsKey = "hare.allowCallsWhileLocked"
+
 	/// How many agents the car lists under Recent.
 	public static let recentLimit = 4
 

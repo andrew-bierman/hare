@@ -16,6 +16,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarRail,
+	useSidebar,
 } from '@/components/ui/sidebar'
 
 // The sidebar is for getting to agents. The organization's pages are in the organization menu, and the
@@ -37,6 +38,11 @@ export const AppSidebar = React.memo(function AppSidebar({
 }) {
 	const pathname = useLocation({ select: (location) => location.pathname })
 	const { openCommandPalette, preloadCommandPalette } = useCommandPalette()
+	const { setOpenMobile } = useSidebar()
+	// The phone sidebar is an overlay: leave it once it has taken you somewhere.
+	React.useEffect(() => {
+		if (pathname) setOpenMobile(false)
+	}, [pathname, setOpenMobile])
 	return (
 		<Sidebar collapsible="icon" {...props}>
 			<SidebarHeader>
