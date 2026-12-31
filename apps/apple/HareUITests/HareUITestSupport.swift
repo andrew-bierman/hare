@@ -8,6 +8,7 @@ enum HareUITestSupport {
 	/// Launch arguments that keep the app signed in against the stub client.
 	static let signedInArguments = [
 		"-HareStubData", "YES",
+		"-HareResetDraft", "YES",
 		"-AppleLanguages", "(en)",
 		"-AppleLocale", "en_US",
 	]
@@ -280,6 +281,19 @@ func focusAndType(_ text: String, into element: XCUIElement, in app: XCUIApplica
 		element.typeText(deletes)
 	}
 	element.typeText(text)
+}
+
+/// Taps Send until the draft is sent (Send disables). A tap can be absorbed by a keyboard or
+/// transition under load, so retry rather than trusting one tap.
+@MainActor
+func tapSendUntilDisabled(_ send: XCUIElement, in app: XCUIApplication, timeout: TimeInterval = 10) -> Bool {
+	let deadline = Date().addingTimeInterval(timeout)
+	while Date() < deadline {
+		if !send.isEnabled { return true }
+		select(send)
+		if waitForDisabled(send, timeout: 3) { return true }
+	}
+	return !send.isEnabled
 }
 
 /// The chat composer is a vertical TextField, exposed as a text field or text view by iOS.

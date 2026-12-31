@@ -72,9 +72,7 @@ final class ChatAgentUITests: XCTestCase {
 
 		focusAndType("Hello stub", into: composer, in: app)
 		XCTAssertTrue(waitForEnabled(send, timeout: 8), "Send should enable once signed-in, consented, and connected")
-		RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-		send.tap()
-		XCTAssertTrue(waitForDisabled(send, timeout: 8), "Send should disable again after the draft is sent")
+		XCTAssertTrue(tapSendUntilDisabled(send, in: app), "Send should disable again after the draft is sent")
 
 		let reply = app.descendants(matching: .any)
 			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
@@ -116,7 +114,7 @@ final class ChatAgentUITests: XCTestCase {
 		focusAndType("Hello stub", into: composer, in: app)
 		let send = app.buttons["Send"]
 		XCTAssertTrue(waitForEnabled(send))
-		send.tap()
+		XCTAssertTrue(tapSendUntilDisabled(send, in: app), "Send should disable after the draft is sent")
 		let retry = app.scrollViews.buttons["Retry"]
 		XCTAssertTrue(retry.waitForExistence(timeout: 10), "Retry should follow the failure inside the thread")
 
@@ -139,7 +137,7 @@ final class ChatAgentUITests: XCTestCase {
 		focusAndType("Hello stub", into: waitForMessageComposer(in: app), in: app)
 		let send = app.buttons["Send"]
 		XCTAssertTrue(waitForEnabled(send))
-		send.tap()
+		XCTAssertTrue(tapSendUntilDisabled(send, in: app), "Send should disable after the draft is sent")
 
 		let retry = app.scrollViews.buttons["Retry"]
 		XCTAssertTrue(retry.waitForExistence(timeout: 10), "A failed turn should offer Retry inside the thread")
