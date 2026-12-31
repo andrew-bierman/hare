@@ -26,6 +26,12 @@ const BUILTINS: Record<string, Phrases> = {
 	save_skill: phrases('Saving a skill', 'Saved a skill', 'save this as a skill'),
 	list_skills: phrases('Checking saved skills', 'Checked saved skills', 'check saved skills'),
 	archive_skill: phrases('Putting a skill away', 'Put a skill away', 'put a skill away'),
+	hare_settings: phrases('Checking my settings', 'Checked my settings', 'check my settings'),
+	hare_change_settings: phrases(
+		'Changing my settings',
+		'Changed my settings',
+		'change my own settings',
+	),
 	delegate: phrases('Asking a helper', 'Asked a helper', 'ask a helper'),
 	read: phrases('Reading a file', 'Read a file', 'read a file'),
 	list: phrases('Looking through files', 'Looked through files', 'look through files'),

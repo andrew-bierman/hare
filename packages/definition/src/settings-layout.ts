@@ -11,6 +11,7 @@ import {
 	recommendModelSettings,
 } from './recommendations'
 import { effectivePromptCaching, effectiveSampling, promptCachingLabel } from './sampling'
+import { SELF_SETTINGS_HINT, SELF_SETTINGS_LABEL } from './self-settings'
 import {
 	TOOL_APPROVAL_GROUPS,
 	type AgentDefinition,
@@ -585,6 +586,11 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						path: 'tools.toolSearch',
 						label: 'Tool search',
 						hint: 'Find and call tools by description instead of listing them all.',
+					},
+					{
+						path: 'tools.selfSettings',
+						label: SELF_SETTINGS_LABEL,
+						hint: SELF_SETTINGS_HINT,
 					},
 					{
 						path: 'tools.webSearch',

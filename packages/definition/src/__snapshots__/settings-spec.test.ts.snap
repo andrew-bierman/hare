@@ -874,6 +874,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "section-tools-0": {
       "children": [
         "tools.toolSearch",
+        "tools.selfSettings",
         "tools.webSearch",
         "tools.webFetch",
         "tools.reminders",
@@ -1752,6 +1753,17 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "label": "Reminders",
         "value": {
           "$bindState": "/definition/tools/reminders",
+        },
+      },
+      "type": "Toggle",
+    },
+    "tools.selfSettings": {
+      "props": {
+        "disabled": false,
+        "hint": "Ask the agent to change its own instructions, model, voice and similar settings, using Hare's own tools. Every change waits for your approval in chat and saves a version you can restore. It cannot loosen approvals, turn tools on, add servers, or raise its spend cap.",
+        "label": "Change its own settings",
+        "value": {
+          "$bindState": "/definition/tools/selfSettings",
         },
       },
       "type": "Toggle",
@@ -4286,6 +4298,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "historySearch": true,
         "maxResultChars": 8000,
         "reminders": true,
+        "selfSettings": true,
         "toolSearch": true,
         "webFetch": true,
         "webSearch": true,

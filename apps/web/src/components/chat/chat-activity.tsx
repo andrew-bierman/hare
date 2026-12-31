@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { getRichToolOutputPreview, summarizeActivitySubRuns } from '@/lib/chat-run-ux'
 import { plainActivity } from '@/lib/plain-activity'
+import { settingsChangePreview } from '@/lib/settings-change-preview'
 import { plainError } from '@/lib/plain-error'
 import { activityLabel, stepSentence } from '@/lib/activity-label'
 import type { groupMessageParts } from '@/lib/chat-view'
@@ -101,6 +102,10 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 	const badge = toolBadgeState(part)
 	const sentence = stepSentence(badge, words)
 	const inputPreview = useMemo(() => summarizeToolInput(part.input), [part.input])
+	const settingsChanges = useMemo(
+		() => settingsChangePreview({ name: toolName(part), input: part.input }),
+		[part],
+	)
 	const outputSummary = useMemo(
 		() => summarizeToolOutput(part.output, part.errorText),
 		[part.output, part.errorText],
@@ -177,7 +182,18 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 					<ConfirmationTitle>
 						<ConfirmationRequest>
 							<span className="font-medium text-foreground">Can I {words.ask}?</span>
-							{inputPreview && <span className="mt-1 block wrap-anywhere">{inputPreview}</span>}
+							{settingsChanges ? (
+								<span className="mt-2 flex max-h-72 flex-col gap-2 overflow-y-auto">
+									{settingsChanges.map(({ setting, value }) => (
+										<span key={setting} className="block">
+											<span className="font-medium text-foreground">{setting}</span>
+											<span className="block whitespace-pre-wrap wrap-anywhere">{value}</span>
+										</span>
+									))}
+								</span>
+							) : (
+								inputPreview && <span className="mt-1 block wrap-anywhere">{inputPreview}</span>
+							)}
 						</ConfirmationRequest>
 						<ConfirmationAccepted>Approved</ConfirmationAccepted>
 						<ConfirmationRejected>Denied</ConfirmationRejected>

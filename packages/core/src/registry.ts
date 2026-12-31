@@ -65,6 +65,7 @@ import {
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
 } from './settings'
+import { listAgentVersionsOp, restoreAgentVersionOp } from './versions'
 import { archiveAgentSkillOp, listAgentSkillsOp, saveAgentSkillOp } from './skills'
 import {
 	getDailySpendOp,
@@ -141,6 +142,8 @@ export const operations: readonly Operation[] = [
 	getAgentDefinitionOp,
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
+	listAgentVersionsOp,
+	restoreAgentVersionOp,
 	// Agent skills
 	listAgentSkillsOp,
 	saveAgentSkillOp,
