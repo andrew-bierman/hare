@@ -232,7 +232,10 @@ export function CallStage({
 					)}
 				</div>
 				<div className="flex min-h-28 flex-col items-center gap-2">
-					<p role="status" className="text-balance font-medium text-xl tracking-tight">
+					<p
+						role="status"
+						className="max-w-full text-balance font-medium text-xl tracking-tight wrap-anywhere"
+					>
 						{words}
 					</p>
 					{speaking ? (
@@ -240,7 +243,7 @@ export function CallStage({
 					) : (
 						inCall &&
 						voice.interimTranscript && (
-							<p className="line-clamp-3 max-w-md text-balance text-muted-foreground">
+							<p className="line-clamp-3 max-w-md text-balance text-muted-foreground wrap-anywhere">
 								{voice.interimTranscript}
 							</p>
 						)
