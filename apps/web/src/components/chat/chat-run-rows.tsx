@@ -158,7 +158,7 @@ function RunOutputBody({
 							className="max-h-72 overflow-hidden rounded-md border bg-muted/30"
 						/>
 					) : markdown ? (
-						<div className="max-h-64 overflow-y-auto overflow-x-hidden wrap-anywhere">
+						<div className="max-h-64 overflow-auto wrap-anywhere">
 							<MessageResponse isAnimating={animating}>{text}</MessageResponse>
 						</div>
 					) : (

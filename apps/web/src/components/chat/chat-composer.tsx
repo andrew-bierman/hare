@@ -140,25 +140,12 @@ export function ChatSlashMenu({
 			<PromptInputCommandList label="Saved skills" className="max-h-48">
 				<PromptInputCommandGroup heading="Saved skills">
 					{matches.map((skill) => (
-						<PromptInputCommandItem
-							key={skill.slug}
-							value={skill.slug}
-							onSelect={onSelect}
-							className="flex-col items-start gap-0.5"
-						>
-							<div className="flex w-full min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-								<span className="min-w-0 max-w-full font-mono text-xs wrap-anywhere">
-									{skill.command}
-								</span>
-								<span className="min-w-0 max-w-full font-medium text-xs wrap-anywhere">
-									{skill.title}
-								</span>
-							</div>
-							{skill.description && (
-								<span className="line-clamp-2 w-full min-w-0 text-muted-foreground text-xs wrap-anywhere">
-									{skill.description}
-								</span>
-							)}
+						<PromptInputCommandItem key={skill.slug} value={skill.slug} onSelect={onSelect}>
+							<span className="shrink-0 font-mono text-xs">{skill.command}</span>
+							<span className="shrink-0 font-medium text-xs">{skill.title}</span>
+							<span className="min-w-0 truncate text-muted-foreground text-xs">
+								{skill.description}
+							</span>
 						</PromptInputCommandItem>
 					))}
 				</PromptInputCommandGroup>
