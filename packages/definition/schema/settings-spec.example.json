@@ -1833,13 +1833,18 @@
 					},
 					"options": [
 						{
-							"value": "google/gemini-2.5-flash-native-audio-preview-12-2025",
-							"label": "gemini-2.5-flash-native-audio-preview-12-2025",
+							"value": "google/gemini-live-1",
+							"label": "gemini-live-1",
 							"detail": "Needs an active Google key for this organization"
 						},
 						{
-							"value": "google/gemini-live-2.5-flash-preview",
-							"label": "gemini-live-2.5-flash-preview",
+							"value": "google/gemini-4-live",
+							"label": "gemini-4-live",
+							"detail": "Needs an active Google key for this organization"
+						},
+						{
+							"value": "google/gemini-2.5-flash-native-audio-preview-12-2025",
+							"label": "gemini-2.5-flash-native-audio-preview-12-2025",
 							"detail": "Needs an active Google key for this organization"
 						},
 						{
@@ -1876,7 +1881,7 @@
 					"resets": {
 						"path": "/definition/voice/live/speaker",
 						"options": {
-							"google/gemini-2.5-flash-native-audio-preview-12-2025": [
+							"google/gemini-live-1": [
 								"Kore",
 								"Achernar",
 								"Achird",
@@ -1908,7 +1913,39 @@
 								"Zephyr",
 								"Zubenelgenubi"
 							],
-							"google/gemini-live-2.5-flash-preview": [
+							"google/gemini-4-live": [
+								"Kore",
+								"Achernar",
+								"Achird",
+								"Algenib",
+								"Algieba",
+								"Alnilam",
+								"Aoede",
+								"Autonoe",
+								"Callirrhoe",
+								"Charon",
+								"Despina",
+								"Enceladus",
+								"Erinome",
+								"Fenrir",
+								"Gacrux",
+								"Iapetus",
+								"Laomedeia",
+								"Leda",
+								"Orus",
+								"Puck",
+								"Pulcherrima",
+								"Rasalgethi",
+								"Sadachbia",
+								"Sadaltager",
+								"Schedar",
+								"Sulafat",
+								"Umbriel",
+								"Vindemiatrix",
+								"Zephyr",
+								"Zubenelgenubi"
+							],
+							"google/gemini-2.5-flash-native-audio-preview-12-2025": [
 								"Kore",
 								"Achernar",
 								"Achird",
@@ -2058,7 +2095,7 @@
 					"optionsBy": {
 						"path": "/definition/voice/live/model",
 						"options": {
-							"google/gemini-2.5-flash-native-audio-preview-12-2025": [
+							"google/gemini-live-1": [
 								{
 									"value": "Kore",
 									"label": "Kore",
@@ -2210,7 +2247,159 @@
 									"detail": null
 								}
 							],
-							"google/gemini-live-2.5-flash-preview": [
+							"google/gemini-4-live": [
+								{
+									"value": "Kore",
+									"label": "Kore",
+									"detail": null
+								},
+								{
+									"value": "Achernar",
+									"label": "Achernar",
+									"detail": null
+								},
+								{
+									"value": "Achird",
+									"label": "Achird",
+									"detail": null
+								},
+								{
+									"value": "Algenib",
+									"label": "Algenib",
+									"detail": null
+								},
+								{
+									"value": "Algieba",
+									"label": "Algieba",
+									"detail": null
+								},
+								{
+									"value": "Alnilam",
+									"label": "Alnilam",
+									"detail": null
+								},
+								{
+									"value": "Aoede",
+									"label": "Aoede",
+									"detail": null
+								},
+								{
+									"value": "Autonoe",
+									"label": "Autonoe",
+									"detail": null
+								},
+								{
+									"value": "Callirrhoe",
+									"label": "Callirrhoe",
+									"detail": null
+								},
+								{
+									"value": "Charon",
+									"label": "Charon",
+									"detail": null
+								},
+								{
+									"value": "Despina",
+									"label": "Despina",
+									"detail": null
+								},
+								{
+									"value": "Enceladus",
+									"label": "Enceladus",
+									"detail": null
+								},
+								{
+									"value": "Erinome",
+									"label": "Erinome",
+									"detail": null
+								},
+								{
+									"value": "Fenrir",
+									"label": "Fenrir",
+									"detail": null
+								},
+								{
+									"value": "Gacrux",
+									"label": "Gacrux",
+									"detail": null
+								},
+								{
+									"value": "Iapetus",
+									"label": "Iapetus",
+									"detail": null
+								},
+								{
+									"value": "Laomedeia",
+									"label": "Laomedeia",
+									"detail": null
+								},
+								{
+									"value": "Leda",
+									"label": "Leda",
+									"detail": null
+								},
+								{
+									"value": "Orus",
+									"label": "Orus",
+									"detail": null
+								},
+								{
+									"value": "Puck",
+									"label": "Puck",
+									"detail": null
+								},
+								{
+									"value": "Pulcherrima",
+									"label": "Pulcherrima",
+									"detail": null
+								},
+								{
+									"value": "Rasalgethi",
+									"label": "Rasalgethi",
+									"detail": null
+								},
+								{
+									"value": "Sadachbia",
+									"label": "Sadachbia",
+									"detail": null
+								},
+								{
+									"value": "Sadaltager",
+									"label": "Sadaltager",
+									"detail": null
+								},
+								{
+									"value": "Schedar",
+									"label": "Schedar",
+									"detail": null
+								},
+								{
+									"value": "Sulafat",
+									"label": "Sulafat",
+									"detail": null
+								},
+								{
+									"value": "Umbriel",
+									"label": "Umbriel",
+									"detail": null
+								},
+								{
+									"value": "Vindemiatrix",
+									"label": "Vindemiatrix",
+									"detail": null
+								},
+								{
+									"value": "Zephyr",
+									"label": "Zephyr",
+									"detail": null
+								},
+								{
+									"value": "Zubenelgenubi",
+									"label": "Zubenelgenubi",
+									"detail": null
+								}
+							],
+							"google/gemini-2.5-flash-native-audio-preview-12-2025": [
 								{
 									"value": "Kore",
 									"label": "Kore",

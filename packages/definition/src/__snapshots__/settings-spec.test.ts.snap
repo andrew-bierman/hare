@@ -2213,13 +2213,18 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [
           {
             "detail": "Needs an active Google key for this organization",
-            "label": "gemini-2.5-flash-native-audio-preview-12-2025",
-            "value": "google/gemini-2.5-flash-native-audio-preview-12-2025",
+            "label": "gemini-live-1",
+            "value": "google/gemini-live-1",
           },
           {
             "detail": "Needs an active Google key for this organization",
-            "label": "gemini-live-2.5-flash-preview",
-            "value": "google/gemini-live-2.5-flash-preview",
+            "label": "gemini-4-live",
+            "value": "google/gemini-4-live",
+          },
+          {
+            "detail": "Needs an active Google key for this organization",
+            "label": "gemini-2.5-flash-native-audio-preview-12-2025",
+            "value": "google/gemini-2.5-flash-native-audio-preview-12-2025",
           },
           {
             "detail": "Needs an active OpenAI key for this organization",
@@ -2281,7 +2286,39 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
               "Zephyr",
               "Zubenelgenubi",
             ],
-            "google/gemini-live-2.5-flash-preview": [
+            "google/gemini-4-live": [
+              "Kore",
+              "Achernar",
+              "Achird",
+              "Algenib",
+              "Algieba",
+              "Alnilam",
+              "Aoede",
+              "Autonoe",
+              "Callirrhoe",
+              "Charon",
+              "Despina",
+              "Enceladus",
+              "Erinome",
+              "Fenrir",
+              "Gacrux",
+              "Iapetus",
+              "Laomedeia",
+              "Leda",
+              "Orus",
+              "Puck",
+              "Pulcherrima",
+              "Rasalgethi",
+              "Sadachbia",
+              "Sadaltager",
+              "Schedar",
+              "Sulafat",
+              "Umbriel",
+              "Vindemiatrix",
+              "Zephyr",
+              "Zubenelgenubi",
+            ],
+            "google/gemini-live-1": [
               "Kore",
               "Achernar",
               "Achird",
@@ -2583,7 +2620,159 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
                 "value": "Zubenelgenubi",
               },
             ],
-            "google/gemini-live-2.5-flash-preview": [
+            "google/gemini-4-live": [
+              {
+                "detail": null,
+                "label": "Kore",
+                "value": "Kore",
+              },
+              {
+                "detail": null,
+                "label": "Achernar",
+                "value": "Achernar",
+              },
+              {
+                "detail": null,
+                "label": "Achird",
+                "value": "Achird",
+              },
+              {
+                "detail": null,
+                "label": "Algenib",
+                "value": "Algenib",
+              },
+              {
+                "detail": null,
+                "label": "Algieba",
+                "value": "Algieba",
+              },
+              {
+                "detail": null,
+                "label": "Alnilam",
+                "value": "Alnilam",
+              },
+              {
+                "detail": null,
+                "label": "Aoede",
+                "value": "Aoede",
+              },
+              {
+                "detail": null,
+                "label": "Autonoe",
+                "value": "Autonoe",
+              },
+              {
+                "detail": null,
+                "label": "Callirrhoe",
+                "value": "Callirrhoe",
+              },
+              {
+                "detail": null,
+                "label": "Charon",
+                "value": "Charon",
+              },
+              {
+                "detail": null,
+                "label": "Despina",
+                "value": "Despina",
+              },
+              {
+                "detail": null,
+                "label": "Enceladus",
+                "value": "Enceladus",
+              },
+              {
+                "detail": null,
+                "label": "Erinome",
+                "value": "Erinome",
+              },
+              {
+                "detail": null,
+                "label": "Fenrir",
+                "value": "Fenrir",
+              },
+              {
+                "detail": null,
+                "label": "Gacrux",
+                "value": "Gacrux",
+              },
+              {
+                "detail": null,
+                "label": "Iapetus",
+                "value": "Iapetus",
+              },
+              {
+                "detail": null,
+                "label": "Laomedeia",
+                "value": "Laomedeia",
+              },
+              {
+                "detail": null,
+                "label": "Leda",
+                "value": "Leda",
+              },
+              {
+                "detail": null,
+                "label": "Orus",
+                "value": "Orus",
+              },
+              {
+                "detail": null,
+                "label": "Puck",
+                "value": "Puck",
+              },
+              {
+                "detail": null,
+                "label": "Pulcherrima",
+                "value": "Pulcherrima",
+              },
+              {
+                "detail": null,
+                "label": "Rasalgethi",
+                "value": "Rasalgethi",
+              },
+              {
+                "detail": null,
+                "label": "Sadachbia",
+                "value": "Sadachbia",
+              },
+              {
+                "detail": null,
+                "label": "Sadaltager",
+                "value": "Sadaltager",
+              },
+              {
+                "detail": null,
+                "label": "Schedar",
+                "value": "Schedar",
+              },
+              {
+                "detail": null,
+                "label": "Sulafat",
+                "value": "Sulafat",
+              },
+              {
+                "detail": null,
+                "label": "Umbriel",
+                "value": "Umbriel",
+              },
+              {
+                "detail": null,
+                "label": "Vindemiatrix",
+                "value": "Vindemiatrix",
+              },
+              {
+                "detail": null,
+                "label": "Zephyr",
+                "value": "Zephyr",
+              },
+              {
+                "detail": null,
+                "label": "Zubenelgenubi",
+                "value": "Zubenelgenubi",
+              },
+            ],
+            "google/gemini-live-1": [
               {
                 "detail": null,
                 "label": "Kore",

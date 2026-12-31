@@ -464,8 +464,10 @@ export const VENDOR_MODELS: Readonly<Record<VendorModelKind, readonly VendorMode
 		named('openai/whisper-1'),
 	],
 	live: [
+		named('google/gemini-live-1', GEMINI_VOICES),
+		named('google/gemini-4-live', GEMINI_VOICES),
+		// Google shuts it down on 2027-03-31.
 		named(DEFAULT_LIVE_MODEL_ID, GEMINI_VOICES),
-		named('google/gemini-live-2.5-flash-preview', GEMINI_VOICES),
 		named('openai/gpt-live-1.2', GPT_LIVE_VOICES),
 		named('openai/gpt-realtime', OPENAI_VOICES),
 		named('openai/gpt-realtime-mini', OPENAI_VOICES),

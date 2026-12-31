@@ -95,7 +95,8 @@ describe('byokModelProblem', () => {
 describe('byokLiveApi', () => {
 	it.each([
 		['google/gemini-2.5-flash-native-audio-preview-12-2025', null, 'google-live'],
-		['google/gemini-live-2.5-flash-preview', null, 'google-live'],
+		['google/gemini-live-1', null, 'google-live'],
+		['google/gemini-4-live', null, 'google-live'],
 		['google/gemini-2.5-flash', null, null],
 		['openai/gpt-realtime', null, 'openai-realtime'],
 		['openai/gpt-realtime-mini', null, 'openai-realtime'],
