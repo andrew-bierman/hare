@@ -46,6 +46,25 @@ export async function startAgentRun(
 		})
 }
 
+/** Each `agent_run_tools` row binds 5 parameters; 18 rows = 90 params (safely under D1's 100-param limit). */
+const TOOL_UPSERT_CHUNK_SIZE = 18
+
+function aggregateToolCounts(tools: readonly RunToolCount[]): RunToolCount[] {
+	if (tools.length <= 1) return [...tools]
+	const byKey = new Map<string, RunToolCount>()
+	for (const t of tools) {
+		const key = `${t.server}\0${t.tool}`
+		const existing = byKey.get(key)
+		if (existing) {
+			existing.calls += t.calls
+			existing.failures += t.failures
+		} else {
+			byKey.set(key, { server: t.server, tool: t.tool, calls: t.calls, failures: t.failures })
+		}
+	}
+	return [...byKey.values()]
+}
+
 /** Adds what a run used since the last call and, with `status`, closes it. */
 export async function updateAgentRun(
 	db: Db,
@@ -59,33 +78,45 @@ export async function updateAgentRun(
 	},
 ) {
 	const { id, at, inputTokens = 0, outputTokens = 0, tools = [], status } = input
-	const calls = tools.reduce((total, t) => total + t.calls, 0)
-	const failures = tools.reduce((total, t) => total + t.failures, 0)
-	await db.batch([
-		db
-			.update(agentRuns)
-			.set({
-				updatedAt: at,
-				inputTokens: sql`${agentRuns.inputTokens} + ${inputTokens}`,
-				outputTokens: sql`${agentRuns.outputTokens} + ${outputTokens}`,
-				toolCalls: sql`${agentRuns.toolCalls} + ${calls}`,
-				toolFailures: sql`${agentRuns.toolFailures} + ${failures}`,
-				...(status && { status, endedAt: at }),
-			})
-			.where(eq(agentRuns.id, id)),
-		...tools.map((t) =>
+	let calls = 0
+	let failures = 0
+	for (const t of tools) {
+		calls += t.calls
+		failures += t.failures
+	}
+	const runUpdate = db
+		.update(agentRuns)
+		.set({
+			updatedAt: at,
+			inputTokens: sql`${agentRuns.inputTokens} + ${inputTokens}`,
+			outputTokens: sql`${agentRuns.outputTokens} + ${outputTokens}`,
+			toolCalls: sql`${agentRuns.toolCalls} + ${calls}`,
+			toolFailures: sql`${agentRuns.toolFailures} + ${failures}`,
+			...(status && { status, endedAt: at }),
+		})
+		.where(eq(agentRuns.id, id))
+	if (tools.length === 0) {
+		await runUpdate
+		return
+	}
+	const mergedTools = aggregateToolCounts(tools)
+	const toolUpserts = []
+	for (let i = 0; i < mergedTools.length; i += TOOL_UPSERT_CHUNK_SIZE) {
+		const chunk = mergedTools.slice(i, i + TOOL_UPSERT_CHUNK_SIZE)
+		toolUpserts.push(
 			db
 				.insert(agentRunTools)
-				.values({ runId: id, ...t })
+				.values(chunk.map((t) => ({ runId: id, ...t })))
 				.onConflictDoUpdate({
 					target: [agentRunTools.runId, agentRunTools.server, agentRunTools.tool],
 					set: {
-						calls: sql`${agentRunTools.calls} + ${t.calls}`,
-						failures: sql`${agentRunTools.failures} + ${t.failures}`,
+						calls: sql`${agentRunTools.calls} + excluded.calls`,
+						failures: sql`${agentRunTools.failures} + excluded.failures`,
 					},
 				}),
-		),
-	])
+		)
+	}
+	await db.batch([runUpdate, ...toolUpserts])
 }
 
 /** Closes runs whose agent went away without ending them, and drops runs past retention. */
