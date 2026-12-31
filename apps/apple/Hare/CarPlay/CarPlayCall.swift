@@ -26,7 +26,10 @@
 
 		func start(_ agent: Agent) async {
 			guard !isBusy else { return }
-			if let blocker = model.handsFreeBlocker() {
+			// The disclosure is too long to agree to while driving, so the car only says it is missing. Apple's
+			// CarPlay guidelines forbid telling a driver to pick up the phone.
+			let hasConsent = UserDefaults.standard.bool(forKey: AIDataSharingConsent.acknowledgedKey)
+			if let blocker = model.handsFreeBlocker(hasConsent: hasConsent) {
 				await alert(blocker.titles)
 				return
 			}

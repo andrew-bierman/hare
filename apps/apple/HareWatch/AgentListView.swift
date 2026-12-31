@@ -56,14 +56,6 @@ struct AgentListView: View {
 						}
 					}
 				}
-				NavigationLink("AI Data Sharing") {
-					List {
-						Text(AIDataSharingNotice.disclosure)
-						Text(AIDataSharingNotice.providerTerms)
-							.foregroundStyle(.secondary)
-					}
-					.navigationTitle("AI Data Sharing")
-				}
 				Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
 					.accessibilityHint("Signs out of your Hare account on this Watch")
 			}

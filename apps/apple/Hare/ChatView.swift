@@ -22,17 +22,21 @@ struct ChatView: View {
 	@State private var noOrganization = false
 	/// Debug screenshots: `-HareShowSettings YES` opens the settings inspector.
 	@State private var showsSettings = UserDefaults.standard.bool(forKey: "HareShowSettings")
+	/// Only gates first use, and stays set once the member agrees.
+	@AppStorage(AIDataSharingConsent.acknowledgedKey) private var aiConsentAcknowledged = false
+	@State private var showsAIConsent = false
+	@State private var didOfferAIConsent = false
 
 	var body: some View {
 		#if os(iOS)
 			// Use a sheet on iOS: `ChatView` is pushed onto a `NavigationStack` on both compact and
 			// regular widths, and attaching `.inspector` on a pushed screen can break navigation pushes.
-			paneContent
+			consentPresentingContent
 				.sheet(isPresented: $showsSettings) {
 					AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 				}
 		#else
-			paneContent
+			consentPresentingContent
 				.inspector(isPresented: $showsSettings) {
 					AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 						.inspectorColumnWidth(min: 280, ideal: 340, max: 520)
@@ -40,19 +44,30 @@ struct ChatView: View {
 		#endif
 	}
 
-	private var paneContent: some View {
+	private var consentPresentingContent: some View {
 		chatContent
 			#if os(macOS)
 				// Open settings must not squeeze the message field shut.
 				.frame(minWidth: 240)
 			#endif
+			.sheet(isPresented: $showsAIConsent) {
+				AIDataSharingConsentSheet(
+					privacyURL: model.webURL.appending(path: "privacy"),
+					onAccept: {
+						aiConsentAcknowledged = true
+						showsAIConsent = false
+					},
+					onDecline: { showsAIConsent = false }
+				)
+			}
 	}
 
 	private var chatContent: some View {
 		Group {
 			if let session {
 				ChatThread(
-					session: session, agent: agent,
+					session: session, agent: agent, aiConsentAcknowledged: aiConsentAcknowledged,
+					onReviewConsent: { showsAIConsent = true },
 					onShowSettings: { showsSettings.toggle() }
 				)
 				.id(agent.id)
@@ -76,6 +91,7 @@ struct ChatView: View {
 			if let session {
 				noOrganization = false
 				self.session = session
+				offerAIConsentIfNeeded()
 				Task { await model.loadPersona(for: agent.id, refresh: true) }
 				await session.run()
 			} else {
@@ -83,12 +99,52 @@ struct ChatView: View {
 			}
 		}
 	}
+
+	/// Offers the first-use AI data-sharing notice before anything can be sent.
+	private func offerAIConsentIfNeeded() {
+		guard !aiConsentAcknowledged, !didOfferAIConsent else { return }
+		didOfferAIConsent = true
+		showsAIConsent = true
+	}
+}
+
+/// First-use consent before chat messages or voice audio go to third-party AI providers.
+private struct AIDataSharingConsentSheet: View {
+	let privacyURL: URL
+	let onAccept: () -> Void
+	let onDecline: () -> Void
+
+	var body: some View {
+		NavigationStack {
+			List {
+				Section {
+					Text(AIDataSharingConsent.disclosure)
+					Text(AIDataSharingConsent.providerTerms)
+						.foregroundStyle(.secondary)
+					Link("Privacy Policy", destination: privacyURL)
+				} footer: {
+					Text("Chat sending and voice calls stay off until you explicitly agree.")
+				}
+				Section {
+					Button("Agree and Continue") { onAccept() }
+						.buttonStyle(.borderedProminent)
+					Button("Not Now", role: .cancel) { onDecline() }
+				}
+			}
+			.navigationTitle("AI Data Sharing")
+		}
+		#if os(iOS)
+			.presentationDetents([.medium, .large])
+		#endif
+	}
 }
 
 private struct ChatThread: View {
 	private static let bottomAnchorID = "hare-chat-bottom-anchor"
 	@Bindable var session: ChatSession
 	let agent: Agent
+	let aiConsentAcknowledged: Bool
+	let onReviewConsent: () -> Void
 	let onShowSettings: () -> Void
 	@Environment(AppModel.self) private var model
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -163,7 +219,7 @@ private struct ChatThread: View {
 	}
 
 	private var retryAction: RetryAction {
-		RetryAction(isEnabled: session.canRetry) { Task { await session.retry() } }
+		RetryAction(isEnabled: session.canRetry && aiConsentAcknowledged) { Task { await session.retry() } }
 	}
 
 	private func scrollToBottomWithoutAnimation(_ action: () -> Void) {
@@ -183,7 +239,15 @@ private struct ChatThread: View {
 				Color.clear
 					.frame(maxWidth: .infinity, maxHeight: .infinity)
 					.overlay {
-						if !session.isBusy, let error = session.errorText {
+						if !aiConsentAcknowledged {
+							ContentUnavailableView {
+								Label("Chat and Voice Are Off", systemImage: "hand.raised")
+							} description: {
+								Text("Agree to AI data sharing to send messages or start calls.")
+							} actions: {
+								Button("Review", action: onReviewConsent)
+							}
+						} else if !session.isBusy, let error = session.errorText {
 							// With no message there is nothing to retry.
 							ContentUnavailableView(
 								"The Reply Failed", systemImage: "exclamationmark.triangle",
@@ -206,7 +270,7 @@ private struct ChatThread: View {
 											layout: .wrapping
 										) { suggestion in
 											session.draft = suggestion.prompt
-											if session.canSendDraft {
+											if aiConsentAcknowledged, session.canSendDraft {
 												Task { await session.send() }
 											}
 										}
@@ -346,6 +410,15 @@ private struct ChatThread: View {
 								.accessibilityElement(children: .contain)
 								.accessibilityIdentifier("elicitationInlinePrompt")
 							}
+							if !aiConsentAcknowledged {
+								HStack {
+									Label("Chat and Voice Are Off", systemImage: "hand.raised")
+										.foregroundStyle(.secondary)
+									Spacer()
+									Button("Review", action: onReviewConsent)
+								}
+								.font(.callout)
+							}
 							Color.clear
 								.frame(height: 1)
 								.id(Self.bottomAnchorID)
@@ -446,7 +519,7 @@ private struct ChatThread: View {
 					ReadAloudBar { speechReader.stop() }
 						.padding(.horizontal)
 				}
-				ChatComposer(session: session)
+				ChatComposer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
 					.environment(\.skillAutocompleteAgentID, agent.id)
 			}
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
@@ -505,10 +578,11 @@ private struct ChatThread: View {
 				}
 				.duoVisibilityPriority(.high)
 			}
-			// Only agents with voice on (definition and org) take calls.
+			// Only agents with voice on (definition and org) take calls, and only after consent.
 			if session.voiceEnabled {
 				ToolbarItem {
 					CallButton(agent: agent, allowBargeIn: session.voiceInterruptOnSpeech)
+						.disabled(!aiConsentAcknowledged)
 				}
 				.duoVisibilityPriority(.high)
 			}

@@ -21,7 +21,7 @@ capture() {
 	osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $dark"
 	"$APP/Contents/MacOS/Hare" \
 		-HareStubData YES -HareStubActivity sample -HareStubThread YES -HareStubMcpServers YES \
-		-ApplePersistenceIgnoreState YES \
+		-HareAIDataSharingAcknowledged YES -ApplePersistenceIgnoreState YES \
 		-AppleLanguages "(en)" -AppleLocale en_US "$@" >"$WORK/app.log" 2>&1 &
 	local pid=$!
 	sleep 8

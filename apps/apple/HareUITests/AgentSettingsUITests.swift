@@ -2,10 +2,11 @@ import XCTest
 
 /// The agent settings sheet: unsaved edits, read-only access, the MCP servers editor, connected apps and memory.
 final class AgentSettingsUITests: XCTestCase {
+	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
 	@MainActor
 	func testDoneAsksBeforeDiscardingUnsavedChanges() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -34,7 +35,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testEssentialsComeFirstAndAdvancedSettingsStayReachable() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -61,7 +62,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testMcpServerCanBeAddedAndSaved() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -92,7 +93,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testVoiceModelCanBePickedOrTypedIn() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -117,7 +118,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testConnectedAppsShowEachStateAndItsAction() throws {
-		let app = launchSignedInApp(extraArguments: ["-HareStubMcpServers", "YES"])
+		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -152,7 +153,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testConnectedAppRetryRecoversAndFailuresAreShown() throws {
-		let app = launchSignedInApp(extraArguments: ["-HareStubMcpServers", "YES"])
+		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -181,7 +182,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testMcpCatalogOpensFromSettings() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -198,7 +199,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testMemorySavesFromChatSettings() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -218,7 +219,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testMemberSeesSettingsReadOnly() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
