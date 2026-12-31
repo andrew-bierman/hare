@@ -356,39 +356,45 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 		}
 	}
 
-	// No in-flight cache: a promise created by a request that ended before it settled can
-	// never settle on Workers, so a later request awaiting a cached one would throw. Each
-	// call runs its own create; a concurrent duplicate hits ORGANIZATION_ALREADY_EXISTS.
+	const personalOrgsInFlight = new Map<string, Promise<void>>()
 	const createPersonalOrg = async (user: { id: string; name: string }) => {
-		const slug = `personal-${user.id.toLowerCase()}`
-		const create = (orgSlug: string) =>
-			auth.api.createOrganization({
-				body: {
-					userId: user.id,
-					name: user.name || 'Personal',
-					slug: orgSlug,
-					metadata: { personal: true },
-				},
-			})
-		try {
-			await create(slug)
-		} catch (error) {
-			if (
-				error instanceof APIError &&
-				error.body &&
-				'code' in error.body &&
-				error.body.code === 'ORGANIZATION_ALREADY_EXISTS'
-			) {
-				// They may have handed their personal org to someone else and left it.
-				const membership = await db.query.member.findFirst({
-					columns: { id: true },
-					where: (m, { eq }) => eq(m.userId, user.id),
+		const existing = personalOrgsInFlight.get(user.id)
+		if (existing) return existing
+		const run = (async () => {
+			const slug = `personal-${user.id.toLowerCase()}`
+			const create = (orgSlug: string) =>
+				auth.api.createOrganization({
+					body: {
+						userId: user.id,
+						name: user.name || 'Personal',
+						slug: orgSlug,
+						metadata: { personal: true },
+					},
 				})
-				if (!membership) await create(`${slug}-${crypto.randomUUID().slice(0, 8)}`)
-				return
+			try {
+				await create(slug)
+			} catch (error) {
+				if (
+					error instanceof APIError &&
+					error.body &&
+					'code' in error.body &&
+					error.body.code === 'ORGANIZATION_ALREADY_EXISTS'
+				) {
+					// They may have handed their personal org to someone else and left it.
+					const membership = await db.query.member.findFirst({
+						columns: { id: true },
+						where: (m, { eq }) => eq(m.userId, user.id),
+					})
+					if (!membership) await create(`${slug}-${crypto.randomUUID().slice(0, 8)}`)
+					return
+				}
+				throw error
+			} finally {
+				personalOrgsInFlight.delete(user.id)
 			}
-			throw error
-		}
+		})()
+		personalOrgsInFlight.set(user.id, run)
+		return run
 	}
 
 	const auth = betterAuth({
