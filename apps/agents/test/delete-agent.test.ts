@@ -1,5 +1,5 @@
 // Destroying an agent's Durable Object instances: every member's instance, via the SDK's destroy().
-import { exports } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { seedAgent, seedMember } from './helpers'
 
@@ -18,6 +18,24 @@ describe('destroyAgentInstances', () => {
 			result: { destroyed: 2 },
 		})
 		expect(otherId).not.toBe(agentId)
+	})
+
+	it('destroys a former member instance recorded only in the ledger', async () => {
+		const agentId = await seedAgent()
+		await seedMember({ orgId: 'org-1', userId: 'user-2', role: 'member' })
+		// A charge by user-2, then removal: only the member row goes, the instance stays.
+		await env.DB.prepare(
+			"insert into ledger_entries (id, organization_id, kind, micro_usd, ref, agent_id, user_id) values (?, 'org-1', 'charge', -100, ?, ?, ?)",
+		)
+			.bind(crypto.randomUUID(), `former:${crypto.randomUUID()}`, agentId, 'user-2')
+			.run()
+		await env.DB.prepare(
+			"delete from member where organization_id = 'org-1' and user_id = 'user-2'",
+		).run()
+		expect(await exports.default.destroyAgentInstances({ orgId: 'org-1', agentId })).toEqual({
+			ok: true,
+			result: { destroyed: 2 },
+		})
 	})
 
 	it('refuses an agent that is not in the org', async () => {
