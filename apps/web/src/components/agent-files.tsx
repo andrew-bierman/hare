@@ -77,7 +77,7 @@ const AgentFileRow = memo(function AgentFileRow({
 	const capability = useMemo(() => getFilePreviewCapability(file), [file])
 	return (
 		<li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
-			<div className="min-w-0 flex-1 space-y-1">
+			<div className="min-w-0 flex-1 basis-56 space-y-1">
 				<div className="flex flex-wrap items-center gap-2">
 					<span className="truncate font-medium">{file.filename}</span>
 					<Badge variant="outline" className="text-[11px]">

@@ -87,10 +87,11 @@ export function ComposerAttachmentsHeader({ disabled }: { disabled?: boolean }) 
 	if (attachments.files.length === 0) return null
 	return (
 		<PromptInputHeader>
-			<Attachments variant="inline">
+			<Attachments variant="inline" className="min-w-0 max-w-full">
 				{attachments.files.map((attachment) => (
 					<Attachment
 						key={attachment.id}
+						className="min-w-0 max-w-full"
 						data={attachment}
 						onRemove={disabled ? undefined : () => attachments.remove(attachment.id)}
 					>
@@ -98,7 +99,7 @@ export function ComposerAttachmentsHeader({ disabled }: { disabled?: boolean }) 
 							fallbackIcon={fileIconFor(attachment.mediaType, attachment.filename)}
 						/>
 						<AttachmentInfo />
-						<AttachmentRemove disabled={disabled} />
+						<AttachmentRemove className="shrink-0" disabled={disabled} />
 					</Attachment>
 				))}
 			</Attachments>
@@ -137,7 +138,7 @@ function ImageAttachmentCard({
 	const downloadHref = fileDownloadUrl(part.url)
 
 	return (
-		<div className="group relative overflow-hidden rounded-lg border bg-background">
+		<div className="group relative max-w-64 overflow-hidden rounded-lg border bg-background">
 			{failed || !part.url ? (
 				<div className="flex h-28 w-44 flex-col items-center justify-center gap-1 bg-muted/40 p-3 text-muted-foreground text-xs">
 					<ImageIcon className="size-5" />

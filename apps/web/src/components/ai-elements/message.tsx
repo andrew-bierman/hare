@@ -271,8 +271,8 @@ export const MessageResponse = memo(
 		return (
 			<Streamdown
 				className={cn(
-					// A quote holding one long unbroken token wraps instead of being clipped.
-					'size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_blockquote]:[overflow-wrap:anywhere]',
+					// Text holding one long unbroken token wraps instead of being clipped.
+					'size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_:is(p,li,blockquote,h1,h2,h3,h4)]:wrap-anywhere',
 					className,
 				)}
 				plugins={pluginsProp ?? lazyPlugins}
