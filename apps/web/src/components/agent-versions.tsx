@@ -48,7 +48,7 @@ export function AgentVersions({
 								<p className="flex flex-wrap items-center gap-2">
 									<span className="font-medium">Version {version.number}</span>
 									{version.active && <Badge variant="secondary">Current</Badge>}
-									<span className="text-muted-foreground text-xs">
+									<span className="min-w-0 wrap-anywhere text-muted-foreground text-xs">
 										<LocalDateTime value={version.createdAt} />
 										{version.createdBy && ` · ${version.createdBy}`}
 									</span>
