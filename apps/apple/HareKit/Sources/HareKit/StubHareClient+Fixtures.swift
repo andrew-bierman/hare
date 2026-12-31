@@ -107,6 +107,42 @@ extension StubHareClient {
 		]),
 	]
 
+	/// A finished background task result message, for `-HareShowTasks YES`.
+	public static let sampleTaskResultMessage = UIMessage(
+		id: "stub-task-1", role: .user,
+		metadata: ["source": "task", "name": "Research helper", "status": "completed"],
+		parts: [["type": "text", "text": """
+			Background task "Research helper" finished:
+
+			Found 3 matching release notes and summarized the breaking changes for iOS and macOS.
+			"""]])
+
+	/// A running sub-agent frame with progress, for `-HareShowTasks YES`.
+	public static let sampleRunningSubAgentFrame: JSONValue = [
+		"type": "agent-tool-event",
+		"parentToolCallId": "call-1",
+		"event": [
+			"kind": "started",
+			"runId": "stub-run-1",
+			"agentType": "Docs lookup",
+			"display": ["name": "Docs lookup"],
+		],
+	]
+
+	/// A progress update for `sampleRunningSubAgentFrame`.
+	public static let sampleRunningSubAgentProgressFrame: JSONValue = [
+		"type": "agent-tool-event",
+		"parentToolCallId": "call-1",
+		"event": [
+			"kind": "chunk",
+			"runId": "stub-run-1",
+			"body": .string(JSONValue.object([
+				"type": "data-agent-progress",
+				"data": ["phase": "Reading", "message": "Release notes (2 of 5)", "fraction": 0.4],
+			]).jsonString),
+		],
+	]
+
 	/// A tall multi-screen thread with markdown, lists, code and tool cards for bottom-anchor scroll tests.
 	public static let longSampleThread: [UIMessage] = {
 		var result: [UIMessage] = [

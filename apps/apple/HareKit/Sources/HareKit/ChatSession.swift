@@ -168,6 +168,9 @@ public final class ChatSession {
 		activeRequestID != nil || !openRequests.isEmpty
 	}
 
+	/// Sub-agent runs still working, in start order: shown at the end of the thread, with Stop.
+	public var runningSubAgentRuns: [SubAgentRun] { subAgents.runningRuns }
+
 	/// The thread to draw: paged-in older messages ahead of the live window, the reply in progress ahead
 	/// of the messages queued behind it.
 	public var shown: [UIMessage] {

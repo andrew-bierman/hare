@@ -92,12 +92,11 @@ final class SplitViewUITests: XCTestCase {
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)
-		let needYou = app.buttons["3 Connected Apps Need You"].firstMatch
-		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
-		select(needYou)
+		select(chatMoreItem("3 Connected Apps Need You", in: app))
+		// A ready server's controls are a menu, which a Mac does not expose as a button.
 		XCTAssertTrue(
-			app.buttons["mcpServer.github.restart"].waitForExistence(timeout: 10),
-			"A ready server should offer Restart")
+			app.descendants(matching: .any)["mcpServer.github.restart"].firstMatch.waitForExistence(timeout: 10),
+			"A ready server should offer its controls")
 		XCTAssertTrue(app.buttons["mcpServer.linear.connect"].exists, "A server awaiting sign-in should offer Connect")
 	}
 
@@ -141,9 +140,7 @@ final class SplitViewUITests: XCTestCase {
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)
-		let settings = app.buttons["Settings"].firstMatch
-		XCTAssertTrue(settings.waitForExistence(timeout: 8), "Chat should offer Settings")
-		select(settings)
+		select(chatMoreItem("Settings", in: app))
 		let tools = settingsPage("Tools", in: app)
 		XCTAssertTrue(tools.waitForExistence(timeout: 10), "Settings should load their pages")
 		let save = app.buttons["Save"].firstMatch
@@ -204,7 +201,7 @@ private func openAgentBesideList(
 		XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name) should be listed", file: file, line: line)
 		select(row)
 		// A Mac window keeps the list's title, so the empty thread says whose chat this is.
-		let opened = app.staticTexts["Start Talking to \(name)"]
+		let opened = app.staticTexts["Say hi to \(name)"]
 		XCTAssertTrue(opened.waitForExistence(timeout: 10), "\(name)'s chat should open", file: file, line: line)
 	#else
 		select(sidebarItem("Agents", in: app))

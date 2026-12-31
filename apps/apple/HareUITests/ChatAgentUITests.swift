@@ -107,9 +107,10 @@ final class ChatAgentUITests: XCTestCase {
 		openAgentChat(named: "Assistant", in: app)
 		let bar = app.navigationBars["Assistant"]
 		// The servers have loaded, so a banner would be showing by now.
+		let attention = bar.buttons["chatMoreMenu"]
 		XCTAssertTrue(
-			bar.buttons["3 Connected Apps Need You"].waitForExistence(timeout: 8),
-			"The navigation bar should say which apps need the member")
+			waitForLabel("More, needs attention", of: attention),
+			"The More menu should flag that something needs the member")
 		assertNoConnectedAppsBanner(in: app)
 
 		let composer = waitForMessageComposer(in: app)
@@ -124,6 +125,27 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertLessThanOrEqual(
 			thread.frame.minY, bar.frame.maxY + 1, "The thread should start at the navigation bar, with no bar between")
 		assertNoConnectedAppsBanner(in: app)
+	}
+
+	/// Running tasks and finished results are rows in the thread; Stop ends a task where it shows.
+	@MainActor
+	func testRunningTaskStopsFromTheThread() throws {
+		let app = launchSignedInApp(
+			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareShowTasks", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		XCTAssertTrue(
+			app.scrollViews.descendants(matching: .any)["Research helper finished"].firstMatch
+				.waitForExistence(timeout: 8),
+			"The finished task should show as a result card")
+		let stop = app.scrollViews.buttons["runningTaskStop.stub-run-1"]
+		XCTAssertTrue(stop.waitForExistence(timeout: 8), "The running task should offer Stop inside the thread")
+		XCTAssertTrue(waitForEnabled(stop))
+		stop.tap()
+		XCTAssertTrue(waitForDisappearance(of: stop), "A stopped task should leave the running rows")
 	}
 
 	/// Retry sits under the message whose turn failed. A reply that worked only offers it in its context menu.
@@ -184,8 +206,11 @@ final class ChatAgentUITests: XCTestCase {
 		openAgentsTab(in: app)
 		openAgentChat(named: "Assistant", in: app)
 
-		let settingsButton = app.navigationBars["Assistant"].buttons["Settings"]
-		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "Chat should expose the Settings action")
+		let chatMore = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
+		XCTAssertTrue(chatMore.waitForExistence(timeout: 8), "Chat should expose the More menu")
+		chatMore.tap()
+		let settingsButton = app.buttons["Settings"]
+		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "More menu should expose the Settings action")
 		settingsButton.tap()
 
 		let settingsNav = app.navigationBars["Assistant Settings"]
@@ -322,4 +347,10 @@ final class ChatAgentUITests: XCTestCase {
 		let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
 		start.press(forDuration: 0.02, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0)
 	}
+}
+
+@MainActor
+private func waitForLabel(_ label: String, of element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
+	let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+	return XCTWaiter.wait(for: [matches], timeout: timeout) == .completed
 }

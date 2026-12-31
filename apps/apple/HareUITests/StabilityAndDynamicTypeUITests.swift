@@ -15,9 +15,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 		openAgentChat(named: "Assistant", in: app)
 
 		// Open and close AgentSettingsView sheet cleanly.
-		let settingsButton = app.buttons["Settings"].firstMatch
-		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8))
-		select(settingsButton)
+		select(chatMoreItem("Settings", in: app))
 		let settingsTitle = app.navigationBars["Assistant"].firstMatch
 		XCTAssertTrue(settingsTitle.waitForExistence(timeout: 8))
 		let doneButton = app.buttons["Done"].firstMatch
@@ -25,9 +23,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 		select(doneButton)
 
 		// Open and close MCP Apps sheet cleanly, then verify composer remains interactive.
-		let needYou = app.buttons["3 Connected Apps Need You"].firstMatch
-		XCTAssertTrue(needYou.waitForExistence(timeout: 8))
-		select(needYou)
+		select(chatMoreItem("3 Connected Apps Need You", in: app))
 		let mcpApps = app.navigationBars["MCP Apps"]
 		XCTAssertTrue(mcpApps.waitForExistence(timeout: 8))
 		select(mcpApps.buttons["Done"])

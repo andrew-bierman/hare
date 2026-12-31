@@ -330,6 +330,7 @@ struct AgentSettingsView: View {
 	/// Saves, then rereads the connected apps: the new version may add or remove some.
 	private func save(_ model: SpecSettingsModel) async {
 		await model.save()
+		await app.loadPersona(for: agent.id, refresh: true)
 		if model.saveError == nil {
 			saveSuccessCount += 1
 			await session?.refreshMcpServers()

@@ -168,6 +168,11 @@ extension ChatSession {
 		_ = try await call("cancelAsyncTool", [.string(handleId)])
 	}
 
+	/// Stops a sub-agent run this instance started (`cancelTask` RPC, as the web chat's Stop).
+	public func cancelTask(runId: String) async throws {
+		_ = try await call("cancelTask", [.string(runId)])
+	}
+
 	/// Loads persisted background tool runs for this thread (`listAsyncTools` RPC).
 	public func loadAsyncTools() async {
 		guard let result = try? await call("listAsyncTools", [.number(50)]),

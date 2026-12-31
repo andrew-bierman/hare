@@ -200,11 +200,11 @@ struct AgentRow: View, Equatable {
 
 	var body: some View {
 		HStack(spacing: HareSpacing.md) {
-			Image(systemName: agent.status == .active ? "person.crop.circle" : "pause.circle")
-				.font(HareTypography.title3)
-				.foregroundStyle(agent.status == .active ? HareColors.accent : HareColors.secondaryLabel)
-				.frame(width: iconWidth)
-				.accessibilityHidden(true)
+			AgentPersonaView(
+				agentID: agent.id,
+				state: agent.status == .suspended ? .asleep : .idle,
+				size: max(28, iconWidth + 4)
+			)
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				HStack(spacing: HareSpacing.xs) {
 					Text(agent.name)

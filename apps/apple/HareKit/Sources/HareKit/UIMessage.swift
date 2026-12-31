@@ -78,6 +78,60 @@ public struct UIMessage: Identifiable, Hashable, Sendable, Codable {
 	public var uiParts: [UIPart] {
 		parts.map(UIPart.init)
 	}
+
+	/// The background task this message carries the result of, when `metadata.source` is `"task"`
+	/// (see `onTaskFinished` in hare-chat). Such a message is a result card, not something typed.
+	public var taskResult: TaskResult? {
+		guard metadata?["source"]?.string == "task",
+			let name = metadata?["name"]?.string, !name.isEmpty,
+			let status = metadata?["status"]?.string.flatMap(TaskResult.Status.init(rawValue:))
+		else { return nil }
+		return TaskResult(name: name, status: status)
+	}
+
+	/// Whether the member typed this message, for scrolling: a task result is stored with role `user`
+	/// but was not typed, so it must not pull the thread to the bottom.
+	public var countsAsUserMessage: Bool {
+		role == .user && taskResult == nil
+	}
+}
+
+/// A finished background task, as `onTaskFinished` tags its result message.
+public struct TaskResult: Hashable, Sendable {
+	public enum Status: String, Hashable, Sendable {
+		case completed, error, aborted, interrupted
+	}
+
+	public let name: String
+	public let status: Status
+
+	public init(name: String, status: Status) {
+		self.name = name
+		self.status = status
+	}
+
+	/// Failed results open by default; the others stay collapsed until expanded.
+	public var isFailed: Bool { status == .error || status == .interrupted }
+
+	/// The outcome word the web card uses: finished, stopped or failed.
+	public var outcome: String {
+		switch status {
+		case .completed: "finished"
+		case .aborted: "stopped"
+		case .error, .interrupted: "failed"
+		}
+	}
+
+	public var title: String { "\(name) \(outcome)" }
+
+	/// The card body: the text after the first blank-line paragraph (the line the model reads,
+	/// such as `Background task ... finished:`), or the whole text when there is only one paragraph.
+	public func body(from text: String) -> String {
+		let paragraphs = text.components(separatedBy: "\n\n")
+		guard paragraphs.count > 1 else { return text }
+		let rest = paragraphs.dropFirst().joined(separator: "\n\n")
+		return rest.isEmpty ? text : rest
+	}
 }
 
 /// A message part as the chat shows it. Anything unrecognized is `.unknown` with its raw JSON, never dropped.
