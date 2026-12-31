@@ -193,7 +193,14 @@ func revealSearchField(_ prompt: String, in app: XCUIApplication, timeout: TimeI
 /// Taps the "Agents" tab and waits for its list screen.
 @MainActor
 func openAgentsTab(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-	openTab("Agents", in: app, file: file, line: line)
+	// Regular-width shells (iPad, Mac) show Agents in the sidebar, not a tab bar.
+	if !app.tabBars.buttons["Agents"].exists {
+		let item = sidebarItem("Agents", in: app)
+		XCTAssertTrue(item.exists, "Agents sidebar item should exist", file: file, line: line)
+		item.tap()
+	} else {
+		openTab("Agents", in: app, file: file, line: line)
+	}
 	XCTAssertTrue(
 		app.staticTexts["Assistant"].waitForExistence(timeout: 10),
 		"Agents tab should load the agent rows",

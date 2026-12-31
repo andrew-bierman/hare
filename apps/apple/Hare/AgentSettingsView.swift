@@ -348,7 +348,7 @@ private struct MemorySheet: View {
 
 	var body: some View {
 		NavigationStack {
-			AgentMemoryEditorForm(session: session, enabled: enabled, maxTokens: maxTokens)
+			AgentMemoryEditorForm(session: session, enabled: enabled, maxTokens: maxTokens, showsToolbarSave: true)
 				.navigationTitle("Your Memory")
 				.toolbar {
 					ToolbarItem(placement: .cancellationAction) {

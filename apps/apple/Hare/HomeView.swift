@@ -154,7 +154,6 @@ struct HomeView: View {
 				) {
 					Task { await model.loadActivity() }
 				}
-				.accessibilityIdentifier("activityUnavailable")
 			}
 		}
 		if let activity = model.activity {
@@ -184,6 +183,7 @@ struct HomeView: View {
 					AgentRow(agent: agent)
 						.equatable()
 				}
+				.accessibilityLabel(agent.name)
 				.agentActions(
 					agent,
 					settings: $settingsAgent,
