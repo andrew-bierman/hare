@@ -1,7 +1,6 @@
 import type { UIMessage } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 import {
-	awaitingOutput,
 	chatBusy,
 	chatErrorKind,
 	chatErrorText,
@@ -46,20 +45,6 @@ describe('chat view', () => {
 		])
 	})
 
-	it('shows the working indicator until the reply has output, and again after a tool returns', () => {
-		expect(awaitingOutput(msg('u'))).toBe(true)
-		expect(awaitingOutput(msg('a', 'assistant', [{ type: 'step-start' }]))).toBe(true)
-		expect(awaitingOutput(msg('a', 'assistant', [{ type: 'text', text: 'hi' }]))).toBe(false)
-		const tool = {
-			type: 'tool-search',
-			toolCallId: 't',
-			state: 'output-available',
-			input: {},
-			output: {},
-		} as UIMessage['parts'][number]
-		expect(awaitingOutput(msg('a', 'assistant', [tool]))).toBe(true)
-	})
-
 	it('reads queued ids from message frames only', () => {
 		const frame = JSON.stringify({ type: 'cf_agent_chat_messages', queuedMessageIds: ['q1', 2] })
 		expect(queuedIdsFromFrame(frame)).toEqual(['q1'])
@@ -82,11 +67,9 @@ describe('chat view', () => {
 		expect(chatErrorText('429 Too Many Requests')).toContain('Too many requests')
 		expect(chatErrorText('502 Bad Gateway from AI Gateway')).toContain('AI service')
 		expect(chatErrorText('unexpected internal bug')).toBe(
-			'Something went wrong on our side. Try again in a moment.',
+			'Something went wrong. Try again in a moment.',
 		)
-		expect(chatErrorText(undefined)).toBe(
-			'Something went wrong on our side. Try again in a moment.',
-		)
+		expect(chatErrorText(undefined)).toBe('Something went wrong. Try again in a moment.')
 		expect(chatErrorKind('WebSocket closed mid-stream')).toBe('connection')
 		expect(chatErrorKind('cf-aig-request-timeout: 408 Request Timeout')).toBe('timeout')
 		expect(chatErrorKind('429 Too Many Requests')).toBe('rate-limit')

@@ -36,6 +36,7 @@ test('every template creates an agent, and the dialog works on a phone', async (
 	await expect(dialog.getByRole('button', { name: 'Create agent' })).toBeInViewport()
 	await scrollUntilVisible(page, options.last(), options.first())
 	// The model picker lists the catalog (seeded as the hourly refresh writes it), never an empty list.
+	await dialog.getByRole('button', { name: 'Advanced' }).click()
 	await dialog.getByRole('combobox').click()
 	await expect(page.getByRole('option').first()).toBeVisible()
 	await page.keyboard.press('Escape')

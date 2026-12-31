@@ -53,7 +53,7 @@ const statusLabels: Record<ToolPart['state'], string> = {
 const statusIcons: Record<ToolPart['state'], ReactNode> = {
 	'approval-requested': <ClockIcon className="size-4 text-yellow-600" />,
 	'approval-responded': <CheckCircleIcon className="size-4 text-blue-600" />,
-	'input-available': <ClockIcon className="size-4 animate-pulse" />,
+	'input-available': <ClockIcon className="size-4" />,
 	'input-streaming': <CircleIcon className="size-4" />,
 	'output-available': <CheckCircleIcon className="size-4 text-green-600" />,
 	'output-denied': <XCircleIcon className="size-4 text-orange-600" />,
@@ -145,10 +145,10 @@ export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutpu
 			<div
 				className={cn(
 					'overflow-x-auto rounded-md text-xs [&_table]:w-full',
-					errorText ? 'bg-destructive/10 text-destructive' : 'bg-muted/50 text-foreground',
+					errorText ? 'bg-destructive/10 p-2 text-destructive' : 'bg-muted/50 text-foreground',
 				)}
 			>
-				{errorText && <div>{errorText}</div>}
+				{errorText && <div className="font-mono text-xs wrap-anywhere">{errorText}</div>}
 				{Output}
 			</div>
 		</div>

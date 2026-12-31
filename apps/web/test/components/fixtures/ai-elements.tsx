@@ -169,6 +169,8 @@ const citation = () => (
 	</p>
 )
 
+const LOOK = { color: 'indigo' } as const
+
 export const fixtures: Fixture[] = [
 	{
 		file: 'ai-elements/attachments.tsx',
@@ -247,12 +249,24 @@ export const fixtures: Fixture[] = [
 	},
 	{
 		file: 'ai-elements/conversation.tsx',
-		render: () => <ChatEmptyState agentName={LONG_NAME} onSelectStarter={() => {}} />,
+		render: () => <ChatEmptyState
+ agentName={LONG_NAME}
+ description={LONG_SENTENCE}
+ look={LOOK}
+ state="idle"
+ onSelectStarter={() => {}}
+ />,
 		ready: LONG_NAME,
 	},
 	{
 		file: 'ai-elements/suggestion.tsx',
-		render: () => <ChatEmptyState agentName={SPACED_NAME} onSelectStarter={() => {}} />,
+		render: () => <ChatEmptyState
+ agentName={SPACED_NAME}
+ description={LONG_SENTENCE}
+ look={LOOK}
+ state="idle"
+ onSelectStarter={() => {}}
+ />,
 		ready: 'What tools do you have?',
 	},
 	{

@@ -1,213 +1,308 @@
 'use client'
 
-import { motion, useReducedMotion } from 'motion/react'
-import { type ComponentProps, memo, useId } from 'react'
+// The AI Elements Persona from its registry (https://elements.ai-sdk.dev/api/registry/persona.json),
+// Apache-2.0. Changes are marked HARE PATCH: a `color` and a `still` prop, and the Rive runtime (MIT)
+// served from our own build instead of a public CDN.
+//
+// The .riv files below have no published licence (vercel/ai-elements#471), so they are loaded from
+// upstream's own URLs and are not copied into this repository.
+
 import { cn } from '@/lib/utils'
+import type { RiveParameters } from '@rive-app/react-webgl2'
+import {
+	useRive,
+	useStateMachineInput,
+	useViewModel,
+	useViewModelInstance,
+	useViewModelInstanceColor,
+	RuntimeLoader,
+} from '@rive-app/react-webgl2'
+import riveWasmUrl from '@rive-app/webgl2/rive.wasm?url'
+import type { FC, ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+
+// Delays Rive initialization by one frame so that React Strict Mode's
+// immediate unmount cycle never creates a WebGL2 context. Only the
+// second (real) mount will initialise, avoiding context exhaustion.
+const useStrictModeSafeInit = () => {
+	const [ready, setReady] = useState(false)
+
+	useEffect(() => {
+		const id = requestAnimationFrame(() => setReady(true))
+		return () => {
+			cancelAnimationFrame(id)
+			setReady(false)
+		}
+	}, [])
+
+	return ready
+}
 
 export type PersonaState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'asleep'
 
-export type PersonaVariant = 'obsidian' | 'mana' | 'opal' | 'halo' | 'glint' | 'command'
-
-export type PersonaProps = Omit<ComponentProps<'div'>, 'children'> & {
-	state?: PersonaState
-	variant?: PersonaVariant
+interface PersonaProps {
+	color?: [number, number, number] // HARE PATCH
+	still?: boolean // HARE PATCH
+	state: PersonaState
+	onLoad?: RiveParameters['onLoad']
+	onLoadError?: RiveParameters['onLoadError']
+	onReady?: () => void
+	onPause?: RiveParameters['onPause']
+	onPlay?: RiveParameters['onPlay']
+	onStop?: RiveParameters['onStop']
+	className?: string
+	variant?: keyof typeof sources
 }
 
-interface VariantPalette {
-	coreFrom: string
-	coreVia: string
-	coreTo: string
-	ring: string
-	glow: string
-}
+// The state machine name is always 'default' for Elements AI visuals
+RuntimeLoader.setWasmUrl(riveWasmUrl) // HARE PATCH
 
-const VARIANT_PALETTES: Record<PersonaVariant, VariantPalette> = {
-	obsidian: {
-		coreFrom: '#e2e8f0',
-		coreVia: '#64748b',
-		coreTo: '#0f172a',
-		ring: '#94a3b8',
-		glow: 'rgba(148, 163, 184, 0.35)',
-	},
-	mana: {
-		coreFrom: '#c4b5fd',
-		coreVia: '#6366f1',
-		coreTo: '#1e1b4b',
-		ring: '#818cf8',
-		glow: 'rgba(99, 102, 241, 0.42)',
-	},
-	opal: {
-		coreFrom: '#fbcfe8',
-		coreVia: '#5eead4',
-		coreTo: '#134e4a',
-		ring: '#67e8f9',
-		glow: 'rgba(94, 234, 212, 0.38)',
-	},
-	halo: {
-		coreFrom: '#fef08a',
-		coreVia: '#f59e0b',
-		coreTo: '#451a03',
-		ring: '#fbbf24',
-		glow: 'rgba(245, 158, 11, 0.4)',
+const stateMachine = 'default'
+
+const sources = {
+	command: {
+		dynamicColor: true,
+		hasModel: true,
+		source: 'https://ejiidnob33g9ap1r.public.blob.vercel-storage.com/command-2.0.riv',
 	},
 	glint: {
-		coreFrom: '#a7f3d0',
-		coreVia: '#10b981',
-		coreTo: '#064e3b',
-		ring: '#34d399',
-		glow: 'rgba(16, 185, 129, 0.4)',
+		dynamicColor: true,
+		hasModel: true,
+		source: 'https://ejiidnob33g9ap1r.public.blob.vercel-storage.com/glint-2.0.riv',
 	},
-	command: {
-		coreFrom: '#93c5fd',
-		coreVia: '#2563eb',
-		coreTo: '#0f172a',
-		ring: '#60a5fa',
-		glow: 'rgba(59, 130, 246, 0.4)',
+	halo: {
+		dynamicColor: true,
+		hasModel: true,
+		source: 'https://ejiidnob33g9ap1r.public.blob.vercel-storage.com/halo-2.0.riv',
+	},
+	mana: {
+		dynamicColor: false,
+		hasModel: true,
+		source: 'https://ejiidnob33g9ap1r.public.blob.vercel-storage.com/mana-2.0.riv',
+	},
+	obsidian: {
+		dynamicColor: true,
+		hasModel: true,
+		source: 'https://ejiidnob33g9ap1r.public.blob.vercel-storage.com/obsidian-2.0.riv',
+	},
+	opal: {
+		dynamicColor: false,
+		hasModel: false,
+		source: 'https://ejiidnob33g9ap1r.public.blob.vercel-storage.com/orb-1.2.riv',
 	},
 }
 
-const STATE_LABELS: Record<PersonaState, string> = {
-	idle: 'Idle',
-	listening: 'Listening',
-	thinking: 'Thinking',
-	speaking: 'Speaking',
-	asleep: 'Asleep',
+const getCurrentTheme = (): 'light' | 'dark' => {
+	if (typeof window !== 'undefined') {
+		if (document.documentElement.classList.contains('dark')) {
+			return 'dark'
+		}
+		if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+			return 'dark'
+		}
+	}
+	return 'light'
 }
 
-const PersonaComponent = ({
-	state = 'idle',
-	variant = 'obsidian',
-	className,
-	'aria-label': ariaLabel,
-	...props
-}: PersonaProps) => {
-	const shouldReduceMotion = useReducedMotion()
-	const gradientId = useId()
-	const palette = VARIANT_PALETTES[variant]
-	const isAsleep = state === 'asleep'
-	const animateMotion = !shouldReduceMotion && !isAsleep
+const useTheme = (enabled: boolean) => {
+	const [theme, setTheme] = useState<'light' | 'dark'>(getCurrentTheme)
 
-	const coreAnimate = (() => {
-		if (!animateMotion) {
-			return { scale: isAsleep ? 0.88 : 1, opacity: isAsleep ? 0.5 : 1 }
+	useEffect(() => {
+		// Skip if not enabled (avoids unnecessary observers for non-dynamic-color variants)
+		if (!enabled) {
+			return
 		}
-		switch (state) {
-			case 'idle':
-				return { scale: [1, 1.04, 1], opacity: 1 }
-			case 'listening':
-				return { scale: [1, 1.08, 0.98, 1], opacity: 1 }
-			case 'thinking':
-				return { scale: [0.96, 1.05, 0.96], opacity: 1 }
-			case 'speaking':
-				return { scale: [1, 1.15, 0.95, 1.12, 1], opacity: 1 }
+
+		// Watch for classList changes
+		const observer = new MutationObserver(() => {
+			setTheme(getCurrentTheme())
+		})
+
+		observer.observe(document.documentElement, {
+			attributeFilter: ['class'],
+			attributes: true,
+		})
+
+		// Watch for OS-level theme changes
+		let mql: MediaQueryList | null = null
+		const handleMediaChange = () => {
+			setTheme(getCurrentTheme())
 		}
-	})()
 
-	const coreTransition = (() => {
-		if (!animateMotion) return { duration: 0.2 }
-		switch (state) {
-			case 'idle':
-				return { duration: 3.6, ease: 'easeInOut' as const, repeat: Number.POSITIVE_INFINITY }
-			case 'listening':
-				return { duration: 1.8, ease: 'easeInOut' as const, repeat: Number.POSITIVE_INFINITY }
-			case 'thinking':
-				return { duration: 1.4, ease: 'easeInOut' as const, repeat: Number.POSITIVE_INFINITY }
-			case 'speaking':
-				return { duration: 0.95, ease: 'easeInOut' as const, repeat: Number.POSITIVE_INFINITY }
+		if (window.matchMedia) {
+			mql = window.matchMedia('(prefers-color-scheme: dark)')
+			mql.addEventListener('change', handleMediaChange)
 		}
-	})()
 
-	return (
-		<div
-			data-slot="persona"
-			data-state={state}
-			data-variant={variant}
-			role={ariaLabel ? 'img' : undefined}
-			aria-label={ariaLabel}
-			aria-hidden={ariaLabel ? undefined : true}
-			title={ariaLabel ?? STATE_LABELS[state]}
-			className={cn(
-				'relative inline-flex size-10 shrink-0 items-center justify-center select-none',
-				className,
-			)}
-			{...props}
-		>
-			<svg viewBox="0 0 64 64" className="size-full overflow-visible" aria-hidden="true">
-				<defs>
-					<radialGradient id={gradientId} cx="35%" cy="32%" r="68%">
-						<stop offset="0%" stopColor={palette.coreFrom} />
-						<stop offset="52%" stopColor={palette.coreVia} />
-						<stop offset="100%" stopColor={palette.coreTo} />
-					</radialGradient>
-				</defs>
+		return () => {
+			observer.disconnect()
+			if (mql) {
+				mql.removeEventListener('change', handleMediaChange)
+			}
+		}
+	}, [enabled])
 
-				{/* Outer state ring: ripples when listening, pulses when speaking */}
-				{animateMotion && (state === 'listening' || state === 'speaking') && (
-					<motion.circle
-						cx="32"
-						cy="32"
-						r="22"
-						fill="none"
-						stroke={palette.ring}
-						strokeWidth={state === 'speaking' ? 2 : 1.5}
-						initial={{ scale: 0.95, opacity: 0.65 }}
-						animate={{
-							scale: state === 'speaking' ? [0.98, 1.32] : [0.95, 1.28],
-							opacity: [0.65, 0],
-						}}
-						transition={{
-							duration: state === 'speaking' ? 1.0 : 1.6,
-							ease: 'easeOut',
-							repeat: Number.POSITIVE_INFINITY,
-						}}
-						style={{ transformOrigin: '32px 32px' }}
-					/>
-				)}
-
-				{/* Orbital arc: churns while thinking */}
-				{animateMotion && state === 'thinking' && (
-					<motion.circle
-						cx="32"
-						cy="32"
-						r="25"
-						fill="none"
-						stroke={palette.ring}
-						strokeWidth="2"
-						strokeLinecap="round"
-						strokeDasharray="34 124"
-						animate={{ rotate: 360 }}
-						transition={{
-							duration: 1.4,
-							ease: 'linear',
-							repeat: Number.POSITIVE_INFINITY,
-						}}
-						style={{ transformOrigin: '32px 32px' }}
-					/>
-				)}
-
-				{/* Ambient halo */}
-				<circle cx="32" cy="32" r="24" fill={palette.glow} opacity={isAsleep ? 0.15 : 0.45} />
-
-				{/* Core orb */}
-				<motion.g
-					animate={coreAnimate}
-					transition={coreTransition}
-					style={{ transformOrigin: '32px 32px' }}
-				>
-					<circle cx="32" cy="32" r="19" fill={`url(#${gradientId})`} />
-					<circle
-						cx="32"
-						cy="32"
-						r="18.5"
-						fill="none"
-						stroke={palette.ring}
-						strokeOpacity={isAsleep ? 0.25 : 0.55}
-						strokeWidth="1"
-					/>
-				</motion.g>
-			</svg>
-		</div>
-	)
+	return theme
 }
 
-export const Persona = memo(PersonaComponent)
+interface PersonaWithModelProps {
+	rive: ReturnType<typeof useRive>['rive']
+	source: (typeof sources)[keyof typeof sources]
+	children: React.ReactNode
+}
+
+const PersonaWithModel = memo(
+	({
+		rive,
+		source,
+		color,
+		children,
+	}: PersonaWithModelProps & { color?: [number, number, number] }) => {
+		const theme = useTheme(source.dynamicColor)
+		const viewModel = useViewModel(rive, { useDefault: true })
+		const viewModelInstance = useViewModelInstance(viewModel, {
+			rive,
+			useDefault: true,
+		})
+		const viewModelInstanceColor = useViewModelInstanceColor('color', viewModelInstance)
+
+		useEffect(() => {
+			if (!(viewModelInstanceColor && source.dynamicColor)) {
+				return
+			}
+
+			const [r, g, b] = color ?? (theme === 'dark' ? [255, 255, 255] : [0, 0, 0]) // HARE PATCH
+			viewModelInstanceColor.setRgb(r, g, b)
+		}, [viewModelInstanceColor, theme, source.dynamicColor, color])
+
+		return children
+	},
+)
+
+PersonaWithModel.displayName = 'PersonaWithModel'
+
+interface PersonaWithoutModelProps {
+	children: ReactNode
+}
+
+const PersonaWithoutModel = memo(({ children }: PersonaWithoutModelProps) => children)
+
+PersonaWithoutModel.displayName = 'PersonaWithoutModel'
+
+export const Persona: FC<PersonaProps> = memo(
+	({
+		variant = 'obsidian',
+		state = 'idle',
+		onLoad,
+		onLoadError,
+		onReady,
+		onPause,
+		onPlay,
+		onStop,
+		className,
+		color,
+		still,
+	}) => {
+		const source = sources[variant]
+
+		if (!source) {
+			throw new Error(`Invalid variant: ${variant}`)
+		}
+
+		// Stabilize callbacks to prevent useRive from reinitializing
+		const callbacksRef = useRef({
+			onLoad,
+			onLoadError,
+			onPause,
+			onPlay,
+			onReady,
+			onStop,
+		})
+
+		useEffect(() => {
+			callbacksRef.current = {
+				onLoad,
+				onLoadError,
+				onPause,
+				onPlay,
+				onReady,
+				onStop,
+			}
+		}, [onLoad, onLoadError, onPause, onPlay, onReady, onStop])
+
+		const stableCallbacks = useMemo(
+			() => ({
+				onLoad: ((loadedRive) =>
+					callbacksRef.current.onLoad?.(loadedRive)) as RiveParameters['onLoad'],
+				onLoadError: ((err) =>
+					callbacksRef.current.onLoadError?.(err)) as RiveParameters['onLoadError'],
+				onPause: ((event) => callbacksRef.current.onPause?.(event)) as RiveParameters['onPause'],
+				onPlay: ((event) => callbacksRef.current.onPlay?.(event)) as RiveParameters['onPlay'],
+				onReady: () => callbacksRef.current.onReady?.(),
+				onStop: ((event) => callbacksRef.current.onStop?.(event)) as RiveParameters['onStop'],
+			}),
+			[],
+		)
+
+		// Delay initialisation by one frame to avoid creating (and leaking)
+		// a WebGL2 context during React Strict Mode's first throw-away mount.
+		const ready = useStrictModeSafeInit()
+
+		const { rive, RiveComponent } = useRive(
+			ready
+				? {
+						autoplay: true,
+						onLoad: stableCallbacks.onLoad,
+						onLoadError: stableCallbacks.onLoadError,
+						onPause: stableCallbacks.onPause,
+						onPlay: stableCallbacks.onPlay,
+						onRiveReady: stableCallbacks.onReady,
+						onStop: stableCallbacks.onStop,
+						src: source.source,
+						stateMachines: stateMachine,
+					}
+				: null,
+		)
+
+		const listeningInput = useStateMachineInput(rive, stateMachine, 'listening')
+		const thinkingInput = useStateMachineInput(rive, stateMachine, 'thinking')
+		const speakingInput = useStateMachineInput(rive, stateMachine, 'speaking')
+		const asleepInput = useStateMachineInput(rive, stateMachine, 'asleep')
+
+		// Rive state machine inputs are mutable objects that must be set via direct
+		// property assignment — this is the intended Rive API, not a React anti-pattern.
+		useEffect(() => {
+			if (listeningInput) {
+				listeningInput.value = state === 'listening'
+			}
+			if (thinkingInput) {
+				thinkingInput.value = state === 'thinking'
+			}
+			if (speakingInput) {
+				speakingInput.value = state === 'speaking'
+			}
+			if (asleepInput) {
+				asleepInput.value = state === 'asleep'
+			}
+		}, [state, listeningInput, thinkingInput, speakingInput, asleepInput])
+
+		// HARE PATCH: a still persona holds one frame of the current state, and resumes when no longer still
+		useEffect(() => {
+			if (!rive) return
+			rive.play()
+			if (!still) return
+			const t = setTimeout(() => rive.pause(), 900)
+			return () => clearTimeout(t)
+		}, [rive, still, state, color])
+
+		const Component = source.hasModel ? PersonaWithModel : PersonaWithoutModel
+
+		return (
+			<Component rive={rive} source={source} {...(source.hasModel ? { color } : {})}>
+				<RiveComponent className={cn('size-16 shrink-0', className)} />
+			</Component>
+		)
+	},
+)
+
+Persona.displayName = 'Persona'

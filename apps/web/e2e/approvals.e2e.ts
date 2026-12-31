@@ -55,9 +55,9 @@ test('an approved tool call runs once, and a reload keeps the question until the
 	await expect(thread(page).getByText(RESULT).first()).toBeVisible()
 
 	// One call and one answer, and still so once the thread is read back.
-	await expect(thread(page).getByText('Completed', { exact: true })).toHaveCount(1)
+	await expect(thread(page).getByText('Searched the web', { exact: true })).toHaveCount(1)
 	await openChat(page, agentId)
-	await expect(thread(page).getByText('Completed', { exact: true })).toHaveCount(1)
+	await expect(thread(page).getByText('Searched the web', { exact: true })).toHaveCount(1)
 	await expect(question(page)).toHaveCount(0)
 })
 

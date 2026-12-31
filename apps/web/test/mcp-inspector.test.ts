@@ -157,7 +157,7 @@ describe('McpToolsInspectorView and ChatContextMcpPanel SSR markup', () => {
 		expect(html).toContain('All (3)')
 		expect(html).toContain('Connected (2)')
 		expect(html).toContain('Needs action (1)')
-		expect(html).toContain('Sub-agent · Researcher')
+		expect(html).toContain('Helper · Researcher')
 		expect(html).toContain('github')
 		expect(html).toContain('linear')
 	})

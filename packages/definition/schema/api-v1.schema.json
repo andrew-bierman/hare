@@ -271,6 +271,18 @@
 							"type": "string",
 							"maxLength": 500
 						},
+						"persona": {
+							"type": "object",
+							"properties": {
+								"color": {
+									"default": "auto",
+									"type": "string",
+									"enum": ["auto", "graphite", "indigo", "teal", "green", "amber", "rose"]
+								}
+							},
+							"required": ["color"],
+							"additionalProperties": false
+						},
 						"model": {
 							"type": "object",
 							"properties": {
@@ -1652,6 +1664,7 @@
 						"host",
 						"name",
 						"description",
+						"persona",
 						"model",
 						"instructions",
 						"memory",
@@ -1816,6 +1829,18 @@
 											"default": "",
 											"type": "string",
 											"maxLength": 500
+										},
+										"persona": {
+											"type": "object",
+											"properties": {
+												"color": {
+													"default": "auto",
+													"type": "string",
+													"enum": ["auto", "graphite", "indigo", "teal", "green", "amber", "rose"]
+												}
+											},
+											"required": ["color"],
+											"additionalProperties": false
 										},
 										"model": {
 											"type": "object",
@@ -3218,6 +3243,7 @@
 										"host",
 										"name",
 										"description",
+										"persona",
 										"model",
 										"instructions",
 										"memory",

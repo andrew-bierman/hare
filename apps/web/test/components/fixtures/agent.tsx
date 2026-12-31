@@ -91,7 +91,8 @@ function Inspector({ name = LONG_NAME, servers }: { name?: string; servers?: Mcp
 				open
 				onOpenChange={noop}
 				triggerRef={{ current: null }}
-				onPrepare={noop}
+				tab="setup"
+				onTabChange={noop}
 			/>
 		</HareAgentProvider>
 	)

@@ -8,18 +8,7 @@ export const SETTINGS_TABS = [
 	{
 		id: 'general',
 		label: 'General',
-		fields: [
-			'name',
-			'description',
-			'instructions',
-			'model',
-			'limits',
-			'timezone',
-			'loop',
-			'session',
-			'responseSchema',
-			'tracing',
-		],
+		fields: ['name', 'description', 'persona', 'instructions'],
 	},
 	{
 		id: 'capabilities',
@@ -28,6 +17,11 @@ export const SETTINGS_TABS = [
 	},
 	{ id: 'voice', label: 'Voice', fields: ['voice'] },
 	{ id: 'automations', label: 'Automations', fields: ['schedules', 'workflows'] },
+	{
+		id: 'advanced',
+		label: 'Advanced',
+		fields: ['model', 'limits', 'timezone', 'loop', 'session', 'responseSchema', 'tracing'],
+	},
 ] as const
 
 export type SettingsTabId = (typeof SETTINGS_TABS)[number]['id']

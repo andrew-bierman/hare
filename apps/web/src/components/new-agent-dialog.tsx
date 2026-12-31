@@ -3,7 +3,7 @@ import { CreateAgentInput } from '@hare/core/schemas'
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { BotOffIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { BotOffIcon, PlusIcon, SearchIcon, ChevronRightIcon } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { LoadError } from '@/components/load-error'
@@ -19,6 +19,7 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from '@/components/ui/dialog'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import {
 	Field,
@@ -61,7 +62,7 @@ export function NewAgentDialog({ orgId }: { orgId: string }) {
 				<DialogHeader>
 					<DialogTitle>New agent</DialogTitle>
 					<DialogDescription>
-						Start from a template. You can change everything but locked settings later.
+						Pick a starting point and give it a name. You can change it later.
 					</DialogDescription>
 				</DialogHeader>
 				{open ? <NewAgentForm orgId={orgId} onCreated={() => setOpen(false)} /> : null}
@@ -154,10 +155,27 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 			{/* shadcn's scrollable dialog: the fields scroll, the header and footer stay put (phones). */}
 			<div className="-mx-4 max-h-[50vh] overflow-y-auto px-4">
 				<FieldGroup>
+					<form.Field name="name">
+						{(field) => (
+							<Field data-invalid={!field.state.meta.isValid || undefined}>
+								<FieldLabel htmlFor="agent-name">Name</FieldLabel>
+								<Input
+									id="agent-name"
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(event) => field.handleChange(event.target.value)}
+									aria-invalid={!field.state.meta.isValid}
+									maxLength={80}
+									autoComplete="off"
+								/>
+								<FieldError errors={field.state.meta.errors} />
+							</Field>
+						)}
+					</form.Field>
 					<form.Field name="templateId">
 						{(field) => (
 							<FieldSet>
-								<FieldLegend variant="label">Template</FieldLegend>
+								<FieldLegend variant="label">Starting point</FieldLegend>
 								{templates.length > 4 && (
 									<div className="relative mb-2">
 										<SearchIcon
@@ -167,14 +185,14 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 										<Input
 											value={templateSearch}
 											onChange={(e) => setTemplateSearch(e.target.value)}
-											placeholder="Filter templates…"
-											aria-label="Filter templates"
+											placeholder="Search starting points…"
+											aria-label="Search starting points"
 											className="pl-8"
 										/>
 									</div>
 								)}
 								{filteredTemplates.length === 0 ? (
-									<FieldDescription>No templates match this filter.</FieldDescription>
+									<FieldDescription>Nothing matches that search.</FieldDescription>
 								) : (
 									<RadioGroup
 										value={field.state.value}
@@ -201,46 +219,39 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 							</FieldSet>
 						)}
 					</form.Field>
-					<form.Field name="name">
-						{(field) => (
-							<Field data-invalid={!field.state.meta.isValid || undefined}>
-								<FieldLabel htmlFor="agent-name">Name</FieldLabel>
-								<Input
-									id="agent-name"
-									value={field.state.value}
-									onBlur={field.handleBlur}
-									onChange={(event) => field.handleChange(event.target.value)}
-									aria-invalid={!field.state.meta.isValid}
-									maxLength={80}
-									autoComplete="off"
-								/>
-								<FieldError errors={field.state.meta.errors} />
-							</Field>
-						)}
-					</form.Field>
-					<form.Field name="modelId">
-						{(field) => (
-							<Field data-invalid={!field.state.meta.isValid || undefined}>
-								<FieldLabel htmlFor="agent-model">Model</FieldLabel>
-								<ModelCombobox
-									id="agent-model"
-									kind="chat"
-									value={field.state.value}
-									models={listedModels}
-									byokModels={options.data.byokModels}
-									byok={byok}
-									onChange={field.handleChange}
-									modal
-								/>
-								<FieldDescription>
-									Prices are catalog rates, before any markup your organization is charged. A model
-									on your own provider key is billed by its provider. The list is only suggestions:
-									you can type any model ID your keys can use.
-								</FieldDescription>
-								<FieldError errors={field.state.meta.errors} />
-							</Field>
-						)}
-					</form.Field>
+					<Collapsible>
+						<CollapsibleTrigger asChild>
+							<Button type="button" variant="ghost" size="sm" className="group -ml-2">
+								Advanced
+								<ChevronRightIcon className="transition-transform group-data-[state=open]:rotate-90" />
+							</Button>
+						</CollapsibleTrigger>
+						<CollapsibleContent className="pt-3">
+							<form.Field name="modelId">
+								{(field) => (
+									<Field data-invalid={!field.state.meta.isValid || undefined}>
+										<FieldLabel htmlFor="agent-model">Model</FieldLabel>
+										<ModelCombobox
+											id="agent-model"
+											kind="chat"
+											value={field.state.value}
+											models={listedModels}
+											byokModels={options.data.byokModels}
+											byok={byok}
+											onChange={field.handleChange}
+											modal
+										/>
+										<FieldDescription>
+											Prices are catalog rates, before any markup your organization is charged. A
+											model on your own provider key is billed by its provider. The list is only
+											suggestions: you can type any model ID your keys can use.
+										</FieldDescription>
+										<FieldError errors={field.state.meta.errors} />
+									</Field>
+								)}
+							</form.Field>
+						</CollapsibleContent>
+					</Collapsible>
 					{create.isError ? <FieldError>{create.error.message}</FieldError> : null}
 				</FieldGroup>
 			</div>

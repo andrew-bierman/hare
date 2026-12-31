@@ -1,16 +1,18 @@
-import { MessageSquareIcon, TriangleAlertIcon, WifiOffIcon } from 'lucide-react'
-import { ConversationEmptyState } from '@/components/ai-elements/conversation'
+import type { PersonaLook } from '@hare/definition'
+import { TriangleAlertIcon, WifiOffIcon } from 'lucide-react'
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion'
+import { AgentPersona } from '@/components/persona/agent-persona'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Spinner } from '@/components/ui/spinner'
 import type { ConnectionStatus } from '@/lib/chat-view'
+import type { PersonaState } from '@/lib/presence'
 
 const STARTER_SUGGESTIONS = [
 	'What can you help me with?',
-	'Summarize what you know',
-	'What tools do you have?',
+	'Help me plan my day',
+	'Help me write a message',
 ] as const
 
 export function ChatConnectionBanner({ connection }: { connection: ConnectionStatus }) {
@@ -47,7 +49,7 @@ export function ChatErrorAlert({
 			<AlertTitle>{agentName} could not answer</AlertTitle>
 			<AlertDescription>
 				<p>{errorText}</p>
-				{rawMessage !== errorText && (
+				{rawMessage.trim() !== '' && rawMessage !== errorText && (
 					<Collapsible>
 						<CollapsibleTrigger asChild>
 							<Button size="xs" variant="link" className="px-0">
@@ -55,7 +57,7 @@ export function ChatErrorAlert({
 							</Button>
 						</CollapsibleTrigger>
 						<CollapsibleContent>
-							<p className="break-words">{rawMessage}</p>
+							<p className="font-mono text-xs wrap-anywhere">{rawMessage}</p>
 						</CollapsibleContent>
 					</Collapsible>
 				)}
@@ -69,22 +71,34 @@ export function ChatErrorAlert({
 	)
 }
 
+/** A new conversation: the agent says hello, and three ways to begin. */
 export function ChatEmptyState({
 	agentName,
+	description,
+	look,
+	state,
 	onSelectStarter,
 }: {
 	agentName: string
+	description: string
+	look: PersonaLook
+	state: PersonaState
 	onSelectStarter: (text: string) => void
 }) {
 	return (
 		// The conversation's content box has no fixed height, so the state takes its own.
-		<div className="flex min-h-[40vh] flex-col items-center justify-center gap-4">
-			<ConversationEmptyState
-				className="size-auto p-0"
-				icon={<MessageSquareIcon className="size-8" />}
-				title={`Start talking to ${agentName}`}
-				description="Type a message below or pick a starter."
-			/>
+		<div className="flex min-h-[55vh] flex-col items-center justify-center gap-8 text-center">
+			<div className="flex w-full min-w-0 flex-col items-center gap-5">
+				<AgentPersona look={look} state={state} label={agentName} animated className="size-36" />
+				<div className="flex w-full min-w-0 flex-col gap-2">
+					<h2 className="wrap-anywhere text-balance font-semibold text-2xl tracking-tight">
+						Hi, I'm {agentName}
+					</h2>
+					<p className="mx-auto max-w-sm text-balance text-muted-foreground">
+						{description || 'Ask me anything, or pick a place to start.'}
+					</p>
+				</div>
+			</div>
 			<Suggestions className="w-full flex-wrap justify-center px-4">
 				{STARTER_SUGGESTIONS.map((suggestion) => (
 					<Suggestion key={suggestion} suggestion={suggestion} onClick={onSelectStarter} />

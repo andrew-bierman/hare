@@ -9,23 +9,23 @@ import type { AsyncToolRunInfo } from '@hare/definition'
 import { useQuery } from '@tanstack/react-query'
 import { useAgentToolEvents } from 'agents/react'
 import type { UIMessage } from 'ai'
-import { SquareIcon, Volume2Icon } from 'lucide-react'
+import { ChevronRightIcon, SquareIcon, Volume2Icon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
 import {
 	Conversation,
 	ConversationContent,
 	ConversationScrollButton,
 } from '@/components/ai-elements/conversation'
-import { Shimmer } from '@/components/ai-elements/shimmer'
 import { ChatDropOverlay } from '@/components/chat-attachments'
 import { ElicitationPrompts } from '@/components/elicitation-prompts'
 import { McpConnectionsNotice } from '@/components/mcp-connections'
 import { PostTurnErrorsNotice } from '@/components/post-turn-errors'
 import { Button } from '@/components/ui/button'
-import { CallDock } from '@/components/voice-call'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { CallDock, CallStage, useVoiceCall } from '@/components/voice-call'
 import {
-	awaitingOutput,
 	chatBusy,
 	chatErrorText,
 	chatErrorVisibility,
@@ -39,6 +39,10 @@ import {
 	useHareSettings,
 } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
+import { type PersonaState, threadPresence } from '@/lib/presence'
+import { useAgentPersona, useDelight } from '@/lib/use-persona'
+import { cn } from '@/lib/utils'
+import { callPresence, isCallLive } from '@/lib/voice-call'
 import { type AgentToolRun, Note, SubAgentRunRow } from './chat/chat-activity'
 import { ChatConnectionBanner, ChatEmptyState, ChatErrorAlert } from './chat/chat-banners'
 import { ChatComposer, ChatQueuedMessages, ChatSlashMenu } from './chat/chat-composer'
@@ -53,9 +57,14 @@ import {
 	useReadAloud,
 	useSocketErrorTracker,
 } from './chat/chat-hooks'
-import { ChatMessage, ReportMessageActionView } from './chat/chat-message'
+import { ChatMessage } from './chat/chat-message'
+import { ChatPresenceRow } from './chat/chat-presence-row'
 
-export { ReportMessageActionView }
+export interface ChatHeaderPresence {
+	state: PersonaState
+	/** No messages yet, so the persona is large in the middle of the page instead. */
+	empty: boolean
+}
 
 function ChatMessageList({
 	shown,
@@ -144,7 +153,6 @@ function ChatConversationArea({
 	last,
 	busy,
 	isStreaming,
-	isRecovering,
 	queued,
 	times,
 	answeredByLabel,
@@ -152,10 +160,11 @@ function ChatConversationArea({
 	isFetchingHistory,
 	atStart,
 	showEmpty,
+	emptyState,
+	presenceRow,
 	error,
 	showError,
 	errorText,
-	onSendStarter,
 	onLoadOlder,
 	onRetry,
 	speech,
@@ -172,7 +181,6 @@ function ChatConversationArea({
 	last: UIMessage | undefined
 	busy: boolean
 	isStreaming: boolean
-	isRecovering: boolean
 	queued: ReadonlySet<string>
 	times: Record<string, number>
 	answeredByLabel: string | undefined
@@ -180,10 +188,11 @@ function ChatConversationArea({
 	isFetchingHistory: boolean
 	atStart: boolean
 	showEmpty: boolean
+	emptyState: React.ReactNode
+	presenceRow: React.ReactNode
 	error: Error | undefined
 	showError: boolean
 	errorText: string
-	onSendStarter: (text: string) => void
 	onLoadOlder: () => void
 	onRetry: () => void
 	speech: ReturnType<typeof useReadAloud>
@@ -192,18 +201,13 @@ function ChatConversationArea({
 	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
 	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
-	const shimmerText = isRecovering
-		? 'Recovering…'
-		: last?.role === 'assistant'
-			? 'Working…'
-			: 'Thinking…'
 	return (
 		<Conversation contextRef={conversation} className="min-h-0">
 			<ConversationContent className="mx-auto w-full max-w-3xl px-4">
 				<McpConnectionsNotice />
 				{isFetchingHistory && <Note>Loading earlier messages…</Note>}
 				{atStart && <Note>Start of the conversation</Note>}
-				{showEmpty && <ChatEmptyState agentName={agentName} onSelectStarter={onSendStarter} />}
+				{showEmpty && emptyState}
 				<ChatMessageList
 					shown={shown}
 					agentId={agentId}
@@ -231,11 +235,7 @@ function ChatConversationArea({
 						onRetry={onRetry}
 					/>
 				)}
-				{busy && (isRecovering || awaitingOutput(last)) && (
-					<Shimmer className="text-sm" duration={1.5}>
-						{shimmerText}
-					</Shimmer>
-				)}
+				{!showEmpty && presenceRow}
 			</ConversationContent>
 			<ConversationScrollButton />
 		</Conversation>
@@ -247,14 +247,18 @@ export function Chat({
 	agentName,
 	agentTimezone,
 	userId,
+	onPresence,
 }: {
 	orgId: string
 	agentName: string
 	agentTimezone?: string
 	userId: string
+	/** Tells the page header what the persona there should show. */
+	onPresence: (presence: ChatHeaderPresence) => void
 }) {
 	const hare = useHareAgent()
 	const { agent, agentId } = hare
+	// The throttle batches stream chunks, so text arrives evenly instead of one reflow per token.
 	const {
 		messages,
 		sendMessage,
@@ -267,7 +271,7 @@ export function Chat({
 		isRecovering,
 		isToolContinuation,
 		clearError,
-	} = useAgentChat({ agent })
+	} = useAgentChat({ agent, experimental_throttle: 50 })
 	const connection = useConnectionStatus()
 	const connected = connection === 'connected'
 	const errorMessage = error?.message
@@ -354,9 +358,43 @@ export function Chat({
 		[shown, queued],
 	)
 	const cancelQueued = useCancelQueuedMessage(agent)
-	const retry = useCallback(() => void regenerate(), [regenerate])
 	const loadOlderCallback = useCallback(() => void loadOlder(), [loadOlder])
-	const stop = () => void agent.stub.stopReply()
+	// A queued message has not been asked yet: Stop ends the reply before it.
+	const lastAsked = useMemo(
+		() =>
+			shown.reduce<string | undefined>(
+				(id, m) => (m.role === 'user' && !queued.has(m.id) ? m.id : id),
+				undefined,
+			),
+		[shown, queued],
+	)
+	const [stoppedAt, setStoppedAt] = useState<string>()
+	// Every way of asking again goes through here, so none leaves the thread marked stopped.
+	const retry = useCallback(() => {
+		setStoppedAt(undefined)
+		void regenerate()
+	}, [regenerate])
+	const stop = () => {
+		setStoppedAt(lastAsked)
+		void agent.stub.stopReply()
+	}
+	const retrying = useRef(false)
+	const [isRetrying, setIsRetrying] = useState(false)
+	const tryAgain = async () => {
+		if (retrying.current) return
+		retrying.current = true
+		setIsRetrying(true)
+		setStoppedAt(undefined)
+		try {
+			if (busy) await agent.stub.stopReply()
+			await regenerate()
+		} catch {
+			toast.error('Could not try again. Check your connection.')
+		} finally {
+			retrying.current = false
+			setIsRetrying(false)
+		}
+	}
 
 	const slash = useChatSlashMenu({ orgId, agentId, busy, input, setInput })
 	const speech = useReadAloud()
@@ -370,6 +408,29 @@ export function Chat({
 	const isDraggingFiles = useFileDragOverlay()
 	const showEmpty =
 		shown.length === 0 && connected && status === 'ready' && !busy && !errorVisibility.showError
+	const { look, description } = useAgentPersona({ orgId, agentId })
+	const presence = threadPresence({
+		last,
+		busy,
+		failed: errorVisibility.showError,
+		connected,
+		readingAloud: speech.speakingId !== null,
+	})
+	const stopped = !busy && stoppedAt !== undefined && stoppedAt === lastAsked
+	const shownState = useDelight(presence.state, { key: agentId, blocked: stopped })
+	const displayPresence =
+		shownState === presence.state ? presence : { ...presence, state: shownState }
+	useEffect(() => {
+		onPresence({ state: displayPresence.state, empty: showEmpty })
+	}, [onPresence, displayPresence.state, showEmpty])
+	// A new token whenever the reply or a helper reports anything, including a tool part updated in place.
+	const progress = useMemo(() => ({}), [lastAsked, last, runsById])
+
+	const { state: call, voice } = useVoiceCall()
+	const onCall = isCallLive(call.phase) && call.target?.agentId === agentId
+	const [transcriptDuringCall, setTranscriptDuringCall] = useState(false)
+	if (!onCall && transcriptDuringCall) setTranscriptDuringCall(false)
+	const stage = onCall && !transcriptDuringCall
 
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col">
@@ -378,102 +439,154 @@ export function Chat({
 				{announcement}
 			</div>
 			<ChatConnectionBanner connection={connection} />
-			<ChatConversationArea
-				conversation={conversation}
-				agentId={agentId}
-				agentName={agentName}
-				agentTimezone={agentTimezone}
-				shown={shown}
-				last={last}
-				busy={busy}
-				isStreaming={isStreaming}
-				isRecovering={isRecovering}
-				queued={queued}
-				times={times}
-				answeredByLabel={answeredBy ? modelLabel(answeredBy) : undefined}
-				charged={charged}
-				isFetchingHistory={isFetchingHistory}
-				atStart={atStart}
-				showEmpty={showEmpty}
-				error={error}
-				showError={errorVisibility.showError}
-				errorText={errorText}
-				onSendStarter={(text) => void sendMessage({ text })}
-				onLoadOlder={loadOlderCallback}
-				onRetry={retry}
-				speech={speech}
-				onApprovalResponse={addToolApprovalResponse}
-				getRunsForToolCall={getRunsForToolCall}
-				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
-				onCancelAsyncTool={cancelAsyncTool}
-			/>
-			<ElicitationPrompts />
-			<PostTurnErrorsNotice />
-			<div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-4">
-				<ChatTaskTray runs={runsById} />
-				<ChatQueuedMessages
-					queuedMessages={queuedMessages}
-					cancelling={cancelQueued.isPending}
-					onCancel={(id) => void cancelQueued.cancel(id)}
+			{stage && (
+				<CallStage
+					look={look}
+					agentName={agentName}
+					presence={callPresence({ phase: call.phase, voice, thread: presence })}
+					onShowTranscript={() => setTranscriptDuringCall(true)}
 				/>
-				{speech.speakingId && (
-					<div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
-						<div className="flex min-w-0 items-center gap-2">
-							<Volume2Icon className="size-3.5 shrink-0 text-primary" />
-							<span className="truncate text-muted-foreground">Reading reply aloud…</span>
-						</div>
-						<Button size="xs" variant="ghost" onClick={speech.stop} aria-label="Stop reading aloud">
-							<SquareIcon className="size-3" /> Stop
-						</Button>
-					</div>
-				)}
-				<CallDock agentId={agentId} agentName={agentName} />
-				<ChatSlashMenu
-					matches={slash.slashMatches}
-					activeIndex={slash.activeSlashIndex}
-					onActiveIndexChange={slash.setSlashIndex}
-					onSelect={slash.applySlashSkill}
-				/>
-				<ChatComposer
-					orgId={orgId}
+			)}
+			{/* Kept mounted under the call stage, so scroll position, draft and attachments survive it. */}
+			<div className={cn('flex min-h-0 flex-1 flex-col', stage && 'hidden')}>
+				<ChatConversationArea
+					conversation={conversation}
 					agentId={agentId}
 					agentName={agentName}
-					input={input}
-					setInput={setInput}
-					clearInput={clearInput}
-					connected={connected}
+					agentTimezone={agentTimezone}
+					shown={shown}
+					last={last}
 					busy={busy}
-					isUploading={isUploading}
-					setIsUploading={setIsUploading}
-					sendMessage={sendMessage}
-					stop={stop}
-					slashMatches={slash.slashMatches}
-					activeSlashIndex={slash.activeSlashIndex}
-					setSlashIndex={slash.setSlashIndex}
-					setSlashDismissedInput={slash.setSlashDismissedInput}
-					applySlashSkill={slash.applySlashSkill}
-					contextWindow={contextWindow}
-					estimatedTokens={estimatedTokens}
-					activeModelLabel={modelLabel(activeModelId ?? '')}
+					isStreaming={isStreaming}
+					queued={queued}
+					times={times}
+					answeredByLabel={answeredBy ? modelLabel(answeredBy) : undefined}
 					charged={charged}
-					compactAfterTokens={settings?.agent?.compaction?.compactAfterTokens ?? null}
+					isFetchingHistory={isFetchingHistory}
+					atStart={atStart}
+					showEmpty={showEmpty}
+					emptyState={
+						<ChatEmptyState
+							agentName={agentName}
+							description={description}
+							look={look}
+							state={displayPresence.state}
+							onSelectStarter={(text) => void sendMessage({ text })}
+						/>
+					}
+					presenceRow={
+						last && (
+							<ChatPresenceRow
+								look={look}
+								agentName={agentName}
+								presence={displayPresence}
+								progress={progress}
+								stopped={stopped}
+								recovering={isRecovering}
+								onStop={stop}
+								onRetry={() => void tryAgain()}
+								retrying={isRetrying}
+							/>
+						)
+					}
+					error={error}
+					showError={errorVisibility.showError}
+					errorText={errorText}
+					onLoadOlder={loadOlderCallback}
+					onRetry={retry}
+					speech={speech}
+					onApprovalResponse={addToolApprovalResponse}
+					getRunsForToolCall={getRunsForToolCall}
+					getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+					onCancelAsyncTool={cancelAsyncTool}
 				/>
+			</div>
+			{/* Outside the hidden parts: a question or failure can arrive during a call, and must be seen. */}
+			<ElicitationPrompts />
+			<PostTurnErrorsNotice />
+			<div className={cn(stage && 'hidden')}>
+				<div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-4">
+					<ChatTaskTray runs={runsById} />
+					<ChatQueuedMessages
+						queuedMessages={queuedMessages}
+						cancelling={cancelQueued.isPending}
+						onCancel={(id) => void cancelQueued.cancel(id)}
+					/>
+					{speech.speakingId && (
+						<div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
+							<div className="flex min-w-0 items-center gap-2">
+								<Volume2Icon className="size-3.5 shrink-0 text-primary" />
+								<span className="truncate text-muted-foreground">Reading reply aloud…</span>
+							</div>
+							<Button
+								size="xs"
+								variant="ghost"
+								onClick={speech.stop}
+								aria-label="Stop reading aloud"
+							>
+								<SquareIcon className="size-3" /> Stop
+							</Button>
+						</div>
+					)}
+					<CallDock
+						agentId={agentId}
+						agentName={agentName}
+						look={look}
+						onShowCall={() => setTranscriptDuringCall(false)}
+					/>
+					<ChatSlashMenu
+						matches={slash.slashMatches}
+						activeIndex={slash.activeSlashIndex}
+						onActiveIndexChange={slash.setSlashIndex}
+						onSelect={slash.applySlashSkill}
+					/>
+					<ChatComposer
+						orgId={orgId}
+						agentId={agentId}
+						agentName={agentName}
+						input={input}
+						setInput={setInput}
+						clearInput={clearInput}
+						connected={connected}
+						busy={busy}
+						isUploading={isUploading}
+						setIsUploading={setIsUploading}
+						sendMessage={sendMessage}
+						stop={stop}
+						slashMatches={slash.slashMatches}
+						activeSlashIndex={slash.activeSlashIndex}
+						setSlashIndex={slash.setSlashIndex}
+						setSlashDismissedInput={slash.setSlashDismissedInput}
+						applySlashSkill={slash.applySlashSkill}
+						contextWindow={contextWindow}
+						estimatedTokens={estimatedTokens}
+						activeModelLabel={modelLabel(activeModelId ?? '')}
+						charged={charged}
+						compactAfterTokens={settings?.agent?.compaction?.compactAfterTokens ?? null}
+					/>
+				</div>
 			</div>
 		</div>
 	)
 }
 
-/** Free browser speechSynthesis reader; speaks one assistant message at a time. */
-
-/** The sub-agent tasks running now, each with its progress and a Stop button. */
+/** The helpers working now: one line, opening to each one's progress and Stop button. */
 function ChatTaskTray({ runs }: { runs: Record<string, AgentToolRun> }) {
 	const running = Object.values(runs).filter((run) => run.status === 'running')
 	if (running.length === 0) return null
 	return (
-		<section aria-label="Running tasks" className="max-h-48 overflow-y-auto rounded-lg border">
-			{running.map((run) => (
-				<SubAgentRunRow key={run.runId} run={run} />
-			))}
-		</section>
+		<Collapsible asChild>
+			<section aria-label="Running tasks" className="rounded-lg border text-sm">
+				<CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+					Working on {running.length} {running.length === 1 ? 'task' : 'tasks'}
+					<ChevronRightIcon className="size-4 transition-transform group-data-[state=open]:rotate-90" />
+				</CollapsibleTrigger>
+				<CollapsibleContent className="max-h-48 overflow-y-auto border-t">
+					{running.map((run) => (
+						<SubAgentRunRow key={run.runId} run={run} />
+					))}
+				</CollapsibleContent>
+			</section>
+		</Collapsible>
 	)
 }

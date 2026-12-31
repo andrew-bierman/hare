@@ -4,6 +4,7 @@
 @import "@fontsource-variable/geist";
 
 @source "../node_modules/streamdown/dist/*.js";
+@import "streamdown/styles.css";
 
 @custom-variant dark (&:is(.dark *));
 

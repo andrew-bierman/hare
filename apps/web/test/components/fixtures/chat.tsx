@@ -5,7 +5,7 @@ import { page } from 'vitest/browser'
 import { Chat } from '@/components/chat'
 import { ChatAttachmentPreviewDialog } from '@/components/chat-attachment-preview-dialog'
 import { MessageFileAttachments } from '@/components/chat-attachments'
-import { AgentTitleMenu, ConnectionBadge } from '@/components/chat-header'
+import { AgentTitleMenu, ConnectionStatusText } from '@/components/chat-header'
 import { ChatActivityBlock } from '@/components/chat/chat-activity'
 import { ChatEmptyState, ChatErrorAlert } from '@/components/chat/chat-banners'
 import { ChatComposer, ChatQueuedMessages, ChatSlashMenu } from '@/components/chat/chat-composer'
@@ -123,6 +123,8 @@ async function attach(names: string[]) {
 	input.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
+const LOOK = { color: 'indigo' } as const
+
 async function click(name: string | RegExp) {
 	await page.getByRole('button', { name }).first().click()
 }
@@ -132,7 +134,7 @@ function StartCall() {
 	return (
 		<button
 			type="button"
-			onClick={() => void startCall({ agentId: 'a', userId: 'u', agentName: LONG_NAME })}
+			onClick={() => void startCall({ agentId: 'a', userId: 'u', agentName: LONG_NAME, look: LOOK })}
 		>
 			Start
 		</button>
@@ -173,7 +175,7 @@ export const fixtures: Fixture[] = [
 			>
 				<VoiceCallProvider>
 					<div className="-m-4 flex h-svh flex-col">
-						<Chat orgId="o" agentName={LONG_NAME} userId="chat-full" />
+						<Chat orgId="o" agentName={LONG_NAME} userId="chat-full" onPresence={() => {}} />
 					</div>
 				</VoiceCallProvider>
 			</Live>
@@ -251,7 +253,13 @@ export const fixtures: Fixture[] = [
 					rawMessage={LONG_URL}
 					onRetry={noop}
 				/>
-				<ChatEmptyState agentName={LONG_NAME} onSelectStarter={noop} />
+				<ChatEmptyState
+ agentName={LONG_NAME}
+ description={LONG_SENTENCE}
+ look={LOOK}
+ state="idle"
+ onSelectStarter={noop}
+ />
 			</Column>
 		),
 		act: async () => click('Details'),
@@ -326,8 +334,15 @@ export const fixtures: Fixture[] = [
 		render: () => (
 			<Live>
 				<SidebarProvider className="-m-4 block min-h-0 w-auto [--header-height:3rem]">
-					<SiteHeader title={<AgentTitleMenu orgId="o" agentId="a" agentName={SPACED_NAME} />}>
-						<ConnectionBadge />
+					<SiteHeader title={<AgentTitleMenu
+ orgId="o"
+ agentId="a"
+ agentName={SPACED_NAME}
+ triggerRef={{ current: null }}
+ onPrepareDetails={() => {}}
+ onOpenDetails={() => {}}
+ />}>
+						<ConnectionStatusText />
 					</SiteHeader>
 				</SidebarProvider>
 			</Live>
@@ -414,7 +429,7 @@ export const fixtures: Fixture[] = [
 			resetFake({
 				voice: { status: 'speaking', interimTranscript: `${LONG_URL} ${LONG_WORD}` },
 			})
-			return <Column>{call(<CallDock agentId="a" agentName={LONG_NAME} />)}</Column>
+			return <Column>{call(<CallDock agentId="a" agentName={LONG_NAME} look={LOOK} onShowCall={() => {}} />)}</Column>
 		},
 		api,
 		act: async () => {

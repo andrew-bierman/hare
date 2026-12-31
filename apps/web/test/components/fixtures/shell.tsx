@@ -107,7 +107,7 @@ export const fixtures: Fixture[] = [
 				<div className="-m-4">
 					<SidebarProvider>
 						<CommandPaletteProvider orgId="o" isPlatformAdmin>
-							<AppSidebar user={user} isPlatformAdmin variant="inset" />
+							<AppSidebar user={user} orgId="o" isPlatformAdmin variant="inset" />
 							<SidebarInset>
 								<SidebarTrigger />
 							</SidebarInset>
@@ -163,7 +163,7 @@ export const fixtures: Fixture[] = [
 		state: 'menu',
 		render: () => (
 			<InSidebar>
-				<NavUser user={user} />
+				<NavUser user={user} isPlatformAdmin={false} />
 			</InSidebar>
 		),
 		act: openUserMenu,
@@ -174,7 +174,7 @@ export const fixtures: Fixture[] = [
 		state: 'delete failed',
 		render: () => (
 			<InSidebar>
-				<NavUser user={user} />
+				<NavUser user={user} isPlatformAdmin={false} />
 			</InSidebar>
 		),
 		api: [[/^POST .*\/delete-user/, { message: LONG_SENTENCE }, 400]],

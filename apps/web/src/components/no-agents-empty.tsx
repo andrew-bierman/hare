@@ -1,5 +1,5 @@
-import { BotIcon } from 'lucide-react'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
+import { AgentPersona } from '@/components/persona/agent-persona'
 import {
 	Empty,
 	EmptyContent,
@@ -13,13 +13,13 @@ export function NoAgentsEmpty({ orgId, canCreate }: { orgId: string; canCreate: 
 	return (
 		<Empty className="border border-dashed">
 			<EmptyHeader>
-				<EmptyMedia variant="icon">
-					<BotIcon />
+				<EmptyMedia>
+					<AgentPersona look={{ color: 'indigo' }} animated className="size-28" />
 				</EmptyMedia>
 				<EmptyTitle>No agents yet</EmptyTitle>
 				<EmptyDescription>
 					{canCreate
-						? 'Create an agent from a template to start chatting.'
+						? 'Make your first one, give it a name, and start talking.'
 						: 'An owner or admin of this organization can create one.'}
 				</EmptyDescription>
 			</EmptyHeader>

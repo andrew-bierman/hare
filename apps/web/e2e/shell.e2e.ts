@@ -136,7 +136,6 @@ test('the shell loads with the home dashboard and the org switcher', async ({
 	await openSidebar(page, isMobile)
 	await expect(page.getByRole('link', { name: 'Home' })).toBeVisible()
 	await expect(page.getByRole('link', { name: 'Agents' })).toBeVisible()
-	await expect(page.getByRole('link', { name: 'Members' })).toBeVisible()
 
 	// Create a second org, which becomes active, then switch back to the personal one.
 	await expect(orgSwitcher(page)).toContainText(member.user.name)
@@ -178,7 +177,6 @@ test.describe('shell fits and is keyboard-navigable', () => {
 			await openSidebar(page, vp.width < 768)
 			await expect(page.getByRole('link', { name: 'Home' })).toBeVisible()
 			await expect(page.getByRole('link', { name: 'Agents' })).toBeVisible()
-			await expect(page.getByRole('link', { name: 'Members' })).toBeVisible()
 			const overflow = await horizontalOverflow(page)
 			expect(
 				overflow.scrollWidth,
@@ -203,7 +201,7 @@ test.describe('shell fits and is keyboard-navigable', () => {
 				`${vp.name}: every focused control must show a focus indicator`,
 			).toBe(true)
 			expect(
-				stops.some((s) => /Toggle Sidebar|Home|Agents|Members/.test(s.name)),
+				stops.some((s) => /Toggle Sidebar|Home|Agents/.test(s.name)),
 				`${vp.name}: Tab should reach a shell control: ${stops.map((s) => s.name).join(' -> ')}`,
 			).toBe(true)
 		})
@@ -219,10 +217,8 @@ test.describe('keyboard', () => {
 			const sidebar = page.locator('[data-slot="sidebar-container"]')
 			const stops = [
 				orgSwitcher(page),
-				sidebar.getByRole('button', { name: 'Quick switch', exact: true }),
-				...['Home', 'Agents', 'Members', 'Usage', 'Connected apps'].map((name) =>
-					sidebar.getByRole('link', { name, exact: true }),
-				),
+				sidebar.getByRole('button', { name: 'Search', exact: true }),
+				...['Home', 'Agents'].map((name) => sidebar.getByRole('link', { name, exact: true })),
 				sidebar.getByRole('button', { name: member.user.email }),
 				sidebarTrigger(page),
 			]
@@ -249,7 +245,9 @@ test.describe('keyboard', () => {
 			await expect(palette.getByRole('option', { name: /Zephyr Navigator/ })).toBeVisible()
 			await page.keyboard.press('Enter')
 			await expect(page).toHaveURL(new RegExp(`/chat/${targetId}$`))
-			await expect(page.getByRole('heading', { name: 'Zephyr Navigator' })).toBeVisible()
+			await expect(
+				page.getByRole('heading', { name: 'Zephyr Navigator', exact: true }),
+			).toBeVisible()
 
 			await page.locator('h1').click()
 			await page.keyboard.press('g')
@@ -307,17 +305,18 @@ test.describe('keyboard', () => {
 	test('chat controls show focus and the agent panel traps it', async ({ page, member: _ }) => {
 		const agentId = await createAgent(page, 'Assistant', 'Keyboard check')
 		await page.goto(`/chat/${agentId}`)
-		const panel = page.getByRole('button', { name: 'Agent panel' })
+		const agentMenu = page.getByRole('button', { name: 'Keyboard check' })
 		const composer = page.getByRole('textbox', { name: 'Message' })
-		await expect(panel).toBeVisible()
+		await expect(agentMenu).toBeVisible()
 		await expectFocusIndicator(sidebarTrigger(page))
 		await expectFocusIndicator(
 			composer,
 			page.locator('[data-slot="input-group"]').filter({ has: composer }),
 		)
-		await expectFocusIndicator(panel)
+		await expectFocusIndicator(agentMenu)
 
 		await page.keyboard.press('Enter')
+		await page.getByRole('menuitem', { name: /^Details/ }).press('Enter')
 		const sheet = page.getByRole('dialog', { name: 'Keyboard check' })
 		await expect(sheet).toBeVisible()
 		await expect(sheet.locator(':focus')).toHaveCount(1)
@@ -335,7 +334,7 @@ test.describe('keyboard', () => {
 		await page.getByRole('tab', { name: 'General' }).focus()
 		for (const [key, name] of [
 			['ArrowRight', 'Capabilities'],
-			['End', 'Automations'],
+			['End', 'Advanced'],
 			['ArrowRight', 'General'],
 		]) {
 			await page.keyboard.press(key)
@@ -352,8 +351,15 @@ test.describe('keyboard', () => {
 	}) => {
 		const agentId = await createAgent(page, 'Assistant', 'Focus return check')
 		await page.goto(`/chat/${agentId}`)
-		const openers = [page.getByRole('button', { name: 'Agent panel' })]
-		if (isMobile) openers.push(sidebarTrigger(page))
+		const agentMenu = page.getByRole('button', { name: 'Focus return check' })
+		await agentMenu.focus()
+		await page.keyboard.press('Enter')
+		await page.getByRole('menuitem', { name: /^Details/ }).press('Enter')
+		await expect(page.getByRole('dialog')).toBeVisible()
+		await page.keyboard.press('Escape')
+		await expect(page.getByRole('dialog')).toBeHidden()
+		await expect(agentMenu).toBeFocused()
+		const openers = isMobile ? [sidebarTrigger(page)] : []
 		for (const opener of openers) {
 			await opener.focus()
 			await page.keyboard.press('Enter')

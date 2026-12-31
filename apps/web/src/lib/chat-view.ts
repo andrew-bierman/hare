@@ -57,17 +57,6 @@ export function shownMessages(
 	return merged
 }
 
-/**
- * Whether a turn in progress shows nothing moving: no reply yet, or the reply's last part is finished
- * (a step ended, a tool returned) while the model works on the next step.
- */
-export function awaitingOutput(last: UIMessage | undefined) {
-	if (last?.role !== 'assistant') return true
-	const part = last.parts.at(-1)
-	if (!part || part.type === 'step-start') return true
-	return isToolUIPart(part) && (part.state === 'output-available' || part.state === 'output-error')
-}
-
 const TOOL_PART_PREFIX_RE = /^tool-/
 const MCP_TOOL_PREFIX_RE = /^tool_[A-Za-z0-9]+_/
 const TOOL_TITLE_CACHE_MAX = 256
@@ -130,7 +119,8 @@ export type ChatErrorKind =
 
 const MODEL_NO_PRICE_RE = /has no catalog price and cannot run turns/i
 const CONNECTION_CLOSED_RE = /websocket closed|closed mid-(?:stream|reply)|connection closed/i
-const TIMEOUT_ERROR_RE = /cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout/i
+const TIMEOUT_ERROR_RE =
+	/cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout|assistant was interrupted/i
 const RATE_LIMIT_ERROR_RE = /\b429\b|rate.?limit|too many requests/i
 const PROVIDER_ERROR_RE =
 	/\b50[023]\b|bad gateway|service unavailable|ai gateway|upstream|provider.?error|model provider returned an error/i
@@ -227,7 +217,7 @@ export function chatErrorVisibility(input: ChatErrorInput): ChatErrorVisibility 
 	}
 }
 
-/** Formats a failed-turn error message for display instead of collapsing timeouts and gateway faults. */
+/** Formats a failed-turn error message for display in plain, everyday words. */
 export function chatErrorText(message: string | undefined): string {
 	switch (chatErrorKind(message)) {
 		case 'refusal': {
@@ -248,7 +238,7 @@ export function chatErrorText(message: string | undefined): string {
 		case 'unknown':
 			break
 	}
-	return 'Something went wrong on our side. Try again in a moment.'
+	return 'Something went wrong. Try again in a moment.'
 }
 
 const CODE_RUN_STATUSES = ['paused', 'rejected', 'error', 'completed'] as const

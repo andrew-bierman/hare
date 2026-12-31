@@ -29,6 +29,7 @@ test('a background sub-agent shows in the task tray, then its result as a task c
 
 	const log = page.getByRole('log')
 	const tray = page.getByRole('region', { name: 'Running tasks' })
+	await tray.getByRole('button', { name: /^Working on/ }).click()
 	await expect(tray.getByRole('button', { name: 'Stop' })).toBeVisible()
 	// The task is shown, and nothing about whose run it is.
 	await expect(tray.getByText('answer slowly')).toBeVisible()

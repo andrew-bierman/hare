@@ -198,13 +198,13 @@ export const fixtures: Fixture[] = [
 	},
 	{
 		file: 'ui/avatar.tsx',
-		render: () => shell(<NavUser user={user} />),
+		render: () => shell(<NavUser user={user} isPlatformAdmin={false} />),
 		ready: LONG_EMAIL,
 	},
 	{
 		file: 'ui/dropdown-menu.tsx',
 		state: 'user menu',
-		render: () => shell(<NavUser user={user} />),
+		render: () => shell(<NavUser user={user} isPlatformAdmin={false} />),
 		act: () => click('button'),
 		ready: 'Delete account',
 	},

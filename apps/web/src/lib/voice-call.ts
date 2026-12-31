@@ -1,5 +1,7 @@
 // Pure state machine, audio-gating helpers, and display helpers for the non-blocking voice call.
+import type { PersonaLook } from '@hare/definition'
 import type { VoiceAudioInput, VoiceTransport } from 'agents/voice/react'
+import type { Presence } from '@/lib/presence'
 
 export type CallPhase =
 	'idle' | 'requesting-mic' | 'mic-denied' | 'connecting' | 'in-call' | 'dropped' | 'error'
@@ -10,6 +12,8 @@ export interface ActiveCallTarget {
 	agentId: string
 	userId: string
 	agentName: string
+	/** Carried with the call, so its strip can show the agent on any page. */
+	look: PersonaLook
 	/** Matches the agent's `voice.live.vad.interruptOnSpeech` setting; defaults to `false`. */
 	allowBargeIn?: boolean
 }
@@ -593,23 +597,19 @@ export function createBrowserVoiceAudioInput(
 	return input
 }
 
-/** Maps a live voice call's phase and agent status to the corresponding Persona animation state. */
-export function voiceStatusToPersonaState(options: {
+/** What the persona shows during a call. The voice says who is talking; the thread says what the work is. */
+export function callPresence({
+	phase,
+	voice,
+	thread,
+}: {
 	phase: CallState['phase']
-	status: VoiceAgentStatus
-	muted: boolean
-}): 'idle' | 'listening' | 'thinking' | 'speaking' | 'asleep' {
-	switch (options.phase) {
-		case 'requesting-mic':
-		case 'connecting':
-			return 'thinking'
-		case 'in-call':
-			if (options.muted) return 'asleep'
-			return options.status
-		case 'idle':
-		case 'mic-denied':
-		case 'dropped':
-		case 'error':
-			return 'asleep'
-	}
+	voice: { status: VoiceAgentStatus; isMuted: boolean }
+	thread?: Presence
+}): Presence {
+	if (phase === 'requesting-mic' || phase === 'connecting') return { state: 'thinking' }
+	if (phase !== 'in-call') return { state: 'asleep' }
+	if (thread?.state === 'approval' || thread?.state === 'tool') return thread
+	if (voice.isMuted && voice.status !== 'speaking') return { state: 'asleep' }
+	return { state: voice.status === 'idle' ? 'listening' : voice.status }
 }

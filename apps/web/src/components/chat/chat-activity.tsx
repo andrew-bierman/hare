@@ -3,6 +3,7 @@ import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
 import {
 	BotIcon,
 	CheckIcon,
+	ChevronRightIcon,
 	ChevronsDownUpIcon,
 	ChevronsUpDownIcon,
 	CopyIcon,
@@ -10,12 +11,6 @@ import {
 } from 'lucide-react'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { ArtifactPreview } from '@/components/artifact-preview'
-import {
-	ChainOfThought,
-	ChainOfThoughtContent,
-	ChainOfThoughtHeader,
-	ChainOfThoughtStep,
-} from '@/components/ai-elements/chain-of-thought'
 import {
 	Confirmation,
 	ConfirmationAccepted,
@@ -38,7 +33,7 @@ import { PausedCodeRun } from '@/components/paused-code-run'
 import { VaultedToolOutputControl } from '@/components/tool-output-viewer'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { getRichToolOutputPreview, summarizeActivitySubRuns } from '@/lib/chat-run-ux'
 import { plainActivity } from '@/lib/plain-activity'
 import { plainError } from '@/lib/plain-error'
@@ -217,6 +212,10 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 	)
 })
 
+/**
+ * The work behind a reply. A step still running is told by the activity line under the thread, so only what
+ * has finished, or needs an answer, is shown here. One thing moves at a time.
+ */
 export const ChatActivityBlock = memo(function ChatActivityBlock({
 	messageId,
 	totalParts,
@@ -260,40 +259,60 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 		[entries, getAsyncRunsForToolCall, getRunsForToolCall],
 	)
 
+	// A step in progress stays out until it finishes or asks for something.
+	const shown = entries.filter(({ part, index }) => {
+		if (isToolUIPart(part)) {
+			return part.state.startsWith('output-') || Boolean(part.approval) || Boolean(codeRun(part))
+		}
+		return !(streaming && index === totalParts - 1)
+	})
+	// Opens itself when something needs the member, and stays as they leave it.
+	const asks = shown.some(
+		({ part }) =>
+			isToolUIPart(part) &&
+			(part.state === 'approval-requested' || codeRun(part)?.status === 'paused'),
+	)
+	const [group, setGroup] = useState({ open: asks, asks })
+	if (asks !== group.asks) setGroup({ open: asks || group.open, asks })
+
+	if (shown.length === 0) return null
+
+	const card = (part: Parameters<typeof ChatToolPartCard>[0]['part']) => (
+		<ChatToolPartCard
+			part={part}
+			onApprovalResponse={onApprovalResponse}
+			getRunsForToolCall={getRunsForToolCall}
+			getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+			onCancelAsyncTool={onCancelAsyncTool}
+		/>
+	)
+
 	// One step needs no group around it: its card already says what happened.
 	const only = entries.length === 1 ? entries[0]?.part : undefined
-	if (only && isToolUIPart(only)) {
-		return (
-			<ChatToolPartCard
-				part={only}
-				onApprovalResponse={onApprovalResponse}
-				getRunsForToolCall={getRunsForToolCall}
-				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
-				onCancelAsyncTool={onCancelAsyncTool}
-			/>
-		)
-	}
+	if (only && isToolUIPart(only)) return card(only)
 
 	return (
-		<ChainOfThought defaultOpen={summary.hasRunning || summary.approvalCount > 0}>
-			<ChainOfThoughtHeader>
-				<span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-					<span>{activityLabel(entries, summary)}</span>
-					{subRuns.subAgentCount > 0 && (
-						<Badge variant="outline" className="gap-1 font-normal text-[11px] tabular-nums">
-							<BotIcon className="size-3" />
-							{subRuns.subAgentCount} {subRuns.subAgentCount === 1 ? 'helper' : 'helpers'}
-						</Badge>
-					)}
-					{subRuns.backgroundCount > 0 && (
-						<Badge variant="outline" className="font-normal text-[11px] tabular-nums">
-							{subRuns.backgroundCount} in the background
-						</Badge>
-					)}
-					{summary.hasRunning && <Spinner className="size-3" />}
-				</span>
-			</ChainOfThoughtHeader>
-			<ChainOfThoughtContent>
+		<Collapsible
+			open={group.open}
+			onOpenChange={(open) => setGroup((prev) => ({ ...prev, open }))}
+			className="text-muted-foreground text-sm"
+		>
+			<CollapsibleTrigger className="group flex max-w-full items-center gap-1.5 rounded-md text-left outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+				<span className="truncate">{activityLabel(entries, summary)}</span>
+				{subRuns.subAgentCount > 0 && (
+					<Badge variant="outline" className="gap-1 font-normal text-[11px] tabular-nums">
+						<BotIcon className="size-3" />
+						{subRuns.subAgentCount} {subRuns.subAgentCount === 1 ? 'helper' : 'helpers'}
+					</Badge>
+				)}
+				{subRuns.backgroundCount > 0 && (
+					<Badge variant="outline" className="font-normal text-[11px] tabular-nums">
+						{subRuns.backgroundCount} in the background
+					</Badge>
+				)}
+				<ChevronRightIcon className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
+			</CollapsibleTrigger>
+			<CollapsibleContent className="mt-2 flex flex-col gap-2 pl-3">
 				{summary.toolCount >= 2 && (
 					<div className="flex justify-end">
 						<Button
@@ -321,7 +340,7 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 						</Button>
 					</div>
 				)}
-				{entries.map(({ part, index }) => {
+				{shown.map(({ part, index }) => {
 					const key = `${messageId}-${index}`
 					if (isReasoningUIPart(part)) {
 						return (
@@ -333,23 +352,14 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 					}
 					if (isToolUIPart(part)) {
 						return (
-							<ChainOfThoughtStep
+							<ChatToolPartCard
 								key={key}
-								label={
-									<ChatToolPartCard
-										part={part}
-										bulkExpand={bulkExpand}
-										onApprovalResponse={onApprovalResponse}
-										getRunsForToolCall={getRunsForToolCall}
-										getAsyncRunsForToolCall={getAsyncRunsForToolCall}
-										onCancelAsyncTool={onCancelAsyncTool}
-									/>
-								}
-								status={
-									part.state === 'output-available' || part.state === 'output-error'
-										? 'complete'
-										: 'active'
-								}
+								part={part}
+								bulkExpand={bulkExpand}
+								onApprovalResponse={onApprovalResponse}
+								getRunsForToolCall={getRunsForToolCall}
+								getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+								onCancelAsyncTool={onCancelAsyncTool}
 							/>
 						)
 					}
@@ -367,12 +377,12 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 							]
 								.filter(Boolean)
 								.join(' · ') || 'Working…'
-						return <ChainOfThoughtStep key={key} label={text} status="active" />
+						return <p key={key}>{text}</p>
 					}
 					return null
 				})}
-			</ChainOfThoughtContent>
-		</ChainOfThought>
+			</CollapsibleContent>
+		</Collapsible>
 	)
 })
 

@@ -8,9 +8,10 @@ import {
 	saveMcpServer,
 	scrollUntilVisible,
 	test,
+	openAgentDetails,
 } from './fixtures'
 
-const TABS = ['General', 'Capabilities', 'Voice', 'Automations']
+const TABS = ['General', 'Capabilities', 'Voice', 'Automations', 'Advanced']
 
 const saveButton = (page: Page) => page.getByRole('button', { name: 'Save', exact: true })
 
@@ -131,6 +132,7 @@ test('every settings tab opens, and a save shows the effective values', async ({
 
 	await page.getByRole('tab', { name: 'General' }).click()
 	await page.getByLabel('Name').fill('Renamed')
+	await page.getByRole('tab', { name: 'Advanced' }).click()
 	await page.getByLabel('Daily spend cap (USD)').fill('2.5')
 	const save = page.getByRole('button', { name: 'Save', exact: true })
 	await scrollUntilVisible(page, save)
@@ -143,12 +145,14 @@ test('every settings tab opens, and a save shows the effective values', async ({
 		'Renamed settings',
 	)
 	await expect(page.getByLabel('Name')).toHaveValue('Renamed')
+	await page.getByRole('tab', { name: 'Advanced' }).click()
 	await expect(page.getByLabel('Daily spend cap (USD)')).toHaveValue('2.5')
 })
 
 test('a zero spend cap stops the next turn', async ({ page, member: _ }) => {
 	const agentId = await createAgent(page)
 	await page.goto(`/settings/${agentId}`)
+	await page.getByRole('tab', { name: 'Advanced' }).click()
 	await page.getByLabel('Daily spend cap (USD)').fill('0')
 	const save = page.getByRole('button', { name: 'Save', exact: true })
 	await scrollUntilVisible(page, save)
@@ -433,7 +437,7 @@ test('an existing agent opens as a full chat, and its setup opens in a sheet', a
 	await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
 	await expect(page.getByRole('group', { name: 'Agent' })).toBeHidden()
 
-	await page.getByRole('button', { name: 'Agent panel' }).click()
+	await openAgentDetails(page)
 	const sheet = page.getByRole('dialog')
 	await expect(sheet.getByRole('group', { name: 'Agent' }).getByLabel('Name')).toBeVisible()
 	// Closing the sheet returns to the chat, which stays usable.
@@ -448,21 +452,24 @@ test('what people change most comes first, and advanced groups start closed', as
 }) => {
 	const agentId = await createAgent(page)
 	await page.goto(`/settings/${agentId}`)
-	const core = [
-		page.getByLabel('Name', { exact: true }),
-		page.getByLabel('Standing instructions'),
-		page.getByLabel('Chat model'),
-	]
+	const name = page.getByLabel('Name', { exact: true })
+	const instructions = page.getByLabel('Standing instructions')
+	await expect(name).toBeVisible()
+	await expect(instructions).toBeVisible()
+	// The model and its knobs are out of the way until asked for.
+	await expect(page.getByLabel('Chat model')).toBeHidden()
+
+	await page.getByRole('tab', { name: 'Advanced' }).click()
 	const header = groupHeader(page, 'Advanced model settings')
 	let previous = 0
-	for (const control of [...core, header]) {
+	for (const control of [page.getByLabel('Chat model'), header]) {
 		await expect(control).toBeVisible()
 		const y = (await control.boundingBox())?.y ?? 0
 		expect(y).toBeGreaterThan(previous)
 		previous = y
 	}
 
-	for (const tab of TABS) {
+	for (const tab of TABS.filter((label) => label !== 'General')) {
 		await page.getByRole('tab', { name: tab }).click()
 		const headers = page.locator('[data-advanced-group] > button')
 		await expect(headers.first()).toBeVisible()
@@ -470,7 +477,7 @@ test('what people change most comes first, and advanced groups start closed', as
 			await expect(group).toHaveAttribute('aria-expanded', 'false')
 	}
 
-	await page.getByRole('tab', { name: 'General' }).click()
+	await page.getByRole('tab', { name: 'Advanced' }).click()
 	const timeout = page.getByLabel('Request timeout (seconds)')
 	await expect(timeout).toBeHidden()
 	await header.focus()
@@ -489,6 +496,7 @@ test('a failed save opens the closed group on another tab and focuses the field,
 	await page.goto(`/settings/${agentId}`)
 	const header = groupHeader(page, 'Advanced model settings')
 	const temperature = page.getByLabel('Temperature')
+	await page.getByRole('tab', { name: 'Advanced' }).click()
 	await header.click()
 	await temperature.fill('9')
 	await expect(page.getByText('1 setting needs fixing')).toBeVisible()
@@ -498,7 +506,7 @@ test('a failed save opens the closed group on another tab and focuses the field,
 
 	await page.getByRole('tab', { name: 'Voice' }).click()
 	await saveButton(page).click()
-	await expect(page.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true')
+	await expect(page.getByRole('tab', { name: 'Advanced' })).toHaveAttribute('aria-selected', 'true')
 	await expect(header).toHaveAttribute('aria-expanded', 'true')
 	await expect(temperature).toBeFocused()
 	await expect(temperature).toHaveAttribute('aria-invalid', 'true')
@@ -516,6 +524,7 @@ test('a failed save opens the closed group on another tab and focuses the field,
 
 	// Closed again after a reload, with a hint that something inside was changed.
 	await page.reload()
+	await page.getByRole('tab', { name: 'Advanced' }).click()
 	await expect(header).toHaveAttribute('aria-expanded', 'false')
 	await expect(header).toContainText('customized')
 	await header.click()
@@ -535,6 +544,7 @@ test('a read-only member can open the advanced groups but not change them', asyn
 	if (isPhone) await page.getByRole('tab', { name: 'Configure' }).click()
 	await page.getByRole('link', { name: 'All settings' }).first().click()
 	await expect(page.getByText('Only owners and admins can change this agent.')).toBeVisible()
+	await page.getByRole('tab', { name: 'Advanced' }).click()
 	await groupHeader(page, 'Advanced model settings').click()
 	await expect(page.getByLabel('Temperature')).toBeVisible()
 	await expect(page.getByLabel('Temperature')).toBeDisabled()
@@ -635,7 +645,7 @@ test.describe('settings error resilience', () => {
 			}),
 		)
 
-		await page.getByRole('button', { name: 'Agent panel' }).click()
+		await openAgentDetails(page)
 		await page.getByRole('link', { name: 'All settings' }).first().click()
 		await expect(page).toHaveURL(new RegExp(`/settings/${agentId}$`))
 		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()

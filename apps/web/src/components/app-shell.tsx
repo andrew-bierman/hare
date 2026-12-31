@@ -25,7 +25,7 @@ export function AppShell({
 			}
 		>
 			<CommandPaletteProvider orgId={orgId} isPlatformAdmin={isPlatformAdmin}>
-				<AppSidebar user={user} isPlatformAdmin={isPlatformAdmin} variant="inset" />
+				<AppSidebar orgId={orgId} user={user} isPlatformAdmin={isPlatformAdmin} variant="inset" />
 				<SidebarInset>
 					<ActiveCallBar />
 					{children}

@@ -22,6 +22,18 @@
 			"type": "string",
 			"maxLength": 500
 		},
+		"persona": {
+			"default": {},
+			"type": "object",
+			"properties": {
+				"color": {
+					"default": "auto",
+					"type": "string",
+					"enum": ["auto", "graphite", "indigo", "teal", "green", "amber", "rose"]
+				}
+			},
+			"additionalProperties": false
+		},
 		"model": {
 			"type": "object",
 			"properties": {

@@ -537,6 +537,54 @@
 					"multiline": true
 				}
 			},
+			"persona.color": {
+				"type": "Picker",
+				"props": {
+					"label": "Persona colour",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/color"
+					},
+					"options": [
+						{
+							"value": "auto",
+							"label": "Automatic: picked for this agent",
+							"detail": null
+						},
+						{
+							"value": "graphite",
+							"label": "Graphite",
+							"detail": null
+						},
+						{
+							"value": "indigo",
+							"label": "Indigo",
+							"detail": null
+						},
+						{
+							"value": "teal",
+							"label": "Teal",
+							"detail": null
+						},
+						{
+							"value": "green",
+							"label": "Green",
+							"detail": null
+						},
+						{
+							"value": "amber",
+							"label": "Amber",
+							"detail": null
+						},
+						{
+							"value": "rose",
+							"label": "Rose",
+							"detail": null
+						}
+					]
+				}
+			},
 			"limits.dailyCapUsd": {
 				"type": "Stepper",
 				"props": {
@@ -613,6 +661,7 @@
 				"children": [
 					"name",
 					"description",
+					"persona.color",
 					"limits.dailyCapUsd",
 					"limits.capMode",
 					"limits.eventHardCeilingUsd",
@@ -4342,6 +4391,9 @@
 				"host": "chat",
 				"name": "A",
 				"description": "",
+				"persona": {
+					"color": "auto"
+				},
 				"model": {
 					"id": "@cf/google/gemma-4-26b-a4b-it",
 					"fallbackId": "@cf/meta/llama-4-scout-17b-16e-instruct",
