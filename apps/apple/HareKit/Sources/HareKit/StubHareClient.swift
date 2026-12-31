@@ -45,6 +45,7 @@ public actor StubHareClient: HareClient {
 	let initialFrames: [JSONValue]
 
 	var pausedAgentIDs: Set<Agent.ID> = []
+	var deletedAgentIDs: Set<Agent.ID> = []
 	var createdAgentsByOrg: [Org.ID: [Agent]] = [:]
 	var nextAgentNumber = 1
 	var skillsByAgent: [Agent.ID: [AgentSkill]] = [

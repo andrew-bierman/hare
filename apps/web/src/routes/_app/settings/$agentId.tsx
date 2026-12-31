@@ -14,6 +14,7 @@ import {
 	MoreHorizontalIcon,
 	PauseIcon,
 	PlayIcon,
+	Trash2Icon,
 	TriangleAlertIcon,
 } from 'lucide-react'
 import { type RefObject, useEffect, useRef, useState } from 'react'
@@ -41,6 +42,7 @@ import {
 } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useDeleteAgent } from '@/lib/agent-delete'
 import { useDuplicateAgent } from '@/lib/agent-duplicate'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
@@ -80,7 +82,9 @@ function AgentActions(props: {
 	const { orgId, agentId, canManage, triggerRef } = props
 	const [importOpen, setImportOpen] = useState(false)
 	const [pauseOpen, setPauseOpen] = useState(false)
+	const [deleteOpen, setDeleteOpen] = useState(false)
 	const duplicate = useDuplicateAgent({ orgId, agentId })
+	const deleteAgent = useDeleteAgent({ orgId, agentId })
 	const { exportAgent, prefetchExport, isPending } = useExportAgent(orgId, agentId)
 	const agent = useAgent(orgId, agentId)
 	const setPaused = useSetAgentPaused({ orgId, agentId })
@@ -122,6 +126,19 @@ function AgentActions(props: {
 							</DropdownMenuItem>
 						</>
 					)}
+					{canManage && (
+						<>
+							<DropdownMenuSeparator />
+							<DropdownMenuItem
+								variant="destructive"
+								disabled={deleteAgent.isPending}
+								onSelect={() => setDeleteOpen(true)}
+							>
+								<Trash2Icon />
+								Delete agent
+							</DropdownMenuItem>
+						</>
+					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<ImportAgentDialog orgId={orgId} open={importOpen} onOpenChange={setImportOpen} hideTrigger />
@@ -132,6 +149,15 @@ function AgentActions(props: {
 				title={`Pause ${agent?.name}?`}
 				description="Nobody can chat with it, and schedules, webhooks and workflows stop starting. Workflow runs in progress fail at their next agent step. Its settings and history stay."
 				onConfirm={() => setPaused.mutate(true)}
+			/>
+			<ConfirmDialog
+				open={deleteOpen}
+				onOpenChange={setDeleteOpen}
+				label="Delete agent"
+				title={`Delete ${agent?.name ?? 'this agent'}?`}
+				description="This removes the agent, its settings, chats, files, schedules, webhooks and workflows. Usage and billing history stay. This cannot be undone."
+				pending={deleteAgent.isPending}
+				onConfirm={() => deleteAgent.mutate()}
 			/>
 		</>
 	)

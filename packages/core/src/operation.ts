@@ -232,6 +232,15 @@ export interface OperationDeps {
 	readSubrequestBudget?: () => Promise<TurnSubrequestBudget | null>
 	/** Returns Hare's OpenAPI document for the `searchOpenApi` discovery operation. */
 	getOpenApiSpec?: () => Promise<Record<string, unknown>>
+	/**
+	 * Destroys every member's Durable Object instance for an agent (implemented by hare-web via
+	 * HARE_AGENTS), so schedules, reminders, sub-agents, voice sessions and workspace files stop.
+	 * Absent in tests that only exercise the D1 row.
+	 */
+	destroyAgentInstances?: (input: {
+		orgId: string
+		agentId: string
+	}) => Promise<{ destroyed: number }>
 	now?: () => number
 }
 

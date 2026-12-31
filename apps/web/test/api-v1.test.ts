@@ -562,6 +562,7 @@ describe('/api/v1', () => {
 				'newAgentOptions',
 				'createAgent',
 				'setAgentPaused',
+				'deleteAgent',
 				'getAgentSettings',
 				'getAgentDefinition',
 				'getAgentSettingsSpec',

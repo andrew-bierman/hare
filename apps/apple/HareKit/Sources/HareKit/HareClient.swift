@@ -51,6 +51,8 @@ public protocol HareClient: Sendable {
 	func setAgentPaused(
 		orgId: Org.ID, agentId: Agent.ID, paused: Bool
 	) async throws -> SetAgentPausedResponse
+	/// Deletes an agent (`DELETE /api/v1/orgs/{orgId}/agents/{agentId}`).
+	func deleteAgent(orgId: Org.ID, agentId: Agent.ID) async throws -> DeleteAgentResponse
 	/// The agent's active `/slug` skills (`GET /api/v1/orgs/{orgId}/agents/{agentId}/skills`).
 	func listAgentSkills(orgId: Org.ID, agentId: Agent.ID) async throws -> [AgentSkill]
 	/// Creates or updates an agent skill (`PUT /api/v1/orgs/{orgId}/agents/{agentId}/skills/{slug}`).
@@ -255,6 +257,9 @@ extension HareClient {
 	public func setAgentPaused(
 		orgId: Org.ID, agentId: Agent.ID, paused: Bool
 	) async throws -> SetAgentPausedResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func deleteAgent(orgId: Org.ID, agentId: Agent.ID) async throws -> DeleteAgentResponse {
 		throw URLError(.unsupportedURL)
 	}
 	public func listAgentSkills(orgId: Org.ID, agentId: Agent.ID) async throws -> [AgentSkill] {

@@ -21,6 +21,11 @@ import {
 	WEBHOOK_REPLAY_RETENTION_MS,
 } from '@hare/kit'
 import { routeAgentRequest } from 'agents'
+import {
+	destroyAgentInstancesRpc,
+	type DestroyAgentInstancesRpcInput,
+	type DestroyAgentInstancesRpcResponse,
+} from './delete-agent'
 import { authorize } from './authorize'
 import {
 	deleteAgentFileRpc,
@@ -140,6 +145,13 @@ export class HareAgents
 	/** Workers RPC entrypoint for hare-web's `HARE_AGENTS` service binding (unreachable over HTTP). */
 	runAgent(input: RunAgentRpcInput): Promise<RunAgentRpcResponse> {
 		return executeAgentRun(input, this.env)
+	}
+
+	/** Workers RPC entrypoint: destroy every member's Durable Object instance for an agent. */
+	destroyAgentInstances(
+		input: DestroyAgentInstancesRpcInput,
+	): Promise<DestroyAgentInstancesRpcResponse> {
+		return destroyAgentInstancesRpc(input, this.env)
 	}
 
 	/** Workers RPC entrypoint: the per-turn subrequest budget, for hare-web's settings screens. */

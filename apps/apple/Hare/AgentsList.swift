@@ -21,6 +21,8 @@ struct AgentsList: View {
 	@State private var showsCreateAgent = false
 	@State private var pauseError: String?
 	@State private var pauseFeedbackCount = 0
+	@State private var deletingAgent: Agent?
+	@State private var deleteError: String?
 
 	private var canManage: Bool { model.canManageAgents }
 	private var hasPausedAgents: Bool { model.agents.contains { $0.status == .suspended } }
@@ -126,6 +128,32 @@ struct AgentsList: View {
 			} message: {
 				Text(pauseError ?? "")
 			}
+			.confirmationDialog(
+				"Delete \(deletingAgent?.name ?? "this agent")?",
+				isPresented: Binding(
+					get: { deletingAgent != nil },
+					set: { if !$0 { deletingAgent = nil } }
+				),
+				titleVisibility: .visible
+			) {
+				Button("Delete Agent", role: .destructive) {
+					if let agent = deletingAgent { deleteAgent(agent) }
+				}
+				Button("Cancel", role: .cancel) {}
+			} message: {
+				Text("This removes the agent, its settings, chats, files, schedules, webhooks and workflows. Usage and billing history stay. This cannot be undone.")
+			}
+			.alert(
+				"Couldn't Delete Agent",
+				isPresented: Binding(
+					get: { deleteError != nil },
+					set: { if !$0 { deleteError = nil } }
+				)
+			) {
+				Button("OK", role: .cancel) {}
+			} message: {
+				Text(deleteError ?? "")
+			}
 	}
 
 	@ViewBuilder
@@ -170,8 +198,23 @@ struct AgentsList: View {
 				agent,
 				settings: $settingsAgent,
 				canManage: canManage,
-				onTogglePause: { togglePause($0) }
+				onTogglePause: { togglePause($0) },
+				onDelete: { deletingAgent = $0 }
 			)
+		}
+	}
+
+	private func deleteAgent(_ agent: Agent) {
+		guard let orgID = model.selectedOrgID else { return }
+		Task {
+			do {
+				_ = try await model.client.deleteAgent(orgId: orgID, agentId: agent.id)
+				deletingAgent = nil
+				await model.loadAgents()
+			} catch {
+				deletingAgent = nil
+				deleteError = error.localizedDescription
+			}
 		}
 	}
 
@@ -239,14 +282,16 @@ extension View {
 		_ agent: Agent,
 		settings: Binding<Agent?>,
 		canManage: Bool = false,
-		onTogglePause: @escaping (Agent) -> Void = { _ in }
+		onTogglePause: @escaping (Agent) -> Void = { _ in },
+		onDelete: @escaping (Agent) -> Void = { _ in }
 	) -> some View {
 		modifier(
 			AgentActionsModifier(
 				agent: agent,
 				settings: settings,
 				canManage: canManage,
-				onTogglePause: onTogglePause
+				onTogglePause: onTogglePause,
+				onDelete: onDelete
 			)
 		)
 	}
@@ -257,6 +302,7 @@ private struct AgentActionsModifier: ViewModifier {
 	@Binding var settings: Agent?
 	let canManage: Bool
 	let onTogglePause: (Agent) -> Void
+	let onDelete: (Agent) -> Void
 	@Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
 	@Environment(\.openWindow) private var openWindow
 
@@ -293,6 +339,9 @@ private struct AgentActionsModifier: ViewModifier {
 							paused ? "Resume agent" : "Pause agent",
 							systemImage: paused ? "play.circle" : "pause.circle"
 						)
+					}
+					Button("Delete agent", systemImage: "trash", role: .destructive) {
+						onDelete(agent)
 					}
 				}
 				Button("Copy Agent ID", systemImage: "doc.on.doc") { Pasteboard.copy(agent.id) }
