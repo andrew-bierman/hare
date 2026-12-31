@@ -10,6 +10,7 @@ import { ChatActivityBlock } from '@/components/chat/chat-activity'
 import { ActivityOrb } from '@/components/chat/activity-orb'
 import { ChatEmptyState, ChatErrorAlert } from '@/components/chat/chat-banners'
 import { ChatComposer, ChatQueuedMessages, ChatSlashMenu } from '@/components/chat/chat-composer'
+import { ConnectErrorView } from '@/components/connect-error'
 import { ChatMessage } from '@/components/chat/chat-message'
 import { ChatPresenceRow } from '@/components/chat/chat-presence-row'
 import { BackgroundRunRow, SubAgentRunRow } from '@/components/chat/chat-run-rows'
@@ -20,6 +21,7 @@ import { PostTurnErrorsNotice } from '@/components/post-turn-errors'
 import { SiteHeader } from '@/components/site-header'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { ActiveCallBar, CallDock, useVoiceCall, VoiceCallProvider } from '@/components/voice-call'
+import { ApiError } from '@/lib/api-client'
 import { HareAgentProvider } from '@/lib/hare-chat'
 import type { ApiRoute, Fixture } from '../fixture'
 import {
@@ -474,6 +476,17 @@ export const fixtures: Fixture[] = [
 			</Column>
 		),
 		ready: LONG_SENTENCE,
+	},
+	{
+		file: 'connect-error.tsx',
+		state: 'out of credit',
+		render: () => (
+			<ConnectErrorView
+				error={new ApiError('This organization is out of credit.', { status: 402 })}
+				onRetry={noop}
+			/>
+		),
+		ready: 'Out of credit',
 	},
 	{
 		file: 'persona/agent-persona.tsx',
