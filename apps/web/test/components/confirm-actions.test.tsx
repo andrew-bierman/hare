@@ -13,12 +13,32 @@ import { page } from 'vitest/browser'
 import { ConfirmButton, ConfirmDialog } from '@/components/confirm-button'
 import { LinkedAccounts } from '@/components/linked-accounts'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { authClient } from '@/lib/auth-client'
-import { detectOverflow } from '../../e2e/overflow-detector'
 import { AdminOrganizationsCard } from '@/routes/_app/admin'
 import { ConnectedAppsConsole } from '@/routes/_app/connected-apps'
-import { fakeApi } from './fake-api'
+import { detectOverflow } from '../../e2e/overflow-detector'
+import { apiRequests, fakeApi } from './fake-api'
 import { ISO_DATE, LONG_EMAIL, LONG_NAME } from './hostile'
+
+const DIALOG_VIEWPORTS = [
+	{ width: 320, height: 740 },
+	{ width: 375, height: 812 },
+	{ width: 768, height: 1024 },
+] as const
+
+async function settle() {
+	await document.fonts.ready
+	await new Promise<void>((resolve) => {
+		requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+	})
+}
+
+async function expectNoDialogOverflow() {
+	for (const { width, height } of DIALOG_VIEWPORTS) {
+		await page.viewport(width, height)
+		await settle()
+		expect(detectOverflow({ strict: true }).issues, `overflow at ${width}x${height}`).toEqual([])
+	}
+}
 
 let root: Root | undefined
 let queryClient: QueryClient | undefined
@@ -51,12 +71,16 @@ afterEach(() => {
 	root = undefined
 	queryClient?.clear()
 	queryClient = undefined
-	document.body.innerHTML = ''
+	document.body.replaceChildren()
+	document.body.removeAttribute('style')
+	document.body.removeAttribute('data-scroll-locked')
+	localStorage.clear()
+	sessionStorage.clear()
+	fakeApi([])
 })
 
 describe('destructive confirmation dialogs', () => {
 	test('ConfirmButton does not call onConfirm until confirmed and wraps long names at 320px', async () => {
-		await page.viewport(320, 740)
 		const onConfirm = vi.fn()
 		await mount(
 			<ConfirmButton
@@ -74,8 +98,7 @@ describe('destructive confirmation dialogs', () => {
 		await expect.element(dialog).toBeVisible()
 		expect(onConfirm).not.toHaveBeenCalled()
 
-		const issues = detectOverflow()
-		expect(issues).toEqual([])
+		await expectNoDialogOverflow()
 
 		await dialog.getByRole('button', { name: 'Cancel' }).click()
 		expect(onConfirm).not.toHaveBeenCalled()
@@ -99,8 +122,9 @@ describe('destructive confirmation dialogs', () => {
 			/>,
 		)
 
-		const confirmButton = page.getByRole('dialog').getByRole('button', { name: 'Revoke' })
+		const confirmButton = page.getByRole('dialog').getByRole('button', { name: 'Loading Revoke' })
 		await expect.element(confirmButton).toBeDisabled()
+		await expectNoDialogOverflow()
 		expect(onConfirm).not.toHaveBeenCalled()
 	})
 
@@ -114,10 +138,8 @@ describe('destructive confirmation dialogs', () => {
 						clientId: 'client-1',
 						clientName: LONG_NAME,
 						clientDisabled: false,
-						organizationId: 'org-1',
 						organizationName: 'Acme',
 						scopes: ['hare:read'],
-						createdAt: ISO_DATE,
 						updatedAt: ISO_DATE,
 					},
 				]}
@@ -135,8 +157,12 @@ describe('destructive confirmation dialogs', () => {
 		await page.getByRole('button', { name: 'Revoke' }).click()
 		const dialog = page.getByRole('dialog')
 		await expect.element(dialog).toBeVisible()
-		await expect.element(dialog).toHaveTextContent(LONG_NAME)
+		await expect
+			.element(dialog.getByRole('heading', { name: new RegExp(LONG_NAME) }))
+			.toBeVisible()
 		expect(onRevoke).not.toHaveBeenCalled()
+
+		await expectNoDialogOverflow()
 
 		await dialog.getByRole('button', { name: 'Cancel' }).click()
 		expect(onRevoke).not.toHaveBeenCalled()
@@ -181,8 +207,12 @@ describe('destructive confirmation dialogs', () => {
 		await page.getByRole('button', { name: 'Suspend' }).click()
 		const dialog = page.getByRole('dialog')
 		await expect.element(dialog).toBeVisible()
-		await expect.element(dialog).toHaveTextContent('Suspend Acme Corp?')
+		await expect
+			.element(dialog.getByRole('heading', { name: 'Suspend Acme Corp?' }))
+			.toBeVisible()
 		expect(onToggleSuspend).not.toHaveBeenCalled()
+
+		await expectNoDialogOverflow()
 
 		await dialog.getByRole('button', { name: 'Cancel' }).click()
 		expect(onToggleSuspend).not.toHaveBeenCalled()
@@ -213,32 +243,27 @@ describe('destructive confirmation dialogs', () => {
 					},
 				],
 			],
+			[/^POST .*\/unlink-account/, { message: 'Could not unlink right now.' }, 400],
 		])
-		const unlinkSpy = vi
-			.spyOn(authClient, 'unlinkAccount')
-			.mockResolvedValue({ data: null, error: { message: 'Could not unlink right now.' } } as Awaited<
-				ReturnType<typeof authClient.unlinkAccount>
-			>)
-		try {
-			await mount(<LinkedAccounts githubConfigured appleConfigured />)
-			await expect.element(page.getByRole('button', { name: 'Unlink GitHub' })).toBeVisible()
+		const unlinkCalls = () => apiRequests().filter((line) => /^POST .*\/unlink-account/.test(line))
 
-			await page.getByRole('button', { name: 'Unlink GitHub' }).click()
-			const dialog = page.getByRole('dialog')
-			await expect.element(dialog).toBeVisible()
-			await expect.element(dialog).toHaveTextContent('Unlink GitHub?')
-			expect(unlinkSpy).not.toHaveBeenCalled()
+		await mount(<LinkedAccounts githubConfigured appleConfigured />)
+		await expect.element(page.getByRole('button', { name: 'Unlink GitHub' })).toBeVisible()
 
-			await dialog.getByRole('button', { name: 'Cancel' }).click()
-			expect(unlinkSpy).not.toHaveBeenCalled()
+		await page.getByRole('button', { name: 'Unlink GitHub' }).click()
+		const dialog = page.getByRole('dialog')
+		await expect.element(dialog).toBeVisible()
+		await expect.element(dialog.getByRole('heading', { name: 'Unlink GitHub?' })).toBeVisible()
+		expect(unlinkCalls()).toHaveLength(0)
 
-			await page.getByRole('button', { name: 'Unlink GitHub' }).click()
-			await page.getByRole('dialog').getByRole('button', { name: 'Unlink' }).click()
-			await expect.element(page.getByText('Could not unlink right now.')).toBeVisible()
-			expect(unlinkSpy).toHaveBeenCalledTimes(1)
-		} finally {
-			unlinkSpy.mockRestore()
-			fakeApi([])
-		}
+		await expectNoDialogOverflow()
+
+		await dialog.getByRole('button', { name: 'Cancel' }).click()
+		expect(unlinkCalls()).toHaveLength(0)
+
+		await page.getByRole('button', { name: 'Unlink GitHub' }).click()
+		await page.getByRole('dialog').getByRole('button', { name: 'Unlink' }).click()
+		await expect.element(page.getByText('Could not unlink right now.')).toBeVisible()
+		expect(unlinkCalls()).toHaveLength(1)
 	})
 })

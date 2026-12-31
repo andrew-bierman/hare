@@ -58,7 +58,7 @@ const ConnectedAppRow = memo(function ConnectedAppRow({
 	onRevoke: (consentId: string) => void
 }) {
 	return (
-		<Item variant="outline">
+		<Item variant="outline" className="flex-wrap">
 			<ItemMedia variant="icon">
 				<PlugIcon className="size-4" />
 			</ItemMedia>
@@ -108,7 +108,7 @@ const ConnectedAppRow = memo(function ConnectedAppRow({
 					</div>
 				</div>
 			</ItemContent>
-			<ItemActions>
+			<ItemActions className="w-full justify-end sm:w-auto sm:justify-start">
 				<ConfirmButton
 					label="Revoke"
 					icon={<Trash2Icon className="mr-1.5 size-3.5" />}
