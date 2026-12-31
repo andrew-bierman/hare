@@ -183,6 +183,7 @@ struct HomeView: View {
 					AgentRow(agent: agent)
 						.equatable()
 				}
+				.accessibilityLabel(agent.name)
 				.agentActions(
 					agent,
 					settings: $settingsAgent,
