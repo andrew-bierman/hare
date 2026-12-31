@@ -15,6 +15,7 @@ struct AgentMemoryEditorForm: View {
 	let session: ChatSession?
 	let enabled: Bool
 	let maxTokens: Int?
+	let showsToolbarSave: Bool
 	@Binding var isDirty: Bool
 	@Binding var isSaving: Bool
 	@State private var text: String?
@@ -28,12 +29,14 @@ struct AgentMemoryEditorForm: View {
 		session: ChatSession?,
 		enabled: Bool = true,
 		maxTokens: Int? = nil,
+		showsToolbarSave: Bool = false,
 		isDirty: Binding<Bool> = .constant(false),
 		isSaving: Binding<Bool> = .constant(false)
 	) {
 		self.session = session
 		self.enabled = enabled
 		self.maxTokens = maxTokens
+		self.showsToolbarSave = showsToolbarSave
 		self._isDirty = isDirty
 		self._isSaving = isSaving
 	}
@@ -112,6 +115,19 @@ struct AgentMemoryEditorForm: View {
 			}
 		}
 		.formStyle(.grouped)
+		.toolbar {
+			if showsToolbarSave {
+				ToolbarItem(placement: .confirmationAction) {
+					Button(isSaving ? "Saving..." : "Save") {
+						Task { await save() }
+					}
+					.disabled(!canSave)
+					.keyboardShortcut("s")
+					.accessibilityHint("Saves your updated memory for this agent.")
+					.accessibilityIdentifier("memorySaveButton")
+				}
+			}
+		}
 		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 		.frame(maxWidth: .infinity)
 		.task(id: enabled) {
@@ -217,14 +233,16 @@ struct AgentMemoryEditorForm: View {
 				.accessibilityIdentifier("memoryShareButton")
 			}
 
-			Button(isSaving ? "Saving..." : "Save") {
-				Task { await save() }
+			if !showsToolbarSave {
+				Button(isSaving ? "Saving..." : "Save") {
+					Task { await save() }
+				}
+				.buttonStyle(.borderedProminent)
+				.disabled(!canSave)
+				.keyboardShortcut("s")
+				.accessibilityHint("Saves your updated memory for this agent.")
+				.accessibilityIdentifier("memorySaveButton")
 			}
-			.buttonStyle(.borderedProminent)
-			.disabled(!canSave)
-			.keyboardShortcut("s")
-			.accessibilityHint("Saves your updated memory for this agent.")
-			.accessibilityIdentifier("memorySaveButton")
 		}
 	}
 

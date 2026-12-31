@@ -416,25 +416,31 @@ private struct McpServerStatusRow: View, Equatable {
 				.accessibilityIdentifier(identifier("retry"))
 		case .connected, .ready:
 			if subAgentID == nil {
-				Menu("Controls") {
-					if let onInspect {
-						Button("Inspect Server", systemImage: "info.circle", action: onInspect)
+				HStack(spacing: HareSpacing.xs) {
+					Button("Restart", action: onReconnect)
+						.disabled(isAnyBusy)
+						.accessibilityLabel("Restart \(accessibleName)")
+						.accessibilityIdentifier(identifier("restart"))
+					Menu("Controls") {
+						if let onInspect {
+							Button("Inspect Server", systemImage: "info.circle", action: onInspect)
+						}
+						Button("Reconnect", systemImage: "arrow.clockwise", action: onReconnect)
+						Button("Refresh Tools", systemImage: "wrench.and.screwdriver", action: onRefreshTools)
+						Button("Disconnect", systemImage: "bolt.slash", action: onDisconnect)
+						if server.authState == "authenticated" {
+							Button(
+								"Sign Out",
+								systemImage: "rectangle.portrait.and.arrow.right",
+								role: .destructive,
+								action: onSignOut
+							)
+						}
 					}
-					Button("Reconnect", systemImage: "arrow.clockwise", action: onReconnect)
-					Button("Refresh Tools", systemImage: "wrench.and.screwdriver", action: onRefreshTools)
-					Button("Disconnect", systemImage: "bolt.slash", action: onDisconnect)
-					if server.authState == "authenticated" {
-						Button(
-							"Sign Out",
-							systemImage: "rectangle.portrait.and.arrow.right",
-							role: .destructive,
-							action: onSignOut
-						)
-					}
+					.disabled(isAnyBusy)
+					.accessibilityLabel("Controls \(accessibleName)")
+					.accessibilityIdentifier(identifier("controls"))
 				}
-				.disabled(isAnyBusy)
-				.accessibilityLabel("Controls \(accessibleName)")
-				.accessibilityIdentifier(identifier("restart"))
 			} else {
 				Button("Restart", action: onReconnect)
 					.disabled(isAnyBusy)
