@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import fixture from '../../kit/test/fixtures/workers-ai-models.json'
 import {
+	compareModelsNewestFirst,
 	createDb,
 	ensureFreshCatalog,
 	offeredModels,
@@ -175,9 +176,9 @@ describe('offeredModels', () => {
 
 		const tts = await offeredModels(db, 'tts', new Date('2026-12-20T00:00:00.000Z'))
 		expect(tts.map((m) => m.id)).toEqual([
-			'@cf/deepgram/aura-1',
 			'@cf/deepgram/aura-2-en',
 			'@cf/deepgram/aura-2-es',
+			'@cf/deepgram/aura-1',
 		])
 	})
 
@@ -535,5 +536,65 @@ describe('gateway catalog refresh', () => {
 		resolveFetch?.(fetchedFixture)
 		await Promise.all([p1, p2])
 		expect(fetch).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('compareModelsNewestFirst', () => {
+	const sortIds = (models: ReadonlyArray<{ id: string; deprecationDate?: string | null }>) =>
+		[...models]
+			.map((m) => ({ id: m.id, deprecationDate: m.deprecationDate ?? null }))
+			.sort(compareModelsNewestFirst)
+			.map((m) => m.id)
+
+	it('orders newer numeric versions first within a model family', () => {
+		expect(
+			sortIds([
+				{ id: '@cf/deepgram/aura-1' },
+				{ id: '@cf/deepgram/aura-2-es' },
+				{ id: '@cf/deepgram/aura-2-en' },
+				{ id: '@cf/deepgram/aura-10' },
+			]),
+		).toEqual([
+			'@cf/deepgram/aura-10',
+			'@cf/deepgram/aura-2-en',
+			'@cf/deepgram/aura-2-es',
+			'@cf/deepgram/aura-1',
+		])
+	})
+
+	it('orders dotted and dated version segments descending', () => {
+		expect(
+			sortIds([
+				{ id: '@cf/vendor/model-v4.1-flash-1017' },
+				{ id: '@cf/vendor/model-v4.1-flash-1214' },
+				{ id: '@cf/vendor/model-v4.2-flash-0101' },
+				{ id: '@cf/vendor/model-v4.10-flash-0101' },
+			]),
+		).toEqual([
+			'@cf/vendor/model-v4.10-flash-0101',
+			'@cf/vendor/model-v4.2-flash-0101',
+			'@cf/vendor/model-v4.1-flash-1214',
+			'@cf/vendor/model-v4.1-flash-1017',
+		])
+	})
+
+	it('places active models before models with an upcoming deprecation date', () => {
+		expect(
+			sortIds([
+				{ id: '@cf/alpha/model-9', deprecationDate: '2026-12-31' },
+				{ id: '@cf/beta/model-1', deprecationDate: null },
+				{ id: '@cf/alpha/model-2', deprecationDate: null },
+			]),
+		).toEqual(['@cf/alpha/model-2', '@cf/beta/model-1', '@cf/alpha/model-9'])
+	})
+
+	it('groups different providers and families alphabetically', () => {
+		expect(
+			sortIds([
+				{ id: '@cf/openai/whisper-large-v3-turbo' },
+				{ id: '@cf/deepgram/nova-3' },
+				{ id: '@cf/deepgram/flux' },
+			]),
+		).toEqual(['@cf/deepgram/flux', '@cf/deepgram/nova-3', '@cf/openai/whisper-large-v3-turbo'])
 	})
 })

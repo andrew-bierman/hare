@@ -25,6 +25,7 @@ export {
 	type SubAgentSummary,
 } from './agents'
 export {
+	compareModelsNewestFirst,
 	ensureFreshCatalog,
 	type ModelKind,
 	offeredModels,
