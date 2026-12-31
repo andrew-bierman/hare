@@ -32,7 +32,8 @@ export interface OverflowScanResult {
  *      (`clipped-by-ancestor`, `spills-parent`) — without letting `overflow-x: hidden` mask failures
  *  (d) unexpected horizontal scroll containers (`unexpected-scroller`)
  *
- * Only intentional scrollers (code blocks, markdown/data tables, KaTeX display math, mermaid diagrams)
+ * Only intentional scrollers (code blocks, markdown/data tables, KaTeX display math, mermaid diagrams, tab
+ * strips)
  * and intentional accessible truncation (`text-overflow: ellipsis` / line-clamp with full text exposed)
  * are allowlisted.
  */
@@ -123,6 +124,9 @@ export function detectOverflow({ strict = false }: { strict?: boolean }): Overfl
 			el.matches(
 				[
 					'[data-slot="table-container"]',
+					// The shared tab strip scrolls sideways on narrow screens by design. The strip itself is
+					// still held to the viewport; only the tabs scrolled inside it are excused.
+					'[data-slot="tabs-list"]',
 					'[data-slot="code-block"]',
 					'[data-streamdown="code-block"]',
 					'[data-streamdown="code-block-body"]',
