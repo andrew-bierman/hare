@@ -8,9 +8,7 @@ import type { MCPServersState } from 'agents'
  * when the member disconnected it themselves.
  */
 export type McpConnectionState =
-	| MCPServersState['servers'][string]['state']
-	| 'rejected'
-	| 'disconnected'
+	MCPServersState['servers'][string]['state'] | 'rejected' | 'disconnected'
 
 export type McpAuthState = 'none' | 'authenticated' | 'authenticating' | 'expired'
 
