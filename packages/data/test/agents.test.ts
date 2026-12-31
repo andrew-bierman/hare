@@ -168,33 +168,37 @@ describe('data/agents', () => {
 		).resolves.toEqual([])
 		expect(selectMock).not.toHaveBeenCalled()
 
+		const selectedColumns: Record<string, unknown>[] = []
 		const db = {
-			select: () => ({
-				from: () => ({
-					leftJoin: () => ({
+			select: (columns: Record<string, unknown>) => {
+				selectedColumns.push(columns)
+				return {
+					from: () => ({
 						leftJoin: () => ({
-							where: async () => [
-								{
-									agentId: 'sub-1',
-									organizationId: 'org-1',
-									name: 'Researcher',
-									status: 'active',
-									orgStatus: 'active',
-									definition: { description: 'Finds docs' },
-								},
-								{
-									agentId: 'sub-2',
-									organizationId: 'org-1',
-									name: 'Reviewer',
-									status: 'active',
-									orgStatus: 'suspended',
-									definition: { description: 123 },
-								},
-							],
+							leftJoin: () => ({
+								where: async () => [
+									{
+										agentId: 'sub-1',
+										organizationId: 'org-1',
+										name: 'Researcher',
+										status: 'active',
+										orgStatus: 'active',
+										description: 'Finds docs',
+									},
+									{
+										agentId: 'sub-2',
+										organizationId: 'org-1',
+										name: 'Reviewer',
+										status: 'active',
+										orgStatus: 'suspended',
+										description: 123,
+									},
+								],
+							}),
 						}),
 					}),
-				}),
-			}),
+				}
+			},
 		} as unknown as Db
 
 		await expect(loadSubAgentSummaries(db, ['sub-1', 'sub-2'])).resolves.toEqual([
@@ -213,5 +217,7 @@ describe('data/agents', () => {
 				description: '',
 			},
 		])
+		expect(selectedColumns[0]).not.toHaveProperty('definition')
+		expect(selectedColumns[0]).toHaveProperty('description')
 	})
 })

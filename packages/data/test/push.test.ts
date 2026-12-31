@@ -354,4 +354,54 @@ describe('data/push', () => {
 			jwtSpy.mockRestore()
 		}
 	})
+
+	it('projects only required delivery columns and chunks expired prunes beyond 90 IDs', async () => {
+		const rows = Array.from({ length: 95 }, (_unused, index) => ({
+			id: `sub-gone-${index}`,
+			endpoint: `https://push.example/gone/${index}`,
+			p256dh: 'p1',
+			auth: 'a1',
+			preview: false,
+		}))
+		const selectMock = vi.fn((_columns?: Record<string, unknown>) => ({
+			from: () => ({
+				where: () => Promise.resolve(rows),
+			}),
+		}))
+		const deleteWhereMock = vi.fn(() => Promise.resolve())
+		const fakeDb = {
+			select: selectMock,
+			delete: () => ({
+				where: deleteWhereMock,
+			}),
+		} as unknown as Db
+
+		const encryptSpy = vi.spyOn(kit, 'encryptPushPayload').mockResolvedValue({
+			body: new Uint8Array([1, 2, 3]),
+			headers: { 'Content-Encoding': 'aes128gcm' },
+		})
+		const jwtSpy = vi.spyOn(kit, 'signVapidJwt').mockResolvedValue('jwt-token')
+		const fetchMock: PushFetch = vi.fn(() => Promise.resolve(new Response(null, { status: 410 })))
+
+		try {
+			const result = await deliverPushNotification({
+				db: fakeDb,
+				userId: 'user-1',
+				title: 'Done',
+				vapidPublicKey: 'pub-key',
+				vapidPrivateKey: 'priv-key',
+				vapidSubject: 'mailto:ops@hare.test',
+				fetch: fetchMock,
+			})
+			expect(result).toEqual({ delivered: 0, pruned: 95 })
+			expect(selectMock).toHaveBeenCalledTimes(1)
+			const selectedColumns = Object.keys(selectMock.mock.calls[0]?.[0] ?? {}).sort()
+			expect(selectedColumns).toEqual(['auth', 'endpoint', 'id', 'p256dh', 'preview'])
+			// 95 expired subscriptions split into two <=90-param D1 IN deletes.
+			expect(deleteWhereMock).toHaveBeenCalledTimes(2)
+		} finally {
+			encryptSpy.mockRestore()
+			jwtSpy.mockRestore()
+		}
+	})
 })

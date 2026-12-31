@@ -193,7 +193,11 @@ export function parseElicitation(params: unknown): ElicitationRequest | null {
 	// Read before parsing, which drops `__proto__`. A key like `constructor` would read as answered.
 	const raw = (params as { requestedSchema?: { properties?: object } } | null | undefined)
 		?.requestedSchema?.properties
-	if (raw && Object.keys(raw).some((key) => Object.hasOwn(Object.prototype, key))) return null
+	if (raw) {
+		for (const key in raw) {
+			if (Object.hasOwn(raw, key) && Object.hasOwn(Object.prototype, key)) return null
+		}
+	}
 	const parsed = Params.safeParse(params)
 	if (!parsed.success) return null
 	const data = parsed.data
@@ -201,11 +205,14 @@ export function parseElicitation(params: unknown): ElicitationRequest | null {
 	const { properties, required = [] } = data.requestedSchema
 	const entries = Object.entries(properties)
 	if (entries.length > MAX_FIELDS) return null
+	const requiredSet = required.length > 3 ? new Set(required) : null
 	return {
 		mode: 'form',
 		message: data.message,
 		fields: entries.map(([key, property]) =>
-			withFittingDefault(field(key, property, required.includes(key))),
+			withFittingDefault(
+				field(key, property, requiredSet ? requiredSet.has(key) : required.includes(key)),
+			),
 		),
 	}
 }
@@ -217,8 +224,13 @@ const FORMAT_CHECKS = {
 	'date-time': z.iso.datetime({ offset: true }),
 }
 
+const BOOLEAN_SCHEMA = z.boolean()
+const NUMBER_SCHEMA = z.number()
+const INTEGER_SCHEMA = z.number().int()
+const DEFAULT_TEXT_SCHEMA = z.string().max(MAX_TEXT)
+
 function valueSchema(item: ElicitationField): z.ZodType<ElicitationValue> {
-	if (item.type === 'boolean') return z.boolean()
+	if (item.type === 'boolean') return BOOLEAN_SCHEMA
 	if (item.type === 'select') return z.enum(item.options.map((o) => o.value))
 	if (item.type === 'multiselect') {
 		let schema = z.array(z.enum(item.options.map((o) => o.value)))
@@ -227,12 +239,13 @@ function valueSchema(item: ElicitationField): z.ZodType<ElicitationValue> {
 		return schema
 	}
 	if (item.type !== 'text') {
-		let schema = item.type === 'integer' ? z.number().int() : z.number()
+		let schema = item.type === 'integer' ? INTEGER_SCHEMA : NUMBER_SCHEMA
 		if (item.minimum !== undefined) schema = schema.min(item.minimum)
 		if (item.maximum !== undefined) schema = schema.max(item.maximum)
 		return schema
 	}
-	let schema = z.string().max(Math.min(item.maxLength ?? MAX_TEXT, MAX_TEXT))
+	const maxLen = Math.min(item.maxLength ?? MAX_TEXT, MAX_TEXT)
+	let schema = maxLen === MAX_TEXT ? DEFAULT_TEXT_SCHEMA : z.string().max(maxLen)
 	if (item.minLength !== undefined) schema = schema.min(item.minLength)
 	const format = item.format
 	return format
@@ -251,12 +264,11 @@ export function elicitationContent(
 	fields: ElicitationField[],
 	values: unknown,
 ): { ok: true; content: ElicitationContent } | { ok: false; problem: string } {
-	const shape = Object.fromEntries(
-		fields.map((item) => {
-			const schema = valueSchema(item)
-			return [item.key, item.required ? schema : schema.optional()]
-		}),
-	)
+	const shape = Object.create(null) as Record<string, z.ZodTypeAny>
+	for (const item of fields) {
+		const schema = valueSchema(item)
+		shape[item.key] = item.required ? schema : schema.optional()
+	}
 	const parsed = z.strictObject(shape).safeParse(values ?? {})
 	if (parsed.success) return { ok: true, content: parsed.data as ElicitationContent }
 	const [issue] = parsed.error.issues

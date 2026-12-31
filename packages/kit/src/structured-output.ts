@@ -15,16 +15,22 @@ function draftFor(schema: ResponseJsonSchema): SchemaDraft {
 	return '2020-12'
 }
 
+const TILDE_1_RE = /~1/g
+const TILDE_0_RE = /~0/g
+
 function unescapePointerToken(token: string): string {
-	return token.replace(/~1/g, '/').replace(/~0/g, '~')
+	return token.includes('~') ? token.replace(TILDE_1_RE, '/').replace(TILDE_0_RE, '~') : token
 }
 
 function resolveLocalPointer(root: ResponseJsonSchema, ref: string): boolean {
 	if (ref === '#') return true
 	if (!ref.startsWith('#/')) return false
-	const parts = ref.slice(2).split('/').map(unescapePointerToken)
 	let cur: unknown = root
-	for (const part of parts) {
+	let start = 2
+	for (;;) {
+		const slash = ref.indexOf('/', start)
+		const rawPart = slash === -1 ? ref.slice(start) : ref.slice(start, slash)
+		const part = unescapePointerToken(rawPart)
 		if (Array.isArray(cur)) {
 			const idx = Number(part)
 			if (!Number.isInteger(idx) || idx < 0 || idx >= cur.length) return false
@@ -34,6 +40,8 @@ function resolveLocalPointer(root: ResponseJsonSchema, ref: string): boolean {
 		} else {
 			return false
 		}
+		if (slash === -1) break
+		start = slash + 1
 	}
 	return cur !== undefined
 }
@@ -73,8 +81,9 @@ function findUnresolvedRef(
 		if (!resolveLocalPointer(root, record.$ref)) return record.$ref
 		verifiedRefs.add(record.$ref)
 	}
-	for (const entry of Object.values(record)) {
-		const bad = findUnresolvedRef(root, entry, verifiedRefs)
+	for (const key in record) {
+		if (!Object.hasOwn(record, key)) continue
+		const bad = findUnresolvedRef(root, record[key], verifiedRefs)
 		if (bad) return bad
 	}
 	return null
@@ -147,14 +156,32 @@ export function validateStructuredValue(
 function rebaseItemRefs(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map(rebaseItemRefs)
 	if (typeof value !== 'object' || value === null) return value
-	return Object.fromEntries(
-		Object.entries(value).map(([key, entry]) => [
-			key,
+	const record = value as Record<string, unknown>
+	const out: Record<string, unknown> = {}
+	for (const key in record) {
+		if (!Object.hasOwn(record, key)) continue
+		const entry = record[key]
+		const rebased =
 			key === '$ref' && typeof entry === 'string'
-				? entry.replace(/^#\/items(?=\/|$)/, '#')
-				: rebaseItemRefs(entry),
-		]),
-	)
+				? entry === '#/items'
+					? '#'
+					: entry.startsWith('#/items/')
+						? `#${entry.slice(7)}`
+						: entry
+				: rebaseItemRefs(entry)
+		// Assignment would trigger Object.prototype.__proto__ for a schema property with that name.
+		if (key === '__proto__') {
+			Object.defineProperty(out, key, {
+				value: rebased,
+				enumerable: true,
+				writable: true,
+				configurable: true,
+			})
+		} else {
+			out[key] = rebased
+		}
+	}
+	return out
 }
 
 /**

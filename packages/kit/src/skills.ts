@@ -45,14 +45,27 @@ export interface ParsedSkillInvocation {
 	args: string
 }
 
+const WHITESPACE_RUN_RE = /\s+/g
+const WHITESPACE_CHAR_RE = /\s/
+const ATTR_ESCAPE_RE = /[&<>"]/g
+const INVOKED_SKILL_CLOSE_RE = /<(?=\/\s*invoked_skill)/gi
+
 /** Normalizes user/model input into a lowercase kebab-case slug (stripping leading `/`). */
 export function normalizeSkillSlug(raw: string): string {
-	return raw
-		.trim()
-		.toLowerCase()
-		.split(/[^a-z0-9]+/)
-		.filter(Boolean)
-		.join('-')
+	const lower = raw.toLowerCase()
+	let out = ''
+	let needsDash = false
+	for (let i = 0; i < lower.length; i++) {
+		const code = lower.charCodeAt(i)
+		if ((code >= 0x61 && code <= 0x7a) || (code >= 0x30 && code <= 0x39)) {
+			if (needsDash && out.length > 0) out += '-'
+			needsDash = false
+			out += lower[i]
+		} else if (out.length > 0) {
+			needsDash = true
+		}
+	}
+	return out
 }
 
 export function isValidSkillSlug(slug: string): boolean {
@@ -94,27 +107,26 @@ export function isSkillStale(
 export function parseSkillInvocation(text: string): ParsedSkillInvocation | null {
 	const trimmed = text.trim()
 	if (!trimmed.startsWith('/')) return null
-	const match = /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(trimmed)
-	if (!match) return null
-	const rawToken = match[1] ?? ''
-	// Reject filesystem/API paths or URLs like `/etc/hosts` or `/api/v1`.
-	if (rawToken.includes('/')) return null
+	const wsIndex = trimmed.search(WHITESPACE_CHAR_RE)
+	const rawToken = wsIndex === -1 ? trimmed.slice(1) : trimmed.slice(1, wsIndex)
+	// Reject empty tokens and filesystem/API paths or URLs like `/etc/hosts` or `/api/v1`.
+	if (!rawToken || rawToken.includes('/')) return null
 	const slug = normalizeSkillSlug(rawToken)
 	if (!isValidSkillSlug(slug)) return null
 	return {
 		slug,
-		args: (match[2] ?? '').trim(),
+		args: wsIndex === -1 ? '' : trimmed.slice(wsIndex + 1).trim(),
 	}
 }
 
 /** One line of free text, so a title or description with a newline cannot add lines of its own. */
 function oneLine(value: string): string {
-	return value.replace(/\s+/g, ' ').trim()
+	return value.replace(WHITESPACE_RUN_RE, ' ').trim()
 }
 
 /** Escapes a value for a double-quoted attribute of the invoked-skill envelope. */
 function escapeAttribute(value: string): string {
-	return value.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`)
+	return value.replace(ATTR_ESCAPE_RE, (character) => `&#${character.charCodeAt(0)};`)
 }
 
 /** Formats active skills concisely for the agent's system prompt; returns `''` when none exist. */
@@ -150,7 +162,10 @@ export function formatInvokedSkillPrompt(options: { skill: SkillDetail; args: st
 		? `User request for /${skill.slug}: ${args}`
 		: `Run the /${skill.slug} skill now.`
 	// A title or body that spells the markup would end the envelope early, or read as attributes of its own.
-	const body = skill.body.trim().replace(/<(?=\/\s*invoked_skill)/gi, '<\\')
+	const trimmedBody = skill.body.trim()
+	const body = trimmedBody.includes('<')
+		? trimmedBody.replace(INVOKED_SKILL_CLOSE_RE, '<\\')
+		: trimmedBody
 	return [
 		`<invoked_skill slug="${escapeAttribute(skill.slug)}" title="${escapeAttribute(skill.title)}">`,
 		body,
@@ -170,7 +185,7 @@ export function filterSkillsForSlashQuery<T extends SkillSummary>(
 ): { query: string; matches: T[] } | null {
 	if (!input.startsWith('/')) return null
 	// Close autocomplete once the user has typed whitespace or a nested path slash.
-	if (/\s/.test(input) || input.indexOf('/', 1) !== -1) return null
+	if (WHITESPACE_CHAR_RE.test(input) || input.indexOf('/', 1) !== -1) return null
 	const query = input.slice(1).toLowerCase()
 	if (!query) return { query, matches: [...skills] }
 	const matches = skills.filter(
