@@ -286,8 +286,8 @@ const SkillRowCard = memo(function SkillRowCard({
 	return (
 		<Card size="sm">
 			<Collapsible open={open} onOpenChange={setOpen}>
-				<CardHeader className="gap-1">
-					<div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+				<CardHeader className="grid-cols-[minmax(0,1fr)] gap-1">
+					<div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
 						<CollapsibleTrigger asChild>
 							<button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left">
 								<SparklesIcon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -347,7 +347,7 @@ const SkillRowCard = memo(function SkillRowCard({
 						</div>
 					</div>
 					<CardDescription className="flex flex-wrap items-center gap-2 text-xs">
-						<span>{skill.description}</span>
+						<span className="min-w-0 wrap-anywhere">{skill.description}</span>
 						<Badge variant="outline" className="text-[10px]">
 							{skill.authoredBy === 'agent' ? 'Agent-authored' : 'Admin-authored'}
 						</Badge>
