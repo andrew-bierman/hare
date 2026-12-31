@@ -4,13 +4,21 @@ import SwiftUI
 @main
 struct HareApp: App {
 	/// One model for every scene in the process, so they share a sign-in and its token refreshes.
-	static let model = AppModel(client: HareLaunch.client, webURL: HareLaunch.baseURL, cache: HareLaunch.cache)
+	static let model: AppModel = {
+		let model = AppModel(client: HareLaunch.client, webURL: HareLaunch.baseURL, cache: HareLaunch.cache)
+		#if os(iOS)
+			model.makeSystemCall = { CallKitCall(agentName: $0) }
+		#endif
+		return model
+	}()
 	@State private var model = HareApp.model
 
 	var body: some Scene {
 		WindowGroup {
 			RootView()
 				.environment(model)
+				// Siri learns the agent names that "Call … in Hare" can take from here.
+				.onChange(of: model.agents.map(\.name)) { HareShortcuts.updateAppShortcutParameters() }
 				.onOpenURL { url in
 					_ = model.handleIncomingURL(url)
 				}
