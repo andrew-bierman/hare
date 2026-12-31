@@ -384,3 +384,66 @@ test('the phone sidebar closes once it has taken you somewhere', async ({
 	await expect(page).toHaveURL(/\/members$/)
 	await expect(sheet).toBeHidden()
 })
+
+test.describe('sidebar persistence, palette new tab, and setup pane width', () => {
+	test.skip(({ isMobile }) => isMobile, 'desktop sidebar and command palette')
+
+	test('collapsed sidebar survives a reload without hydration errors', async ({
+		page,
+		member: _,
+	}) => {
+		await page.goto('/')
+		const sidebar = page.locator('[data-slot="sidebar"]')
+		await expect(sidebar).toHaveAttribute('data-state', 'expanded')
+		await sidebarTrigger(page).click()
+		await expect(sidebar).toHaveAttribute('data-state', 'collapsed')
+
+		await page.reload()
+		await expect(sidebar).toHaveAttribute('data-state', 'collapsed')
+	})
+
+	test('ctrl-click in the command palette opens a new page and leaves the current one', async ({
+		page,
+		context,
+		member: _,
+	}) => {
+		await page.goto('/')
+		await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible()
+
+		await page.keyboard.press('Control+j')
+		const palette = page.getByRole('dialog', { name: 'Quick switch & commands' })
+		await expect(palette).toBeVisible()
+		await palette.getByPlaceholder('Jump to agent, page, or action…').fill('Usage')
+		const usageOption = palette.getByRole('option', { name: /Usage/ })
+		await expect(usageOption).toBeVisible()
+
+		const [newPage] = await Promise.all([
+			context.waitForEvent('page'),
+			usageOption.click({ modifiers: ['ControlOrMeta'] }),
+		])
+		await newPage.waitForLoadState('networkidle')
+		await expect(newPage).toHaveURL(/\/usage$/)
+		await expect(newPage.getByRole('heading', { name: 'Usage' })).toBeVisible()
+		await expect(page).toHaveURL(/\/$/)
+		await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible()
+		await newPage.close()
+	})
+
+	test('setup view at 800px wide with the sidebar open shows Chat/Configure tabs', async ({
+		page,
+		member: _,
+	}) => {
+		await page.setViewportSize({ width: 800, height: 800 })
+		await createAgent(page, 'Assistant', 'Narrow setup check')
+
+		const sidebar = page.locator('[data-slot="sidebar"]')
+		await expect(sidebar).toHaveAttribute('data-state', 'expanded')
+		await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible()
+		await expect(page.getByRole('tab', { name: 'Configure' })).toBeVisible()
+
+		await sidebarTrigger(page).click()
+		await expect(sidebar).toHaveAttribute('data-state', 'collapsed')
+		await expect(page.getByRole('tab', { name: 'Chat' })).toBeHidden()
+		await expect(page.getByRole('separator')).toBeVisible()
+	})
+})

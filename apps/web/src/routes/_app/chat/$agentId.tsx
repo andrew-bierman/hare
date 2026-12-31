@@ -8,6 +8,7 @@ const loadAgentConfigurePane = () =>
 	import('@/components/agent-configure-pane').then((m) => ({ default: m.AgentConfigurePane }))
 const AgentConfigurePane = lazy(loadAgentConfigurePane)
 import { AgentInspector, type InspectorTab } from '@/components/agent-inspector'
+import { AgentSetupLayout } from '@/components/agent-setup-layout'
 import { AgentPersona } from '@/components/persona/agent-persona'
 import { Chat, type ChatHeaderPresence } from '@/components/chat'
 import { AgentTitleMenu, ConnectionStatusText } from '@/components/chat-header'
@@ -22,11 +23,8 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from '@/components/ui/empty'
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Spinner } from '@/components/ui/spinner'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useVoiceCall, VoiceCall } from '@/components/voice-call'
-import { useIsMobile } from '@/hooks/use-mobile'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
 import { useAgentsLive } from '@/lib/db'
@@ -75,7 +73,6 @@ function AgentChatPage() {
 	const search = Route.useSearch()
 	const { session } = Route.useRouteContext()
 	const { name, timezone, checking, paused, canManage } = useAgentInfo()
-	const isMobile = useIsMobile()
 	// A just-created agent (?setup=1) shows configure and chat together for that visit. Every other
 	// time the chat has the whole screen and configuration opens in the inspector.
 	const settingUp = search.setup === 1
@@ -95,13 +92,9 @@ function AgentChatPage() {
 		chatContainerRef.current?.querySelector('textarea')?.focus()
 	}, [])
 	const handleSetupComplete = useCallback(() => {
-		if (isMobile) {
-			setMobileTab('chat')
-			requestAnimationFrame(focusChat)
-			return
-		}
-		focusChat()
-	}, [isMobile, focusChat])
+		setMobileTab('chat')
+		requestAnimationFrame(focusChat)
+	}, [focusChat])
 
 	useEffect(() => {
 		if (paused || checking) return
@@ -220,43 +213,13 @@ function AgentChatPage() {
 					/>
 					{!settingUp ? (
 						chatPane
-					) : isMobile ? (
-						<Tabs
-							value={mobileTab}
-							onValueChange={(value) => setMobileTab(value as 'chat' | 'configure')}
-							className="flex min-h-0 flex-1 flex-col gap-0"
-						>
-							<div className="shrink-0 border-b px-4 py-2">
-								<TabsList className="w-full">
-									<TabsTrigger value="chat">Chat</TabsTrigger>
-									<TabsTrigger value="configure">Configure</TabsTrigger>
-								</TabsList>
-							</div>
-							<TabsContent
-								value="chat"
-								forceMount
-								className="min-h-0 flex-1 data-[state=inactive]:hidden"
-							>
-								{chatPane}
-							</TabsContent>
-							<TabsContent
-								value="configure"
-								forceMount
-								className="min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden"
-							>
-								{configurePane}
-							</TabsContent>
-						</Tabs>
 					) : (
-						<ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-							<ResizablePanel defaultSize="38%" minSize="25%" maxSize="60%">
-								{configurePane}
-							</ResizablePanel>
-							<ResizableHandle withHandle />
-							<ResizablePanel defaultSize="62%" minSize="35%">
-								{chatPane}
-							</ResizablePanel>
-						</ResizablePanelGroup>
+						<AgentSetupLayout
+							tab={mobileTab}
+							onTabChange={setMobileTab}
+							configurePane={configurePane}
+							chatPane={chatPane}
+						/>
 					)}
 				</HareAgentProvider>
 			</ClientOnly>
