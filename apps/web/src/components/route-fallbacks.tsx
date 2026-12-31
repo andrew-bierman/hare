@@ -64,7 +64,7 @@ export function ErrorPage({ error, reset }: ErrorComponentProps) {
 						Something got in the way on our side. Try again or head back home.
 					</EmptyDescription>
 					{import.meta.env.DEV && message ? (
-						<p className="mt-2 max-w-sm break-words rounded-md bg-muted px-3 py-2 font-mono text-xs text-muted-foreground">
+						<p className="mt-2 max-w-full wrap-anywhere rounded-md bg-muted px-3 py-2 font-mono text-xs text-muted-foreground">
 							{message}
 						</p>
 					) : null}

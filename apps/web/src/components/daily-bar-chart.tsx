@@ -158,23 +158,25 @@ export const DailyBarChart = memo(function DailyBarChart({
 						<DailyBarChartCanvas valueName={valueName} data={data} formatTick={formatTick} />
 					</Suspense>
 				</div>
-				<table className="sr-only">
-					<caption>{title} by day</caption>
-					<thead>
-						<tr>
-							<th scope="col">Day</th>
-							<th scope="col">{valueName}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{data.map((point) => (
-							<tr key={point.date}>
-								<th scope="row">{formatDay(point.date)}</th>
-								<td>{[point.label, point.note].filter(Boolean).join(', ')}</td>
+				<div className="sr-only">
+					<table>
+						<caption>{title} by day</caption>
+						<thead>
+							<tr>
+								<th scope="col">Day</th>
+								<th scope="col">{valueName}</th>
 							</tr>
-						))}
-					</tbody>
-				</table>
+						</thead>
+						<tbody>
+							{data.map((point) => (
+								<tr key={point.date}>
+									<th scope="row">{formatDay(point.date)}</th>
+									<td>{[point.label, point.note].filter(Boolean).join(', ')}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
 			</CardContent>
 		</Card>
 	)
