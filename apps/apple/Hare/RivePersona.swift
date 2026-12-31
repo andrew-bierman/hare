@@ -9,13 +9,12 @@ import SwiftUI
 	private typealias PlatformColor = UIColor
 #endif
 
-/// The `obsidian` Persona animation from AI Elements, the file the web loads. It has no published
-/// licence (vercel/ai-elements#471), so it is fetched at run time from upstream and never shipped.
+/// The `obsidian` Persona animation from AI Elements, the file the web loads, fetched from hare at run time.
 @MainActor
 @Observable
 final class PersonaAsset {
 	static let shared = PersonaAsset()
-	private static let address = "https://ejiidnob33g9ap1r.public.blob.vercel-storage.com/obsidian-2.0.riv"
+	private static let address = "https://hare.biermancollective.com/persona/obsidian-2.0.riv"
 
 	private(set) var file: RiveFile?
 	@ObservationIgnored private var loading: Task<Void, Never>?

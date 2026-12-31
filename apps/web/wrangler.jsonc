@@ -37,6 +37,9 @@
 		}
 	],
 	"ai": { "binding": "AI" },
+	// The persona animation, served at /persona/* (src/lib/persona-asset.ts). It is not in git; locally,
+	// `wrangler r2 object put hare-assets/persona/obsidian-2.0.riv --local --file <file>` shows the orb.
+	"r2_buckets": [{ "binding": "HARE_ASSETS", "bucket_name": "hare-assets" }],
 	// The browser reaches agents through hare-web: /agents/* is passed to hare-agents (src/server.ts).
 	// In `vite dev` the binding resolves to the auxiliary Worker; in prod hare-agents must be deployed first.
 	"services": [{ "binding": "HARE_AGENTS", "service": "hare-agents" }],

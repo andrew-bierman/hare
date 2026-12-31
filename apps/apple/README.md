@@ -63,9 +63,8 @@ recorded call in `fixtures/protocol/voice.json`.
 ## Persona and activity orbs
 
 An agent's colour is `persona.color` in its definition, picked from its id when unset (never graphite, which reads as grey). The persona
-is the AI Elements `obsidian` animation through [rive-ios](https://github.com/rive-app/rive-ios) (MIT). The `.riv`
-file has no published licence ([vercel/ai-elements#471](https://github.com/vercel/ai-elements/issues/471)), so
-`PersonaAsset` fetches it from upstream at run time: never commit or bundle it. A dot in the agent's colour stands
+is the AI Elements `obsidian` animation through [rive-ios](https://github.com/rive-app/rive-ios) (MIT). `PersonaAsset`
+fetches its `.riv` file from hare at run time; it is not in git or the app bundle. A dot in the agent's colour stands
 in when it can't load. An idle persona holds still: a looping one kept the app busy enough to miss taps. Activity is [ThinkingOrbs](https://github.com/haplollc/ThinkingOrbs) (MIT), pinned by
 revision. Only the `Hare` target links either; the Watch and TV apps show no persona.
 

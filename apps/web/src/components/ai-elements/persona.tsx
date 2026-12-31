@@ -1,11 +1,8 @@
 'use client'
 
 // The AI Elements Persona from its registry (https://elements.ai-sdk.dev/api/registry/persona.json),
-// Apache-2.0. Changes are marked HARE PATCH: a `color` and a `still` prop, and the Rive runtime (MIT)
-// served from our own build instead of a public CDN.
-//
-// The .riv files below have no published licence (vercel/ai-elements#471), so they are loaded from
-// upstream's own URLs and are not copied into this repository.
+// Apache-2.0. Changes are marked HARE PATCH: a `color` and a `still` prop, the Rive runtime (MIT) served
+// from our own build instead of a public CDN, and the `obsidian` animation served from our own origin.
 
 import { cn } from '@/lib/utils'
 import type { RiveParameters } from '@rive-app/react-webgl2'
@@ -83,7 +80,7 @@ const sources = {
 	obsidian: {
 		dynamicColor: true,
 		hasModel: true,
-		source: 'https://ejiidnob33g9ap1r.public.blob.vercel-storage.com/obsidian-2.0.riv',
+		source: '/persona/obsidian-2.0.riv', // HARE PATCH
 	},
 	opal: {
 		dynamicColor: false,

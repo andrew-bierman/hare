@@ -5,6 +5,8 @@ declare const __HARE_BUILD__: string
 declare namespace Cloudflare {
 	interface Env {
 		DB: D1Database
+		/** Static files too large or unsuited for git, served by src/lib/persona-asset.ts. */
+		HARE_ASSETS?: R2Bucket
 		/** Workers AI binding, used to refresh the model catalog on demand. */
 		AI: Ai
 		/** hare-agents, which serves /agents/* and Workers RPC (src/server.ts). */
