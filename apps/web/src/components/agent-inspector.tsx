@@ -59,15 +59,15 @@ function ContextMcpServerRow({
 }) {
 	const diag = inspectMcpServer(status)
 	return (
-		<Item variant="outline" size="sm" className="flex-col items-stretch gap-2">
-			<div className="flex flex-wrap items-start justify-between gap-2">
+		<Item variant="outline" size="sm" className="min-w-0 flex-col flex-nowrap items-stretch gap-2">
+			<div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
 				<ItemContent className="min-w-0 flex-1">
-					<ItemTitle className="flex flex-wrap items-center gap-1.5">
+					<ItemTitle className="line-clamp-none flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
 						<span
 							className={cn('size-2 shrink-0 rounded-full', statusDotClass(status))}
 							aria-hidden="true"
 						/>
-						<span className="font-mono text-sm">{status.name}</span>
+						<span className="min-w-0 font-mono text-sm wrap-anywhere">{status.name}</span>
 						{diag.transportLabel && (
 							<Badge variant="outline" className="text-[10px]">
 								{diag.transportLabel}
@@ -81,8 +81,11 @@ function ContextMcpServerRow({
 					</ItemTitle>
 					<ItemDescription
 						className={
-							status.error ? 'line-clamp-none text-destructive' : 'truncate font-mono text-xs'
+							status.error
+								? 'line-clamp-none text-destructive wrap-anywhere'
+								: 'truncate font-mono text-xs'
 						}
+						title={status.error ? undefined : status.url}
 					>
 						{status.error ?? status.url}
 					</ItemDescription>
@@ -92,7 +95,9 @@ function ContextMcpServerRow({
 						</span>
 					)}
 				</ItemContent>
-				<ItemActions className="shrink-0">{renderActions(status, subAgentId)}</ItemActions>
+				<ItemActions className="min-w-0 max-w-full">
+					{renderActions(status, subAgentId)}
+				</ItemActions>
 			</div>
 		</Item>
 	)
@@ -279,7 +284,9 @@ export function ChatContextMcpPanel({
 					)}
 					{filtered.subAgents.map((sub) => (
 						<div key={sub.agentId} className="flex flex-col gap-2">
-							<p className="font-medium text-muted-foreground text-xs">Helper · {sub.agentName}</p>
+							<p className="font-medium text-muted-foreground text-xs wrap-anywhere">
+								Helper · {sub.agentName}
+							</p>
 							<ItemGroup className="gap-2">
 								{sub.servers.map((status) => (
 									<ContextMcpServerRow
@@ -405,7 +412,7 @@ export function AgentInspector({
 							{setup}
 						</TabsContent>
 					)}
-					<TabsContent value="apps" className="min-h-0 flex-1">
+					<TabsContent value="apps" className="min-h-0 min-w-0 flex-1">
 						<ScrollArea className="h-full">
 							<div className="p-4">
 								<ChatContextMcpPanel

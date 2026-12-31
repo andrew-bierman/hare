@@ -224,7 +224,9 @@ export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: stri
 								className="flex items-center gap-3 rounded-lg px-3 py-2 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current]:bg-muted"
 							>
 								<span className="flex min-w-0 flex-1 flex-col">
-									<span className="truncate font-medium text-sm">{run.workflow}</span>
+									<span className="truncate font-medium text-sm" title={run.workflow}>
+										{run.workflow}
+									</span>
 									<span className="text-muted-foreground text-xs">
 										<LocalDateTime value={run.createdAt} />
 									</span>

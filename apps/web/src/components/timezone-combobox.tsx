@@ -87,7 +87,9 @@ export function TimeZoneCombobox({
 					disabled={disabled}
 					className="w-full justify-between font-normal"
 				>
-					<span className="truncate">{value || 'Select a timezone'}</span>
+					<span className="truncate" title={value || undefined}>
+						{value || 'Select a timezone'}
+					</span>
 					<ChevronsUpDownIcon className="opacity-50" />
 				</Button>
 			</PopoverTrigger>
@@ -113,7 +115,9 @@ export function TimeZoneCombobox({
 											setSearch('')
 										}}
 									>
-										<span className="truncate">{tz}</span>
+										<span className="truncate" title={tz}>
+											{tz}
+										</span>
 										<CheckIcon className={tz === value ? 'ml-auto' : 'ml-auto opacity-0'} />
 									</CommandItem>
 								))}
