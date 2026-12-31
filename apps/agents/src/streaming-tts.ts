@@ -4,9 +4,8 @@ import { DEFAULT_GATEWAY_HEADERS } from './gateway'
 
 const SAMPLE_RATE = 24_000
 const BYTES_PER_MS = (SAMPLE_RATE * 2) / 1_000
-/** The first piece is short so speech starts early; the rest are longer, so a slow network has audio in hand. */
-const FIRST_PIECE_BYTES = 120 * BYTES_PER_MS
-const PIECE_BYTES = 400 * BYTES_PER_MS
+/** Short, so speech starts early, and all alike: a longer second piece is not ready when the first one ends. */
+const PIECE_BYTES = 240 * BYTES_PER_MS
 
 /** Deepgram's Aura models can return raw PCM while they synthesize. */
 export function canStreamSpeech(model: string): boolean {
@@ -55,17 +54,15 @@ export async function* streamWorkersAiSpeech(options: {
 export async function* wavPieces(pcm: ReadableStream<Uint8Array>): AsyncGenerator<ArrayBuffer> {
 	let held: Uint8Array[] = []
 	let bytes = 0
-	let target = FIRST_PIECE_BYTES
 	// Leaving the loop early (the caller talked over it) cancels the stream.
 	for await (const chunk of pcm) {
 		held.push(chunk)
 		bytes += chunk.byteLength
-		if (bytes < target) continue
+		if (bytes < PIECE_BYTES) continue
 		const { file, rest } = wavFile(held, bytes)
 		yield file
 		held = rest ? [rest] : []
 		bytes = rest?.byteLength ?? 0
-		target = PIECE_BYTES
 	}
 	if (bytes >= 2) yield wavFile(held, bytes).file
 }

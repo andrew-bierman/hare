@@ -19,10 +19,10 @@ async function collect(pieces: AsyncIterable<ArrayBuffer>) {
 }
 
 describe('wavPieces', () => {
-	it('sends complete WAV files, the first one early, without losing or splitting a sample', async () => {
-		// 5,761 bytes fills the 120 ms first piece and leaves half a sample over.
-		const pieces = await collect(wavPieces(streamOf(5_761, 19_201, 1_000)))
-		expect(pieces.map((p) => p.byteLength - 44)).toEqual([5_760, 19_202, 1_000])
+	it('sends complete WAV files, without losing or splitting a sample', async () => {
+		// 11,521 bytes fills a 240 ms piece and leaves half a sample over.
+		const pieces = await collect(wavPieces(streamOf(11_521, 11_521, 1_000)))
+		expect(pieces.map((p) => p.byteLength - 44)).toEqual([11_520, 11_522, 1_000])
 		const samples: number[] = []
 		for (const piece of pieces) {
 			const view = new DataView(piece)
@@ -31,7 +31,7 @@ describe('wavPieces', () => {
 			expect(view.getUint32(40, true)).toBe(piece.byteLength - 44)
 			samples.push(...new Uint8Array(piece, 44))
 		}
-		expect(samples).toEqual(Array.from({ length: 25_962 }, (_, i) => i % 256))
+		expect(samples).toEqual(Array.from({ length: 24_042 }, (_, i) => i % 256))
 	})
 })
 
