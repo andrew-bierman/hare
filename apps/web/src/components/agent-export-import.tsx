@@ -112,22 +112,22 @@ function ImportPreviewSummary({ preview }: { preview: Preview }) {
 		[showJson, preview.definition],
 	)
 	return (
-		<div className="flex flex-col gap-3 text-sm">
-			<p className="font-medium">{name}</p>
-			<p>
+		<div className="flex min-w-0 flex-col gap-3 text-sm">
+			<p className="font-medium wrap-anywhere">{name}</p>
+			<p className="wrap-anywhere">
 				Model: {model.id}
 				{model.fallbackId !== model.id && ` (fallback: ${model.fallbackId})`}
 			</p>
 			{voice.enabled && (
-				<p>
+				<p className="wrap-anywhere">
 					Voice: {voice.ttsModel} / {voice.sttModel}
 				</p>
 			)}
-			{tools.length > 0 && <p>Tools: {tools.join(', ')}</p>}
+			{tools.length > 0 && <p className="wrap-anywhere">Tools: {tools.join(', ')}</p>}
 			{mcpServers.length > 0 && (
-				<div>
+				<div className="min-w-0">
 					<p className="font-medium">MCP servers</p>
-					<ul className="list-disc pl-5">
+					<ul className="list-disc pl-5 wrap-anywhere">
 						{mcpServers.map((server) => (
 							<li key={server.name}>
 								{server.name} — {server.url} ({server.approval})
@@ -137,7 +137,7 @@ function ImportPreviewSummary({ preview }: { preview: Preview }) {
 				</div>
 			)}
 			{preview.notices.length > 0 && (
-				<ul className="list-disc pl-5">
+				<ul className="list-disc pl-5 wrap-anywhere">
 					{preview.notices.map((notice) => {
 						const text = formatImportNotice(notice)
 						return <li key={text}>{text}</li>
@@ -288,9 +288,9 @@ export function ImportAgentDialog({
 						</FieldDescription>
 					</Field>
 					{fileName && !preview && !error && (
-						<p className="text-sm text-muted-foreground">Selected: {fileName}</p>
+						<p className="text-sm text-muted-foreground wrap-anywhere">Selected: {fileName}</p>
 					)}
-					{error && <p className="text-sm text-destructive">{error}</p>}
+					{error && <p className="text-sm text-destructive wrap-anywhere">{error}</p>}
 					{preview && <ImportPreviewSummary preview={preview} />}
 				</div>
 				<DialogFooter>

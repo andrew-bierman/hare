@@ -194,16 +194,20 @@ function InlineWorkerCard({
 	}
 
 	return (
-		<Item variant="outline" size="sm" className="flex-col items-stretch gap-3">
-			<div className="flex items-start justify-between gap-2">
+		<Item variant="outline" size="sm" className="flex-col flex-nowrap items-stretch gap-3">
+			<div className="flex min-w-0 items-start justify-between gap-2">
 				<ItemContent className="min-w-0">
-					<ItemTitle className="flex flex-wrap items-center gap-2">
-						<span className="font-mono text-sm">{worker.name || `worker-${index + 1}`}</span>
+					<ItemTitle className="flex min-w-0 flex-wrap items-center gap-2">
+						<span className="min-w-0 font-mono text-sm wrap-anywhere">
+							{worker.name || `worker-${index + 1}`}
+						</span>
 						<Badge variant="outline" className="text-[10px]">
 							{worker.toolsAllowlist.length} {worker.toolsAllowlist.length === 1 ? 'tool' : 'tools'}
 						</Badge>
 					</ItemTitle>
-					<ItemDescription className="text-xs">{effectiveSummary}</ItemDescription>
+					<ItemDescription className="min-w-0 text-xs wrap-anywhere">
+						{effectiveSummary}
+					</ItemDescription>
 				</ItemContent>
 				<ItemActions>
 					<Button
@@ -270,8 +274,8 @@ function InlineWorkerCard({
 				</FieldDescription>
 			</Field>
 
-			<div className="grid gap-3 sm:grid-cols-2">
-				<Field>
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<Field className="min-w-0">
 					<FieldLabel htmlFor={`${idBase}-model-mode`}>Model</FieldLabel>
 					<Select
 						value={modelMode}

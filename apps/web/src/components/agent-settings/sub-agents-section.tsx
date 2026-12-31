@@ -304,7 +304,7 @@ function SubAgentsSection({
 							return (
 								<Item key={entry.agentId} variant="outline" size="sm">
 									<ItemContent className="min-w-0">
-										<ItemTitle className="flex flex-wrap items-center gap-1.5">
+										<ItemTitle className="flex min-w-0 flex-wrap items-center gap-1.5">
 											<span
 												className={cn(
 													'size-2 shrink-0 rounded-full',
@@ -316,7 +316,7 @@ function SubAgentsSection({
 												)}
 												aria-hidden="true"
 											/>
-											<span>{displayName}</span>
+											<span className="min-w-0 wrap-anywhere">{displayName}</span>
 											{isPaused && (
 												<Badge
 													variant="outline"
