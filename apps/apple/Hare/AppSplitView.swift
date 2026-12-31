@@ -11,8 +11,13 @@ import SwiftUI
 struct AppSplitView: View {
 	@Environment(AppModel.self) private var model
 	@SceneStorage("section") private var section: AppSection = .agents
+	@SceneStorage("agent") private var selectedAgentID: Agent.ID?
 	/// Held here so it outlives the switch between the two layouts.
 	@State private var columnVisibility: NavigationSplitViewVisibility = .automatic
+
+	private var selectedAgent: Agent? {
+		selectedAgentID.flatMap { id in model.agents.first { $0.id == id } }
+	}
 
 	var body: some View {
 		Group {
@@ -22,15 +27,13 @@ struct AppSplitView: View {
 				pageLayout
 			}
 		}
-		.onChange(of: model.selectedAgentID) { _, agentID in
-			// An agent selected from outside the lists needs a layout that shows its chat.
-			if agentID != nil, !section.listsAgents { section = .agents }
-		}
+		.focusedSceneValue(\.selectedAgentID, section.listsAgents ? selectedAgent?.id : nil)
 		.hareSensoryFeedback(.selection, trigger: section)
 		#if DEBUG
-			// Screenshots: `-HareSection home` opens Home.
+			// Screenshots: `-HareSection home` opens Home; `-HareSelectAgent <id>` opens that agent's chat.
 			.onAppear {
 				if UserDefaults.standard.string(forKey: "HareSection") == "home" { section = .home }
+				if let id = UserDefaults.standard.string(forKey: "HareSelectAgent") { selectedAgentID = id }
 			}
 		#endif
 	}
@@ -48,22 +51,21 @@ struct AppSplitView: View {
 	}
 
 	private var agentsLayout: some View {
-		@Bindable var model = model
-		return NavigationSplitView(columnVisibility: $columnVisibility) {
+		NavigationSplitView(columnVisibility: $columnVisibility) {
 			sidebar
 		} content: {
 			Group {
 				if section == .home {
-					HomeView(selection: $model.selectedAgentID)
+					HomeView(selection: $selectedAgentID)
 				} else {
-					AgentsList(selection: $model.selectedAgentID)
+					AgentsList(selection: $selectedAgentID)
 				}
 			}
 			// Narrow enough that the sidebar, list, chat and settings fit a 1024pt display.
 			.navigationSplitViewColumnWidth(min: 240, ideal: 280)
 		} detail: {
 			NavigationStack {
-				AgentChatDetail(agent: model.selectedAgent)
+				AgentChatDetail(agent: selectedAgent)
 			}
 		}
 	}

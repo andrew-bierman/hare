@@ -28,7 +28,8 @@ Choose layout from the current size classes, the width proposed to the view and 
 device model, orientation, fixed screen size or global screen bounds. The shell keeps one container across compact
 and wide layouts: `AppTabView` uses `TabView` with `.sidebarAdaptable` on iOS (three tabs on compact iPhone, a
 sidebar with Members and Usage at regular width), each tab owning one `NavigationStack` that pushes the chat, and
-the Mac uses `AppSplitView`. Preserve selection and navigation state when the width class changes across a fold,
+the Mac uses `AppSplitView`. Navigation selection is per window (`@SceneStorage`), never on `AppModel`, so
+multiple windows on macOS and iPadOS stay independent. Preserve selection and navigation state when the width class changes across a fold,
 rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs `#available(iOS 27.0, *)` guarded with
 `#if compiler(>=6.4)` for Xcode 26 compatibility.
 

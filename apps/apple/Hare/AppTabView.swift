@@ -11,7 +11,6 @@ import SwiftUI
 /// `GeometryProxy.safeAreaInsets` math is applied.
 struct AppTabView: View {
 	#if os(iOS)
-		@Environment(AppModel.self) private var model
 		@Environment(\.horizontalSizeClass) private var sizeClass
 	#endif
 	/// Compact and regular width keep the keys they had before the shells merged, so a restored
@@ -19,6 +18,9 @@ struct AppTabView: View {
 	@SceneStorage("tab") private var compactTab: AppSection = .home
 	@SceneStorage("section") private var regularSection: AppSection = .home
 	@State private var agentsPath = NavigationPath()
+	#if DEBUG && os(iOS)
+		@State private var didOpenLaunchAgent = false
+	#endif
 
 	private var tabSelection: Binding<AppSection> {
 		#if os(iOS)
@@ -82,21 +84,16 @@ struct AppTabView: View {
 				Text("Hare").font(.headline)
 			}
 			#if DEBUG
-				// Screenshots: `-HareSelectAgent <id>` pushes that agent's chat on the Agents tab.
-				.onChange(of: model.selectedAgentID, initial: true) { _, agentID in
-					guard agentsPath.isEmpty, let agentID,
-						agentID == UserDefaults.standard.string(forKey: "HareSelectAgent")
+				// Screenshots: `-HareSelectAgent <id>` pushes that agent's chat on the Agents tab, once.
+				.onAppear {
+					guard !didOpenLaunchAgent, agentsPath.isEmpty,
+						let agentID = UserDefaults.standard.string(forKey: "HareSelectAgent")
 					else { return }
+					didOpenLaunchAgent = true
 					select(.agents)
 					agentsPath.append(agentID)
 				}
 			#endif
-			.onChange(of: model.selectedAgentID) { _, agentID in
-				// An agent selected from outside the lists needs a tab that shows its chat.
-				if agentID != nil, !currentTab.listsAgents, sizeClass != .compact {
-					select(.agents)
-				}
-			}
 			.onChange(of: sizeClass) { _, newValue in
 				// Carry the selection across the fold, dropping regular-only tabs when compact.
 				if newValue == .compact {
@@ -199,9 +196,9 @@ private struct AgentDestination: ViewModifier {
 		content.navigationDestination(for: Agent.ID.self) { id in
 			if let agent = model.agents.first(where: { $0.id == id }) {
 				ChatView(agent: agent)
-					.onAppear {
-						if model.selectedAgentID != id { model.selectedAgentID = id }
-					}
+					.focusedSceneValue(\.selectedAgentID, agent.id)
+			} else if model.isLoadingAgents {
+				ProgressView("Loading agent…")
 			} else {
 				ContentUnavailableView("Agent Not Found", systemImage: "person.crop.circle.badge.questionmark")
 			}

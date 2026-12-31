@@ -46,16 +46,14 @@ struct AppModelTests {
 		#expect(model.errorMessage == nil)
 	}
 
-	@Test func switchingOrgsScopesAgentsAndClearsAStaleSelection() async {
+	@Test func switchingOrgsScopesAgents() async {
 		let model = AppModel(client: StubHareClient())
 		await model.signIn(using: neverCalled)
-		model.selectedAgentID = "agent_assistant"
 
 		model.selectedOrgID = "org_team"
 		await model.loadAgents()
 
 		#expect(model.agents.map(\.id) == ["agent_support"])
-		#expect(model.selectedAgentID == nil)
 	}
 
 	@Test func switchingOrgsHidesTheOldOrgsDataAtOnce() async {
@@ -189,7 +187,7 @@ struct AppModelTests {
 		#expect(!model.isDemoMode)
 		#expect(!model.isSignedIn)
 		#expect(model.orgs.isEmpty && model.agents.isEmpty && model.user == nil && model.activity == nil)
-		#expect(model.selectedOrgID == nil && model.selectedAgentID == nil)
+		#expect(model.selectedOrgID == nil)
 		#expect(await liveClient.signOutCount == 0)
 
 		// Live client is restored: restore() queries liveClient rather than the stub.
@@ -442,10 +440,6 @@ struct StaleLoadTests {
 
 		await customModel.signIn(using: neverCalled)
 		#expect(customModel.selectedOrg?.id == "org_personal")
-		customModel.selectedAgentID = "agent_assistant"
-		#expect(customModel.selectedAgent?.name == "Assistant")
-		customModel.selectedAgentID = "missing"
-		#expect(customModel.selectedAgent == nil)
 	}
 
 	@Test func refreshPopulatesUserActivityAndUsageInParallel() async {

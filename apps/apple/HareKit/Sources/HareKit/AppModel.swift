@@ -27,7 +27,6 @@ public final class AppModel {
 		public var id: VoiceSession.ID { session.id }
 	}
 
-	public var selectedAgentID: Agent.ID?
 	public var errorMessage: String?
 	/// Active voice call, owned by the app model so dismissing the call sheet, switching views,
 	/// folding iPhone Duo, or locking the screen keeps the call running until explicitly ended.
@@ -150,10 +149,6 @@ public final class AppModel {
 			}
 			throw error
 		}
-	}
-
-	public var selectedAgent: Agent? {
-		agents.first { $0.id == selectedAgentID }
 	}
 
 	public var selectedOrg: Org? {
@@ -435,7 +430,6 @@ public final class AppModel {
 	public func loadAgents() async {
 		guard let orgID = selectedOrgID else {
 			agents = []
-			selectedAgentID = nil
 			return
 		}
 		let session = session
@@ -446,7 +440,6 @@ public final class AppModel {
 			self.agents = agents
 			settledAgents = Loaded(orgID: orgID, value: ())
 			cache.save(agents, for: .agents(orgID: orgID))
-			if !agents.contains(where: { $0.id == selectedAgentID }) { selectedAgentID = nil }
 		} catch {
 			handle(error, session: session)
 			settleAgents(orgID: orgID, after: error, session: session)
@@ -484,9 +477,6 @@ public final class AppModel {
 		if let cachedAgents = cache.load([Agent].self, for: .agents(orgID: orgID)) {
 			agents = cachedAgents
 			settledAgents = Loaded(orgID: orgID, value: ())
-			if !cachedAgents.contains(where: { $0.id == selectedAgentID }) {
-				selectedAgentID = nil
-			}
 		} else {
 			agents = []
 			settledAgents = nil
@@ -527,7 +517,6 @@ public final class AppModel {
 		hasLoadedLinkedAccounts = false
 		linkedAccountsError = nil
 		selectedOrgID = nil
-		selectedAgentID = nil
 		for task in inFlightAttachmentDownloads.values {
 			task.cancel()
 		}

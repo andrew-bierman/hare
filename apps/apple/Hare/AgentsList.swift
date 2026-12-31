@@ -233,17 +233,37 @@ struct PausedBadge: View {
 }
 
 extension View {
-	/// Swipe actions and a context menu for an agent row: pause/resume, settings, and copy ID.
+	/// Swipe actions and a context menu for an agent row: open in new window, pause/resume, settings, and copy ID.
 	func agentActions(
 		_ agent: Agent,
 		settings: Binding<Agent?>,
 		canManage: Bool = false,
 		onTogglePause: @escaping (Agent) -> Void = { _ in }
 	) -> some View {
+		modifier(
+			AgentActionsModifier(
+				agent: agent,
+				settings: settings,
+				canManage: canManage,
+				onTogglePause: onTogglePause
+			)
+		)
+	}
+}
+
+private struct AgentActionsModifier: ViewModifier {
+	let agent: Agent
+	@Binding var settings: Agent?
+	let canManage: Bool
+	let onTogglePause: (Agent) -> Void
+	@Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+	@Environment(\.openWindow) private var openWindow
+
+	func body(content: Content) -> some View {
 		let paused = agent.status == .suspended
-		return self
+		content
 			.swipeActions(edge: .trailing) {
-				Button("Settings", systemImage: "gearshape") { settings.wrappedValue = agent }
+				Button("Settings", systemImage: "gearshape") { settings = agent }
 					.tint(.gray)
 				if canManage {
 					Button {
@@ -258,7 +278,12 @@ extension View {
 				}
 			}
 			.contextMenu {
-				Button("Settings", systemImage: "gearshape") { settings.wrappedValue = agent }
+				if supportsMultipleWindows {
+					Button("Open in New Window", systemImage: "macwindow.badge.plus") {
+						openWindow(id: "agent", value: agent.id)
+					}
+				}
+				Button("Settings", systemImage: "gearshape") { settings = agent }
 				if canManage {
 					Button {
 						onTogglePause(agent)
