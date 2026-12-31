@@ -50,7 +50,9 @@ struct SignInView: View {
 						model.signInWithAppleFailed(error)
 					}
 				}
-				.frame(maxWidth: signInButtonWidth, minHeight: signInButtonHeight)
+				// A fixed height: iPadOS 26 offers the actions a huge one, and a minimum alone takes all of it.
+				.frame(maxWidth: signInButtonWidth)
+				.frame(height: signInButtonHeight)
 				.accessibilityLabel("Sign in with Apple")
 				.disabled(model.isSigningIn)
 
@@ -62,7 +64,8 @@ struct SignInView: View {
 						}
 					}
 				}
-				.frame(maxWidth: signInButtonWidth, minHeight: signInButtonHeight)
+				.frame(maxWidth: signInButtonWidth)
+				.frame(height: signInButtonHeight)
 				.disabled(model.isSigningIn)
 
 				Button("Try Demo") {

@@ -24,6 +24,7 @@ final class SignInUITests: XCTestCase {
 		XCTAssertTrue(apple.waitForExistence(timeout: 8), "Apple sign-in button should be present")
 		XCTAssertTrue(apple.isEnabled, "Apple sign-in should be enabled before signing in")
 		XCTAssertTrue(apple.isHittable, "Apple sign-in should be tappable")
+		XCTAssertLessThan(apple.frame.height, 100, "Apple sign-in should be button sized")
 
 		XCTAssertTrue(
 			elementLabeled("Privacy Policy", in: app).waitForExistence(timeout: 5),
