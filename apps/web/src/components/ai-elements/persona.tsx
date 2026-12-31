@@ -15,7 +15,7 @@ import {
 	RuntimeLoader,
 } from '@rive-app/react-webgl2'
 import riveWasmUrl from '@rive-app/webgl2/rive.wasm?url'
-import type { FC, ReactNode } from 'react'
+import type { CSSProperties, FC, ReactNode } from 'react'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 
 // Delays Rive initialization by one frame so that React Strict Mode's
@@ -48,6 +48,7 @@ interface PersonaProps {
 	onPlay?: RiveParameters['onPlay']
 	onStop?: RiveParameters['onStop']
 	className?: string
+	style?: CSSProperties // HARE PATCH: tint the rendered orb (see AgentPersona)
 	variant?: keyof typeof sources
 }
 
@@ -197,6 +198,7 @@ export const Persona: FC<PersonaProps> = memo(
 		onPlay,
 		onStop,
 		className,
+		style,
 		color,
 		still,
 	}) => {
@@ -296,7 +298,7 @@ export const Persona: FC<PersonaProps> = memo(
 
 		return (
 			<Component rive={rive} source={source} {...(source.hasModel ? { color } : {})}>
-				<RiveComponent className={cn('size-16 shrink-0', className)} />
+				<RiveComponent className={cn('size-16 shrink-0', className)} style={style} />
 			</Component>
 		)
 	},

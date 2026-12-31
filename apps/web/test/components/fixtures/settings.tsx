@@ -18,6 +18,7 @@ import {
 } from '@/components/agent-settings/model-pickers'
 import { ModelSection } from '@/components/agent-settings/model-section'
 import { PersonaSection } from '@/components/agent-settings/persona-section'
+import { AgentPersona } from '@/components/persona/agent-persona'
 import { ResponseSchemaField } from '@/components/agent-settings/response-schema-field'
 import {
 	ProviderOptionsFieldView,
@@ -513,6 +514,17 @@ export const fixtures: Fixture[] = [
 				),
 			),
 		ready: BYOK_MODEL,
+	},
+	{
+		file: 'persona/agent-persona.tsx',
+		state: 'rose and green orbs',
+		render: () => (
+			<div className="flex items-center gap-4">
+				<AgentPersona look={{ color: 'rose' }} state="idle" className="size-32" />
+				<AgentPersona look={{ color: 'green' }} state="idle" className="size-32" />
+			</div>
+		),
+		ready: { selector: '[data-slot="persona"]' },
 	},
 	{
 		file: 'agent-settings/persona-section.tsx',

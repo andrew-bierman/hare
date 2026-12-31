@@ -56,6 +56,14 @@ const RGB = Object.fromEntries(
 	PERSONA_COLORS.map((color) => [color, rgb(PERSONA_COLOR_HEX[color])]),
 ) as Record<PersonaLook['color'], [number, number, number]>
 
+// The file's `color` property is bound, but the renderer shows no change (as on Apple), so tint the
+// rendered orb with a per-channel multiply matrix instead: each channel scaled by the tint, alpha kept.
+const TINT_FILTER_ID = (color: PersonaLook['color']) => `persona-tint-${color}`
+const tintMatrix = (color: PersonaLook['color']) => {
+	const [r, g, b] = RGB[color].map((v) => (v / 255).toFixed(4)).join(' ')
+	return `${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 1 0`
+}
+
 /** The colour alone, for swatches and places too small for the orb. */
 export function PersonaDot({ look, className }: { look: PersonaLook; className?: string }) {
 	const color = PERSONA_COLOR_HEX[look.color]
@@ -120,6 +128,7 @@ export const AgentPersona = memo(function AgentPersona({
 							variant="obsidian"
 							state={ORB_STATE[state]}
 							color={RGB[look.color]}
+							style={{ filter: `url(#${TINT_FILTER_ID(look.color)})` }}
 							still={still || state === 'asleep'}
 							onLoadError={() => setFailed(true)}
 							className="size-full"
@@ -129,6 +138,14 @@ export const AgentPersona = memo(function AgentPersona({
 					dot
 				)}
 			</span>
+			{/* The tint filter the orb above references; one per colour, shared by every orb. */}
+			<svg aria-hidden="true" className="absolute size-0" focusable="false">
+				<defs>
+					<filter id={TINT_FILTER_ID(look.color)} colorInterpolationFilters="sRGB">
+						<feColorMatrix type="matrix" values={tintMatrix(look.color)} />
+					</filter>
+				</defs>
+			</svg>
 			{Mark && (
 				<span
 					className={cn(
