@@ -169,4 +169,19 @@ extension View {
 	) -> some View {
 		modifier(HareGlassCapsuleModifier(style: style))
 	}
+
+	/// Styles a round button that floats over scrolling content. The system glass style takes its own taps; on
+	/// iOS 26 a plain button there lets them through to the content behind.
+	@ViewBuilder
+	public func hareFloatingButtonStyle() -> some View {
+		#if compiler(>=6.2) && (os(iOS) || os(macOS))
+		if #available(iOS 26.0, macOS 26.0, *) {
+			buttonStyle(.glass).buttonBorderShape(.circle)
+		} else {
+			buttonStyle(.plain).hareGlassCapsule(style: .interactive)
+		}
+		#else
+		buttonStyle(.plain).hareGlassCapsule(style: .interactive)
+		#endif
+	}
 }

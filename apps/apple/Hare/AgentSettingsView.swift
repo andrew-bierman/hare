@@ -171,11 +171,7 @@ struct AgentSettingsView: View {
 		} message: {
 			Text(pauseError ?? "")
 		}
-		.confirmationDialog(
-			"Delete \(agent.name)?",
-			isPresented: $confirmsDelete,
-			titleVisibility: .visible
-		) {
+		.alert("Delete \(agent.name)?", isPresented: $confirmsDelete) {
 			Button("Delete Agent", role: .destructive) { Task { await deleteAgent() } }
 			Button("Cancel", role: .cancel) {}
 		} message: {

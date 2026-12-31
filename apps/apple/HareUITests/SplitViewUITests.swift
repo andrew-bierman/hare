@@ -3,13 +3,14 @@ import XCTest
 /// iPad and Mac at regular width. A Mac shows the list, the chat and an inspector side by side; an iPad
 /// pushes the chat from the list and opens settings in a sheet.
 final class SplitViewUITests: XCTestCase {
+	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
 	@MainActor
 	func testSplitViewSidebarSelectsAgentAndHome() throws {
 		#if os(iOS)
 			throw XCTSkip("Mac sidebar; NavigationUITests covers the iPad's.")
 		#endif
-		let app = try launchSplitView()
+		let app = try launchSplitView(extraArguments: Self.consented)
 		defer { app.terminate() }
 
 		// On the Mac, Account is in the Settings window.
@@ -52,7 +53,7 @@ final class SplitViewUITests: XCTestCase {
 		#if os(iOS)
 			throw XCTSkip("Mac Settings window; an iPad lists Account in its sidebar.")
 		#else
-			let app = try launchSplitView()
+			let app = try launchSplitView(extraArguments: [])
 			defer { app.terminate() }
 
 			app.typeKey(",", modifierFlags: .command)
@@ -65,7 +66,7 @@ final class SplitViewUITests: XCTestCase {
 
 	@MainActor
 	func testSidebarOpensMembersAndUsage() throws {
-		let app = try launchSplitView()
+		let app = try launchSplitView(extraArguments: [])
 		defer { app.terminate() }
 
 		// Looked up by name: a Mac has numeric values, and XCTest hangs when a CONTAINS predicate meets one.
@@ -87,7 +88,7 @@ final class SplitViewUITests: XCTestCase {
 
 	@MainActor
 	func testConnectedAppsOpenFromTheChat() throws {
-		let app = try launchSplitView(extraArguments: ["-HareStubMcpServers", "YES"])
+		let app = try launchSplitView(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)
@@ -101,7 +102,7 @@ final class SplitViewUITests: XCTestCase {
 
 	@MainActor
 	func testChatAnswersBesideTheAgentList() throws {
-		let app = try launchSplitView()
+		let app = try launchSplitView(extraArguments: Self.consented)
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)
@@ -129,12 +130,13 @@ final class SplitViewUITests: XCTestCase {
 			XCTAssertTrue(
 				app.staticTexts["Hello again"].firstMatch.waitForExistence(timeout: 10),
 				"The second message should stay on screen\n\(app.debugDescription)")
+			attachScreenshot("send-ipad", of: app, in: self)
 		#endif
 	}
 
 	@MainActor
 	func testAgentSettingsSaveBesideTheChat() throws {
-		let app = try launchSplitView()
+		let app = try launchSplitView(extraArguments: Self.consented)
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)

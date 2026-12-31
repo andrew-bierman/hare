@@ -22,12 +22,13 @@ public enum HandsFreeCall {
 
 	/// Why a call can't be placed with nobody looking at the phone; nil when it can.
 	public enum Blocker: Equatable, Sendable {
-		case signedOut, noAgents
+		case signedOut, consentMissing, noAgents
 
 		/// Longest first; a car shows the first one that fits. None asks the driver to pick up the phone.
 		public var titles: [String] {
 			switch self {
 			case .signedOut: ["Hare isn’t signed in yet.", "Not signed in"]
+			case .consentMissing: ["AI data sharing isn’t agreed to in Hare yet.", "AI data sharing not agreed"]
 			case .noAgents: ["This organization has no agents to call.", "No agents"]
 			}
 		}
@@ -171,9 +172,10 @@ extension AppModel {
 		HandsFreeCall.Menu(agents: agents, recentIDs: recentCallAgentIDs, limit: limit)
 	}
 
-	/// Why a hands-free call can't start.
-	public func handsFreeBlocker() -> HandsFreeCall.Blocker? {
+	/// Why a hands-free call can't start; `hasConsent` is the member's AI data sharing agreement on this device.
+	public func handsFreeBlocker(hasConsent: Bool) -> HandsFreeCall.Blocker? {
 		if !isSignedIn { return .signedOut }
+		if !hasConsent { return .consentMissing }
 		if handsFreeMenu().preferred == nil { return .noAgents }
 		return nil
 	}
