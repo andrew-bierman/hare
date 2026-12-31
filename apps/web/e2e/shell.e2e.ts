@@ -380,8 +380,8 @@ test('the phone sidebar closes once it has taken you somewhere', async ({
 	await page.goto('/usage')
 	await openSidebar(page, isMobile)
 	const sheet = page.getByRole('dialog', { name: 'Sidebar' })
-	await sheet.getByRole('link', { name: 'Members' }).click()
-	await expect(page).toHaveURL(/\/members$/)
+	await sheet.getByRole('link', { name: 'Agents', exact: true }).click()
+	await expect(page).toHaveURL(/\/agents$/)
 	await expect(sheet).toBeHidden()
 })
 

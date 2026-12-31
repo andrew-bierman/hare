@@ -42,6 +42,8 @@ test('switching organization changes what the pages show, without a reload', asy
 	await expect(page.getByText('No agents yet')).toBeVisible()
 	await expect(agentRow(page, BOT)).toHaveCount(0)
 
+	// Landing on the list closes the phone sidebar. Wait for that, or the next open finds it mid-close.
+	await expect(page.getByRole('dialog', { name: 'Sidebar' })).toBeHidden()
 	await switchOrg({ page, isMobile, name: member.user.name })
 	await expect(agentRow(page, BOT)).toHaveCount(1)
 	await switchOrg({ page, isMobile, name: SECOND_ORG })
