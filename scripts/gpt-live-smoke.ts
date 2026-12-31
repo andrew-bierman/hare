@@ -22,14 +22,14 @@ import {
 	gptLiveUrl,
 	parseGptLiveServerFrame,
 } from '../apps/agents/src/gptlive-protocol'
-import { VENDOR_MODELS } from '../packages/kit/src/catalog'
+import { VENDOR_VOICE_MODELS } from '../packages/kit/src/catalog'
 
 const RUN_MS = 25_000
 const CLOSE_WAIT_MS = 15_000
 const SILENCE_100_MS = new ArrayBuffer(3_200)
 
 const { values } = parseArgs({ options: { model: { type: 'string' }, out: { type: 'string' } } })
-const catalogued = VENDOR_MODELS.live.find((m) => m.id.startsWith('openai/gpt-live'))
+const catalogued = VENDOR_VOICE_MODELS.live.find((m) => m.id.startsWith('openai/gpt-live'))
 const model = values.model ?? catalogued?.id.slice('openai/'.length)
 const apiKey = process.env.OPENAI_API_KEY
 if (!apiKey || !model) {

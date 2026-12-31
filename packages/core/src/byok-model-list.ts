@@ -1,7 +1,6 @@
 // The live model list of a provider or gateway the organization has a key for. A list is only a help: any model
 // id can still be typed, so a provider that has none, or does not answer, returns no models and says why.
 import { isModelId } from '@hare/definition'
-import { VENDOR_MODELS } from '@hare/kit/browser'
 import { type ByokConnection, modelsEndpoint, type ProviderFetch } from './byok-endpoint'
 
 /** Longest answer read. OpenRouter's list, one of the longest, is under 1 MB. */
@@ -14,19 +13,18 @@ export interface ProviderModel {
 	label: string
 }
 
+/** A provider's model with the day the provider says it was released, when it says. */
+export interface ListedModel extends ProviderModel {
+	released?: string
+}
+
 export interface ProviderModelList {
-	models: ProviderModel[]
+	models: ListedModel[]
 	/** Why there are no models to show, or null. Never holds a credential. */
 	detail: string | null
 }
 
 const none = (detail: string): ProviderModelList => ({ models: [], detail })
-
-function curatedChatModels(provider: string): ProviderModel[] {
-	return VENDOR_MODELS.chat
-		.filter((m) => m.id.startsWith(`${provider}/`))
-		.map((m) => ({ id: m.id, label: m.label }))
-}
 
 /** Reads at most `MAX_LIST_BYTES`; null when the answer is longer or is not JSON. */
 export async function readJson(response: Response): Promise<unknown> {
@@ -73,8 +71,19 @@ function isOptionalStringField(value: unknown): boolean {
 	return value === undefined || value === null || typeof value === 'string'
 }
 
+/** The Google methods an agent calls a model with: a turn, and a Live API session. */
+const AGENT_METHODS = new Set(['generateContent', 'bidiGenerateContent'])
+
+/** The day in an Anthropic `created_at` (ISO) or an OpenAI-style `created` (Unix seconds; 0 when unknown). */
+function releaseDay(value: unknown): string | null {
+	const ms =
+		typeof value === 'number' ? value * 1000 : typeof value === 'string' ? Date.parse(value) : 0
+	const date = new Date(ms)
+	return ms > 0 && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 10) : null
+}
+
 /** The models in a provider's answer that an agent can select, or null when it is not a model list. */
-export function parseModelList(provider: string, body: unknown): ProviderModel[] | null {
+export function parseModelList(provider: string, body: unknown): ListedModel[] | null {
 	if (!body || typeof body !== 'object' || Array.isArray(body)) return null
 	const record = body as Record<string, unknown>
 	// OpenAI, Anthropic and every OpenAI-compatible gateway use `data`; Google uses `models`.
@@ -88,7 +97,7 @@ export function parseModelList(provider: string, body: unknown): ProviderModel[]
 			? record.models
 			: undefined
 	if (!entries) return null
-	const models = new Map<string, ProviderModel>()
+	const models = new Map<string, ListedModel>()
 	for (const entry of entries) {
 		if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
 		const item = entry as Record<string, unknown>
@@ -103,7 +112,7 @@ export function parseModelList(provider: string, body: unknown): ProviderModel[]
 		const rawMethods = item.supportedGenerationMethods
 		if (rawMethods !== undefined && rawMethods !== null) {
 			if (!Array.isArray(rawMethods) || !rawMethods.every((m) => typeof m === 'string')) continue
-			if (!rawMethods.includes('generateContent')) continue
+			if (!rawMethods.some((m) => AGENT_METHODS.has(m))) continue
 		}
 		const rawId = optionalString(item.id)
 		const rawName = optionalString(item.name)
@@ -111,7 +120,8 @@ export function parseModelList(provider: string, body: unknown): ProviderModel[]
 		const id = `${provider}/${upstream}`
 		if (!upstream || !isModelId(id)) continue
 		const label = optionalString(item.display_name) || optionalString(item.displayName) || upstream
-		models.set(id, { id, label })
+		const released = releaseDay(item.created_at ?? item.created)
+		models.set(id, { id, label, ...(released && { released }) })
 		if (models.size >= MAX_MODELS) break
 	}
 	return [...models.values()]
@@ -131,22 +141,10 @@ export async function listProviderModels(
 		const response = await endpoint.send()
 		if (!response.ok) {
 			await response.body?.cancel().catch(() => {})
-			// MiniMax's OpenAI-compatible API often omits GET /v1/models (404); fall back to curated models
-			// without masking auth (401/403) or upstream server failures.
-			if (provider === 'minimax' && response.status === 404) {
-				const fallback = curatedChatModels(provider)
-				if (fallback.length > 0) return { models: fallback, detail: null }
-			}
 			return none(`${endpoint.host} did not list its models (HTTP ${response.status}).`)
 		}
 		const models = parseModelList(provider, await readJson(response))
-		if (!models?.length) {
-			if (provider === 'minimax') {
-				const fallback = curatedChatModels(provider)
-				if (fallback.length > 0) return { models: fallback, detail: null }
-			}
-			return none(`${endpoint.host} did not list any models.`)
-		}
+		if (!models?.length) return none(`${endpoint.host} did not list any models.`)
 		return { models, detail: null }
 	} catch {
 		return none(`${endpoint.host} did not answer.`)

@@ -303,7 +303,8 @@ export const DEFAULT_LIVE_SPEAKER = 'Aoede'
 /** Default Whisper/transcribe model used by OpenAI Realtime `input_audio_transcription`. */
 export const DEFAULT_REALTIME_TRANSCRIPTION_MODEL = 'gpt-4o-mini-transcribe'
 
-export type VendorModelKind = 'chat' | 'tts' | 'stt' | 'live'
+export type VoiceModelKind = 'tts' | 'stt' | 'live'
+export type VendorModelKind = 'chat' | VoiceModelKind
 
 export interface VendorModel {
 	/** `<provider>/<vendor model id>`; the provider is the name its key is saved under. */
@@ -427,32 +428,11 @@ const named = (id: string, speakers: readonly string[] = []): VendorModel => ({
 })
 
 /**
- * Models Hare can run on an organization's own provider key. Cloudflare publishes no API that lists third-party
- * models, so the ones worth showing are named here under the ids the vendors' own APIs take. The list is a set of
- * suggestions, never a limit: any other `<provider>/<model>` id can still be typed in.
+ * Speech and live voice models Hare names itself, under the ids the vendors' own APIs take. A vendor's model list
+ * says nothing of voices, and MiniMax's leaves its speech models out. For a provider with a key these stand in only
+ * while its own list names no model of that kind. Chat models are never named here: they come from live lists.
  */
-export const VENDOR_MODELS: Readonly<Record<VendorModelKind, readonly VendorModel[]>> = {
-	chat: [
-		named('anthropic/claude-opus-5-6'),
-		named('anthropic/claude-fable-5-2'),
-		named('anthropic/claude-sonnet-5-6'),
-		named('anthropic/claude-haiku-5-5'),
-		named('openai/gpt-6.3-astra'),
-		named('openai/gpt-6.2-sol'),
-		named('openai/gpt-6.1-terra'),
-		named('openai/gpt-6-luna'),
-		named('google/gemini-4-argon'),
-		named('google/gemini-4-carbon'),
-		named('google/gemini-4-hydrogen'),
-		named('google/gemini-4-neon'),
-		named('google/gemini-3.8-flash'),
-		named('google/gemini-3.5-flash-lite'),
-		named('minimax/MiniMax-M4'),
-		named('minimax/MiniMax-M4-Highspeed'),
-		named('minimax/MiniMax-M3.1-Flash'),
-		named('minimax/MiniMax-M3'),
-		named('minimax/MiniMax-M2.5'),
-	],
+export const VENDOR_VOICE_MODELS: Readonly<Record<VoiceModelKind, readonly VendorModel[]>> = {
 	tts: [
 		named('openai/gpt-4o-mini-tts', OPENAI_VOICES),
 		named('openai/tts-1', OPENAI_BASE_VOICES),
@@ -481,6 +461,25 @@ export const VENDOR_MODELS: Readonly<Record<VendorModelKind, readonly VendorMode
 		named('openai/gpt-4o-realtime-preview', OPENAI_VOICES),
 		named('openai/gpt-4o-mini-realtime-preview', OPENAI_VOICES),
 	],
+}
+
+/**
+ * The voices a vendor's speech or live model takes. Every model of a family shares them, so a model released
+ * after this was written has its voices too; empty for a provider whose voices Hare does not know.
+ */
+export function vendorSpeakers(id: string): readonly string[] {
+	const [provider, model = ''] = id.split('/')
+	switch (provider) {
+		case 'google':
+			return GEMINI_VOICES
+		case 'minimax':
+			return MINIMAX_VOICES
+		case 'openai':
+			if (model.includes('-live')) return GPT_LIVE_VOICES
+			return model.startsWith('tts-') ? OPENAI_BASE_VOICES : OPENAI_VOICES
+		default:
+			return []
+	}
 }
 
 /**

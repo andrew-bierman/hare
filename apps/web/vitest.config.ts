@@ -17,6 +17,8 @@ export default defineConfig(async () => {
 			cloudflareTest({
 				wrangler: { configPath: path.join(import.meta.dirname, 'test/wrangler.jsonc') },
 				miniflare: {
+					// Provider and model catalog requests never leave the test run.
+					outboundService: () => new Response(null, { status: 503 }),
 					bindings: { TEST_MIGRATIONS: migrations },
 					// Stands in for hare-agents: echoes what reached it.
 					serviceBindings: {

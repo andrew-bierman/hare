@@ -1,8 +1,8 @@
 // Which models an organization can run on its own provider keys, and why not when it cannot. The settings spec,
 // the web pickers, save and import, and the voice runtime all read this, so they never disagree.
-import { VENDOR_MODELS, type VendorModelKind } from '@hare/kit/browser'
+import { VENDOR_VOICE_MODELS, type VendorModelKind, vendorSpeakers } from '@hare/kit/browser'
 import { parseCloudflareGatewayUrl } from './cloudflare-gateway'
-import { byokApiStyle, byokProviderOf } from './sampling'
+import { BYOK_VENDORS, byokApiStyle, byokProviderOf } from './sampling'
 import { isModelId } from './schema'
 
 /** A suggested model that runs on the organization's own key for `provider`. */
@@ -43,64 +43,55 @@ export function byokKeyNeededText(provider: string): string {
 	return `needs an active ${byokProviderLabel(provider)} key for this organization`
 }
 
-type PrecomputedVendorModel = {
-	id: string
-	label: string
-	provider: string
-	speakers: readonly string[]
-}
+/** The models each vendor lists live, by kind, in the order to show them. */
+export type ListedVendorModels = ReadonlyMap<
+	string,
+	Readonly<Partial<Record<VendorModelKind, readonly { id: string; label: string }[]>>>
+>
 
-const VENDOR_MODELS_BY_KIND: Record<VendorModelKind, readonly PrecomputedVendorModel[]> = {
-	chat: VENDOR_MODELS.chat.map((m) => ({
-		id: m.id,
-		label: m.label,
-		provider: byokProviderOf(m.id) ?? '',
-		speakers: m.speakers,
-	})),
-	tts: VENDOR_MODELS.tts.map((m) => ({
-		id: m.id,
-		label: m.label,
-		provider: byokProviderOf(m.id) ?? '',
-		speakers: m.speakers,
-	})),
-	stt: VENDOR_MODELS.stt.map((m) => ({
-		id: m.id,
-		label: m.label,
-		provider: byokProviderOf(m.id) ?? '',
-		speakers: m.speakers,
-	})),
-	live: VENDOR_MODELS.live.map((m) => ({
-		id: m.id,
-		label: m.label,
-		provider: byokProviderOf(m.id) ?? '',
-		speakers: m.speakers,
-	})),
-}
+/** Every kind's own-key models. */
+export type ByokModels = Record<VendorModelKind, ByokModelOption[]>
 
-/** The suggested models of `kind`, those the organization has a key for first. */
+/**
+ * The models of `kind` to offer, those the organization has a key for first. They are the ones each vendor
+ * lists; where it lists none, the speech and live models Hare names itself stand in.
+ */
 export function byokModelOptions(options: {
 	kind: VendorModelKind
 	activeProviders: ReadonlySet<string>
+	listed?: ListedVendorModels
 }): ByokModelOption[] {
-	const withKey: ByokModelOption[] = []
-	const withoutKey: ByokModelOption[] = []
-	for (const m of VENDOR_MODELS_BY_KIND[options.kind]) {
-		const hasKey = options.activeProviders.has(m.provider)
-		const option: ByokModelOption = {
-			id: m.id,
-			label: m.label,
-			provider: m.provider,
-			hasKey,
-			speakers: [...m.speakers],
-		}
-		if (hasKey) withKey.push(option)
-		else withoutKey.push(option)
+	const { kind, activeProviders, listed } = options
+	const ordered = [...BYOK_VENDORS].sort(
+		(a, b) => Number(activeProviders.has(b)) - Number(activeProviders.has(a)),
+	)
+	return ordered.flatMap((provider) => {
+		const live = listed?.get(provider)?.[kind] ?? []
+		const named =
+			kind === 'chat'
+				? []
+				: VENDOR_VOICE_MODELS[kind].filter((m) => byokProviderOf(m.id) === provider)
+		return (live.length > 0 ? live : named).map(({ id, label }) => ({
+			id,
+			label,
+			provider,
+			hasKey: activeProviders.has(provider),
+			speakers: kind === 'tts' || kind === 'live' ? [...vendorSpeakers(id)] : [],
+		}))
+	})
+}
+
+/** `byokModelOptions` for every kind. */
+export function byokModels(options: {
+	activeProviders: ReadonlySet<string>
+	listed?: ListedVendorModels
+}): ByokModels {
+	return {
+		chat: byokModelOptions({ ...options, kind: 'chat' }),
+		tts: byokModelOptions({ ...options, kind: 'tts' }),
+		stt: byokModelOptions({ ...options, kind: 'stt' }),
+		live: byokModelOptions({ ...options, kind: 'live' }),
 	}
-	return withKey.length === 0
-		? withoutKey
-		: withoutKey.length === 0
-			? withKey
-			: [...withKey, ...withoutKey]
 }
 
 /** The API that runs a full-duplex live voice model on the organization's own key. */

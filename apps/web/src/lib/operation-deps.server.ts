@@ -54,6 +54,7 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 		db,
 		ai: env.AI,
 		background: waitUntil,
+		fetch: (url, init) => fetch(url, init),
 		hareHosts,
 		mode,
 		launched: isLaunched(env),

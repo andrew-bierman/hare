@@ -4,6 +4,7 @@ import {
 	AgentDefinitionV1,
 	buildExport,
 	byokModelProblem,
+	byokModels,
 	byokProvidersOf,
 	droppedSubAgentCount,
 	droppedWorkflowAgentCount,
@@ -17,7 +18,7 @@ import {
 } from '@hare/definition'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { byokProvidersForOrg, byokOptions } from './byok-models'
+import { byokProvidersForOrg } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput } from './schemas'
 import { catalogOptions, catalogProblem } from './settings'
@@ -142,7 +143,7 @@ async function resolveImport(options: {
 		unlisted.length > 0
 			? await byokProvidersForOrg(options.db, options.organizationId)
 			: byokProvidersOf([])
-	const suggested = byokOptions(byokProviders.activeProviders)
+	const suggested = byokModels(byokProviders)
 	const runnable = (kind: 'chat' | 'tts' | 'stt' | 'live') =>
 		unlisted
 			.filter((m) => m.kind === kind && !byokModelProblem({ ...m, ...byokProviders }))

@@ -314,30 +314,18 @@ describe('listProviderModels', () => {
 		expect(down).toEqual({ models: [], detail: 'api.openai.com did not answer.' })
 	})
 
-	it('falls back to curated MiniMax chat models when /v1/models returns 404 or empty, without masking auth errors', async () => {
-		const on404 = await list({ provider: 'minimax', baseUrl: null, status: 404 })
-		expect(on404.detail).toBeNull()
-		expect(on404.models.map((m) => m.id)).toContain('minimax/MiniMax-M4')
-		expect(on404.models.map((m) => m.id)).toContain('minimax/MiniMax-M2.5')
-
-		const onEmpty = await list({
-			provider: 'minimax',
-			baseUrl: 'https://api-us.minimax.io/v1',
-			body: { data: [] },
+	it('lists no MiniMax models it was not given, and keeps the release day a list carries', async () => {
+		expect(await list({ provider: 'minimax', baseUrl: null, status: 404 })).toMatchObject({
+			models: [],
+			detail: expect.stringContaining('HTTP 404'),
 		})
-		expect(onEmpty.detail).toBeNull()
-		expect(onEmpty.models.map((m) => m.id)).toContain('minimax/MiniMax-M4')
-
-		const onLive = await list({
+		const live = await list({
 			provider: 'minimax',
 			baseUrl: null,
-			body: { data: [{ id: 'MiniMax-M5' }] },
+			body: { data: [{ id: 'MiniMax-M5', created: 1_798_675_200 }] },
 		})
-		expect(onLive.detail).toBeNull()
-		expect(onLive.models).toEqual([{ id: 'minimax/MiniMax-M5', label: 'MiniMax-M5' }])
-
-		const on401 = await list({ provider: 'minimax', baseUrl: null, status: 401 })
-		expect(on401.models).toEqual([])
-		expect(on401.detail).toContain('HTTP 401')
+		expect(live.models).toEqual([
+			{ id: 'minimax/MiniMax-M5', label: 'MiniMax-M5', released: '2026-12-31' },
+		])
 	})
 })

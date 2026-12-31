@@ -7,6 +7,7 @@ import {
 	ttsSpeakers,
 } from '@hare/kit/browser'
 import type { CatalogModel } from './api-v1'
+import { byokModels } from './byok-models'
 import { parseDefinition } from './schema'
 import { buildSettingsSpec } from './settings-spec'
 
@@ -71,6 +72,12 @@ export const sent = { model: 'low', fallback: 'low' }
 /** The organization's billing time zone, as the settings spec reads it. */
 export const orgTimezone = 'UTC'
 
+/** Chat models as a vendor lists them live, under made-up ids: no real one is ever built in. */
+const byokModelsExample = byokModels({
+	activeProviders: new Set(),
+	listed: new Map([['openai', { chat: [{ id: 'openai/listed-chat', label: 'listed-chat' }] }]]),
+})
+
 /** The `/api/v1` settings-spec response for the example: what `bun run schema` writes. */
 export function settingsSpecExample() {
 	return {
@@ -82,6 +89,7 @@ export function settingsSpecExample() {
 			sent,
 			catalog: fakeCatalog,
 			orgTimezone,
+			byokModels: byokModelsExample,
 		}),
 	}
 }
