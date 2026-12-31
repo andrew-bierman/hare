@@ -142,6 +142,8 @@ function serverStatusDotClass(isSaved: boolean, status?: McpServerStatus): strin
 		case 'failed':
 		case 'rejected':
 			return 'bg-destructive'
+		case 'disconnected':
+			return 'bg-muted-foreground/50'
 		default:
 			return 'bg-sky-500 animate-pulse'
 	}

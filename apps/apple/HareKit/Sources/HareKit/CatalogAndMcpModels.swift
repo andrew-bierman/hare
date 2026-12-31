@@ -107,7 +107,7 @@ public struct McpCatalogResponse: Codable, Hashable, Sendable {
 /// One of an agent's MCP servers as this member's instance sees it (`McpServerStatus` in @hare/definition).
 public struct McpServerStatus: Codable, Hashable, Sendable, Identifiable {
 	public enum State: String, Codable, Sendable {
-		case authenticating, connecting, connected, discovering, ready, failed, rejected
+		case authenticating, connecting, connected, discovering, ready, failed, rejected, disconnected
 	}
 
 	public var id: String { name }
@@ -152,7 +152,7 @@ public struct McpServerStatus: Codable, Hashable, Sendable, Identifiable {
 	public var needsAction: Bool {
 		switch state {
 		case .authenticating, .failed, .rejected: true
-		case .connecting, .connected, .discovering, .ready: false
+		case .connecting, .connected, .discovering, .ready, .disconnected: false
 		}
 	}
 
@@ -172,6 +172,7 @@ public struct McpServerStatus: Codable, Hashable, Sendable, Identifiable {
 		case .failed: detail.map { "Failed: \($0)" } ?? "Failed to connect."
 		case .rejected: detail.map { "Refused: \($0)" } ?? "Hare refuses this server URL."
 		case .connecting, .discovering: detail ?? "Connecting…"
+		case .disconnected: "Disconnected."
 		case .connected, .ready: detail ?? "Connected"
 		}
 	}

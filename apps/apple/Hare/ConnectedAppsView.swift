@@ -335,6 +335,7 @@ private struct McpServerStatusRow: View, Equatable {
 		case .authenticating: "key.fill"
 		case .failed: "exclamationmark.triangle.fill"
 		case .rejected: "xmark.octagon.fill"
+		case .disconnected: "bolt.slash"
 		}
 	}
 
@@ -344,7 +345,7 @@ private struct McpServerStatusRow: View, Equatable {
 		case .connecting, .discovering: HareColors.info
 		case .authenticating: HareColors.warning
 		case .failed: HareColors.error
-		case .rejected: HareColors.secondaryLabel
+		case .rejected, .disconnected: HareColors.secondaryLabel
 		}
 	}
 
@@ -452,6 +453,11 @@ private struct McpServerStatusRow: View, Equatable {
 				.disabled(isAnyBusy)
 				.accessibilityLabel("Restart \(accessibleName)")
 				.accessibilityIdentifier(identifier("restart"))
+		case .disconnected:
+			Button("Connect", action: onReconnect)
+				.disabled(isAnyBusy)
+				.accessibilityLabel("Connect \(accessibleName)")
+				.accessibilityIdentifier(identifier("connect"))
 		case .rejected:
 			EmptyView()
 		}
