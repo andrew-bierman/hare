@@ -216,3 +216,29 @@ private struct SharedAppPresentations: ViewModifier {
 			}
 	}
 }
+
+/// Switches the organization everything else shows. Hidden with a single org.
+struct OrgPicker: View {
+	@Environment(AppModel.self) private var model
+
+	var body: some View {
+		@Bindable var model = model
+		if model.orgs.count > 1 {
+			Picker("Organization", systemImage: "building.2", selection: $model.selectedOrgID) {
+				ForEach(model.orgs) { org in
+					Text(org.name).tag(Optional(org.id))
+				}
+			}
+			.hareSensoryFeedback(.selection, trigger: model.selectedOrgID) { old, new in
+				old != nil && new != nil && old != new
+			}
+		}
+	}
+}
+
+#Preview {
+	let model = AppModel(client: StubHareClient(signedIn: true, activity: .sample))
+	return MainView()
+		.environment(model)
+		.task { await model.restore() }
+}
