@@ -64,6 +64,7 @@ test('create, copy and revoke invite links; a long list scrolls', async ({
 
 	for (let i = 7; i >= 0; i--) {
 		await page.getByRole('button', { name: 'Revoke' }).first().click()
+		await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click()
 		await expect(invites).toHaveCount(i)
 	}
 	await expect(page.getByText('No pending invites')).toBeVisible()

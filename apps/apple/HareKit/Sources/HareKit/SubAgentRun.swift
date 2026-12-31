@@ -109,12 +109,19 @@ public struct AgentProgress: Hashable, Sendable {
 public struct SubAgentRuns: Sendable {
 	private var runs: [String: SubAgentRun] = [:]
 	private var runIDsByParent: [String: [String]] = [:]
+	/// Every run id in start order, so `runningRuns` keeps the order the tasks started.
+	private var startOrder: [String] = []
 
 	public init() {}
 
 	public func runs(forToolCall toolCallId: String) -> [SubAgentRun] {
 		guard let ids = runIDsByParent[toolCallId] else { return [] }
 		return ids.compactMap { runs[$0] }
+	}
+
+	/// Runs still working, in the order they started: the ones the thread shows with Stop.
+	public var runningRuns: [SubAgentRun] {
+		startOrder.compactMap { runs[$0] }.filter { $0.status == .running }
 	}
 
 	public var isEmpty: Bool { runs.isEmpty }
@@ -126,6 +133,7 @@ public struct SubAgentRuns: Sendable {
 			guard let parent = frame["parentToolCallId"]?.string else { return }
 			runs[runId] = SubAgentRun(id: runId, parentToolCallId: parent, name: event["agentType"]?.string ?? "Sub-agent")
 			runIDsByParent[parent, default: []].append(runId)
+			startOrder.append(runId)
 		}
 		runs[runId]?.apply(event)
 	}

@@ -42,6 +42,7 @@ public actor StubHareClient: HareClient {
 	let stubActivity: StubActivity
 	let firstReplyFails: Bool
 	let thread: [UIMessage]
+	let initialFrames: [JSONValue]
 
 	var pausedAgentIDs: Set<Agent.ID> = []
 	var createdAgentsByOrg: [Org.ID: [Agent]] = [:]
@@ -138,7 +139,7 @@ public actor StubHareClient: HareClient {
 	public init(
 		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false,
 		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty, firstReplyFails: Bool = false,
-		thread: [UIMessage] = []
+		thread: [UIMessage] = [], initialFrames: [JSONValue] = []
 	) {
 		self.signedIn = signedIn
 		self.schema = schema
@@ -147,6 +148,7 @@ public actor StubHareClient: HareClient {
 		stubActivity = activity
 		self.firstReplyFails = firstReplyFails
 		self.thread = thread
+		self.initialFrames = initialFrames
 	}
 
 	// MARK: - Auth & Account

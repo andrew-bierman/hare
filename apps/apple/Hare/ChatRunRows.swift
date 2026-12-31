@@ -137,7 +137,7 @@ struct BackgroundRunRow: View, Equatable {
 	}
 }
 
-/// A sub-agent working for a tool call: its status, progress and live text, then its answer or error.
+/// A finished sub-agent run for a tool call: its status, then its answer or error.
 struct SubAgentRow: View, Equatable {
 	let run: SubAgentRun
 
@@ -148,13 +148,9 @@ struct SubAgentRow: View, Equatable {
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.xs) {
 			HStack(spacing: HareSpacing.sm) {
-				if run.status == .running {
-					ProgressView().controlSize(.small)
-				} else {
-					Image(systemName: icon)
-						.foregroundStyle(badgeTone.foregroundColor)
-						.accessibilityHidden(true)
-				}
+				Image(systemName: icon)
+					.foregroundStyle(badgeTone.foregroundColor)
+					.accessibilityHidden(true)
 				Text(run.name)
 					.font(HareTypography.subheadline.weight(.medium))
 					.lineLimit(1)
@@ -163,22 +159,6 @@ struct SubAgentRow: View, Equatable {
 			}
 			.accessibilityElement(children: .combine)
 			.accessibilityLabel("\(run.name), \(statusText)")
-			if run.status == .running {
-				if let progress = run.progress {
-					if let fraction = progress.fraction {
-						ProgressView(progress.text, value: fraction)
-					} else {
-						HareShimmer(progress.text)
-							.font(HareTypography.caption)
-					}
-				}
-				if !run.text.isEmpty {
-					Text(run.text)
-						.font(HareTypography.callout)
-						.foregroundStyle(.secondary)
-						.lineLimit(4)
-				}
-			}
 			if let error = run.error {
 				HareInlineErrorView(error)
 			}

@@ -2,11 +2,10 @@ import XCTest
 
 /// The agent settings sheet: unsaved edits, read-only access, the MCP servers editor, connected apps and memory.
 final class AgentSettingsUITests: XCTestCase {
-	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
 	@MainActor
 	func testDoneAsksBeforeDiscardingUnsavedChanges() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -35,7 +34,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testEssentialsComeFirstAndAdvancedSettingsStayReachable() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -62,7 +61,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testMcpServerCanBeAddedAndSaved() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -93,7 +92,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testVoiceModelCanBePickedOrTypedIn() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -118,21 +117,24 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testConnectedAppsShowEachStateAndItsAction() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
+		let app = launchSignedInApp(extraArguments: ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
 		openAgentsTab(in: app)
 		openAgentChat(named: "Assistant", in: app)
-		let needYou = app.navigationBars["Assistant"].buttons["3 Connected Apps Need You"]
-		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
+		let more = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
+		XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should offer the More menu")
+		more.tap()
+		let needYou = app.buttons["3 Connected Apps Need You"]
+		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The More menu should count the servers that need the member")
 		needYou.tap()
 		let connectedApps = app.navigationBars["MCP Apps"]
 		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open MCP Apps")
 
 		let restart = app.buttons["mcpServer.github.restart"]
-		XCTAssertTrue(restart.exists, "A ready server should offer Restart")
-		XCTAssertEqual(restart.label, "Restart github", "Each action should name its server for VoiceOver")
+		XCTAssertTrue(restart.exists, "A ready server should offer its controls")
+		XCTAssertEqual(restart.label, "Controls github", "Each action should name its server for VoiceOver")
 
 		let connect = app.buttons["mcpServer.linear.connect"]
 		XCTAssertTrue(connect.exists && connect.isEnabled, "A server awaiting sign-in should offer Connect")
@@ -150,7 +152,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testConnectedAppRetryRecoversAndFailuresAreShown() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
+		let app = launchSignedInApp(extraArguments: ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -163,6 +165,7 @@ final class AgentSettingsUITests: XCTestCase {
 		let restart = app.buttons["mcpServer.github.restart"]
 		XCTAssertTrue(restart.waitForExistence(timeout: 8))
 		restart.tap()
+		menuItemLabeled("Reconnect", in: app).tap()
 		let error = element("mcpConnectError", in: app)
 		XCTAssertTrue(error.waitForExistence(timeout: 8), "A failed restart should say so")
 
@@ -178,7 +181,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testMcpCatalogOpensFromSettings() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -195,7 +198,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testMemorySavesFromChatSettings() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -215,7 +218,7 @@ final class AgentSettingsUITests: XCTestCase {
 
 	@MainActor
 	func testMemberSeesSettingsReadOnly() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 

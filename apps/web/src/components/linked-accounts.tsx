@@ -2,6 +2,7 @@
 // unlink anything except the last remaining way in.
 import { AppleIcon, Link2Icon, MailIcon, Trash2Icon, UnlinkIcon } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ConfirmButton } from '@/components/confirm-button'
 import { LocalDateTime } from '@/components/local-time'
 import { LoadError } from '@/components/load-error'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -209,17 +210,18 @@ export const LinkedAccounts = memo(function LinkedAccounts({
 									</ItemDescription>
 								</ItemContent>
 								<ItemActions>
-									<Button
+									<ConfirmButton
+										label="Unlink"
+										ariaLabel={`Unlink ${providerLabel(account.providerId)}`}
+										icon={<UnlinkIcon aria-hidden="true" className="mr-1.5 size-3.5" />}
 										variant="outline"
 										size="sm"
-										aria-label={`Unlink ${providerLabel(account.providerId)}`}
-										aria-busy={unlinking === account.id}
+										title={`Unlink ${providerLabel(account.providerId)}?`}
+										description={`You will no longer be able to sign in with ${providerLabel(account.providerId)} until you link it again.`}
+										pending={unlinking === account.id}
 										disabled={lastMethod || unlinking !== null}
-										onClick={() => void unlink(account)}
-									>
-										<UnlinkIcon aria-hidden="true" className="mr-1.5 size-3.5" />
-										Unlink
-									</Button>
+										onConfirm={() => void unlink(account)}
+									/>
 								</ItemActions>
 							</Item>
 						)

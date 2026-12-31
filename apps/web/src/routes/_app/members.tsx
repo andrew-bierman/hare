@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { CopyIcon, LinkIcon, MailIcon, SearchIcon, Trash2Icon, UserIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { ConfirmButton } from '@/components/confirm-button'
 import { LoadError } from '@/components/load-error'
 import { LocalDateTime } from '@/components/local-time'
 import { MemberMenu } from '@/components/member-menu'
@@ -274,15 +275,24 @@ function MembersPage() {
 															Copy
 														</Button>
 														{canManage ? (
-															<Button
+															<ConfirmButton
+																label="Revoke"
+																icon={<Trash2Icon />}
 																variant="outline"
 																size="sm"
-																disabled={revokeMutation.isPending}
-																onClick={() => revokeMutation.mutate(inv.id)}
-															>
-																<Trash2Icon />
-																Revoke
-															</Button>
+																title={
+																	inv.email
+																		? `Revoke invite for ${inv.email}?`
+																		: 'Revoke this invite link?'
+																}
+																description={
+																	inv.email
+																		? 'The invitation link stops working right away and they will not be able to join with it.'
+																		: 'This invite link stops working right away and cannot be used to join.'
+																}
+																pending={revokeMutation.isPending}
+																onConfirm={() => revokeMutation.mutate(inv.id)}
+															/>
 														) : null}
 													</ItemActions>
 													{uncopied === inv.id ? (

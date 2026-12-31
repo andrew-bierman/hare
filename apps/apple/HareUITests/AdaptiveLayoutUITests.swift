@@ -5,7 +5,6 @@ import XCTest
 /// other UI test files, which skip on regular width. These read iOS navigation bars, which a Mac doesn't
 /// have; `SplitViewUITests` covers the Mac.
 final class AdaptiveLayoutUITests: XCTestCase {
-	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
 	@MainActor
 	func testRegularWidthHomeKeepsEverySectionOfTheFeed() throws {
@@ -60,21 +59,24 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
 	@MainActor
 	func testRegularWidthConnectedAppsShowsEveryStateAndAction() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
+		let app = launchSignedInApp(extraArguments: ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 		try skipUnlessWideIOS(app)
 
 		sidebarItem("Agents", in: app).tap()
 		openAgentChat(named: "Assistant", in: app)
-		let needYou = app.navigationBars["Assistant"].buttons["3 Connected Apps Need You"]
-		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
+		let more = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
+		XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should offer the More menu")
+		more.tap()
+		let needYou = app.buttons["3 Connected Apps Need You"]
+		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The More menu should count the servers that need the member")
 		needYou.tap()
 		let connectedApps = app.navigationBars["MCP Apps"]
 		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open MCP Apps")
 
 		let restart = app.buttons["mcpServer.github.restart"]
-		XCTAssertTrue(restart.waitForExistence(timeout: 8), "A ready server should offer Restart")
-		XCTAssertEqual(restart.label, "Restart github", "Each action should name its server for VoiceOver")
+		XCTAssertTrue(restart.waitForExistence(timeout: 8), "A ready server should offer its controls")
+		XCTAssertEqual(restart.label, "Controls github", "Each action should name its server for VoiceOver")
 
 		let connect = app.buttons["mcpServer.linear.connect"]
 		XCTAssertTrue(connect.exists && connect.isEnabled, "A server awaiting sign-in should offer Connect")
@@ -91,14 +93,17 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
 	@MainActor
 	func testRegularWidthAgentSettingsKeepTheirPagesAndControls() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessWideIOS(app)
 
 		sidebarItem("Agents", in: app).tap()
 		openAgentChat(named: "Assistant", in: app)
-		let settingsButton = app.navigationBars["Assistant"].buttons["Settings"]
-		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "Chat should offer Settings in a wide layout")
+		let more = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
+		XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should offer the More menu in a wide layout")
+		more.tap()
+		let settingsButton = app.buttons["Settings"]
+		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "More menu should offer Settings in a wide layout")
 		settingsButton.tap()
 		XCTAssertTrue(
 			app.navigationBars["Assistant Settings"].waitForExistence(timeout: 10),
@@ -127,7 +132,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
 	@MainActor
 	func testRegularWidthUsesSingleSidebarWithoutNestedSplitView() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessWideIOS(app)
 

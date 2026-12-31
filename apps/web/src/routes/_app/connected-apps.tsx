@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { CheckIcon, CopyIcon, PlugIcon, SearchIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { ConfirmButton } from '@/components/confirm-button'
 import { LoadError } from '@/components/load-error'
 import { LocalDateTime } from '@/components/local-time'
 import { SiteHeader } from '@/components/site-header'
@@ -57,7 +58,7 @@ const ConnectedAppRow = memo(function ConnectedAppRow({
 	onRevoke: (consentId: string) => void
 }) {
 	return (
-		<Item variant="outline">
+		<Item variant="outline" className="flex-wrap">
 			<ItemMedia variant="icon">
 				<PlugIcon className="size-4" />
 			</ItemMedia>
@@ -107,16 +108,17 @@ const ConnectedAppRow = memo(function ConnectedAppRow({
 					</div>
 				</div>
 			</ItemContent>
-			<ItemActions>
-				<Button
+			<ItemActions className="w-full justify-end sm:w-auto sm:justify-start">
+				<ConfirmButton
+					label="Revoke"
+					icon={<Trash2Icon className="mr-1.5 size-3.5" />}
 					variant="outline"
 					size="sm"
-					disabled={revoking}
-					onClick={() => onRevoke(app.consentId)}
-				>
-					<Trash2Icon className="mr-1.5 size-3.5" />
-					Revoke
-				</Button>
+					title={`Revoke access for ${app.clientName ?? app.clientId}?`}
+					description="Its tokens stop working right away and it will need to be authorized again to act on your behalf."
+					pending={revoking}
+					onConfirm={() => onRevoke(app.consentId)}
+				/>
 			</ItemActions>
 		</Item>
 	)

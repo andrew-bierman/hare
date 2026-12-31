@@ -380,7 +380,7 @@ check(
         composer
         and re.search(r"\bstruct\s+Composer\s*:\s*View\b", composer)
         and chat_thread
-        and re.search(r"Composer\s*\(\s*session\s*:\s*session\s*,\s*aiConsentAcknowledged\s*:\s*aiConsentAcknowledged\s*\)", chat_thread)
+        and re.search(r"Composer\s*\(\s*session\s*:\s*session\s*\)", chat_thread)
         and re.search(r"\.safeAreaInset\s*\(\s*edge\s*:\s*\.bottom\s*\)", chat_thread)
     ),
     "expected Composer view and `.safeAreaInset(edge: .bottom) { Composer(...) }`",

@@ -73,6 +73,7 @@ test('the CLI signs in, runs an agent and a workflow, and loses access when revo
 	await page.goto('/connected-apps')
 	await expect(page.getByText('Hare CLI', { exact: true })).toBeVisible()
 	await page.getByRole('button', { name: 'Revoke' }).click()
+	await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click()
 	await expect(page.getByText('No connected apps')).toBeVisible()
 	const revoked = await start(['agents']).done
 	expect(revoked.exitCode).toBe(3)

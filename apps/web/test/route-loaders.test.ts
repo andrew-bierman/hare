@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
+import { isNotFound } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as ApiClientModule from '../src/lib/api-client'
 import { createRecordingApiClient, type RecordingApiClient } from './recording-api'
@@ -23,9 +24,11 @@ import {
 	usageSummaryQuery,
 } from '../src/lib/usage'
 import { workflowRunsQuery } from '../src/lib/workflow-runs'
+import { ApiError } from '../src/lib/api-client'
 import { Route as AdminRoute } from '../src/routes/_app/admin'
 import { Route as ConnectedAppsRoute } from '../src/routes/_app/connected-apps'
 import { Route as MembersRoute } from '../src/routes/_app/members'
+import { Route as SettingsRoute } from '../src/routes/_app/settings/$agentId'
 import { Route as UsageRoute } from '../src/routes/_app/usage'
 import { Route as WorkflowsRoute } from '../src/routes/_app/workflows/$agentId'
 
@@ -107,4 +110,33 @@ describe('page loaders', () => {
 			expect(await load(route, null)).toBeNull()
 			expect(client.calls).toEqual([])
 		})
+
+	it('agent settings loader throws notFound on 404 and rethrows 500 errors', async () => {
+		client.respond(() => ({
+			data: null,
+			error: { status: 404, value: { error: 'NOT_FOUND', message: 'No such agent.' } },
+		}))
+		let missing: unknown
+		try {
+			await load(SettingsRoute)
+		} catch (err) {
+			missing = err
+		}
+		expect(isNotFound(missing)).toBe(true)
+
+		queryClient.clear()
+		client.respond(() => ({
+			data: null,
+			error: { status: 500, value: { error: 'INTERNAL_ERROR', message: 'Server failed.' } },
+		}))
+		let failure: unknown
+		try {
+			await load(SettingsRoute)
+		} catch (err) {
+			failure = err
+		}
+		expect(isNotFound(failure)).toBe(false)
+		expect(failure).toBeInstanceOf(ApiError)
+		expect(failure).toMatchObject({ status: 500, message: 'Server failed.' })
+	})
 })

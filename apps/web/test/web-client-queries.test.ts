@@ -37,7 +37,7 @@ import {
 	deleteWebhook,
 	setWebhookEnabled,
 } from '../src/lib/agent-webhooks'
-import { unwrap } from '../src/lib/api-client'
+import { ApiError, isNotFoundError, unwrap } from '../src/lib/api-client'
 import {
 	addOrgProviderKey,
 	checkProviderConnection,
@@ -76,6 +76,23 @@ describe('unwrap', () => {
 		expect(() => unwrap({ data: null, error: new Error('Boom') })).toThrow('Boom')
 		expect(() => unwrap({ data: null, error: { status: 500 } })).toThrow('Request failed.')
 		expect(unwrap({ data: { ok: true }, error: null })).toEqual({ ok: true })
+	})
+
+	it('preserves HTTP status and error code on ApiError', () => {
+		let caught: unknown
+		try {
+			unwrap({
+				data: null,
+				error: { status: 404, value: { error: 'NOT_FOUND', message: 'Missing agent.' } },
+			})
+		} catch (err) {
+			caught = err
+		}
+		expect(caught).toBeInstanceOf(ApiError)
+		expect(caught).toMatchObject({ status: 404, code: 'NOT_FOUND', message: 'Missing agent.' })
+		expect(isNotFoundError(caught)).toBe(true)
+		expect(isNotFoundError(new ApiError('Boom', { status: 500 }))).toBe(false)
+		expect(isNotFoundError(new Error('Plain error'))).toBe(false)
 	})
 })
 

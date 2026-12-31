@@ -1,59 +1,7 @@
 import XCTest
 
-/// Chat and agent settings flows: consent gate, composer, stub reply, and AgentSettingsView.
+/// Chat and agent settings flows: composer, stub reply, and AgentSettingsView.
 final class ChatAgentUITests: XCTestCase {
-	@MainActor
-	func testChatConsentDeclineKeepsSendingOffAndReviewReopens() throws {
-		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "NO"])
-		defer { app.terminate() }
-		try skipUnlessCompact(app)
-
-		openAgentsTab(in: app)
-		openAgentChat(named: "Assistant", in: app)
-
-		let consentTitle = app.navigationBars["AI Data Sharing"]
-		XCTAssertTrue(
-			consentTitle.waitForExistence(timeout: 10),
-			"First chat open should present the AI data-sharing consent sheet")
-		XCTAssertTrue(
-			elementLabeled("Privacy Policy", in: app).waitForExistence(timeout: 5),
-			"Consent sheet should link to the privacy policy")
-		let agree = app.buttons["Agree and Continue"]
-		let notNow = app.buttons["Not Now"]
-		scrollSheetToVisible(notNow, in: app)
-		XCTAssertTrue(agree.exists, "Consent sheet should offer Agree")
-		XCTAssertTrue(notNow.exists && notNow.isHittable, "Consent sheet should offer Not Now")
-
-		notNow.tap()
-		XCTAssertTrue(waitForDisappearance(of: consentTitle, timeout: 8), "Declining should dismiss the sheet")
-		XCTAssertTrue(
-			app.staticTexts["Chat and Voice Are Off"].waitForExistence(timeout: 5),
-			"Declining should leave the empty thread saying chat is off")
-		XCTAssertTrue(app.buttons["Review"].exists, "The thread should offer Review")
-
-		let send = app.buttons["Send"]
-		XCTAssertTrue(send.waitForExistence(timeout: 5), "Composer should show its Send button")
-		XCTAssertFalse(send.isEnabled, "Send should stay disabled without consent")
-
-		let composer = waitForMessageComposer(in: app)
-		XCTAssertTrue(composer.exists, "Composer field should be present")
-		focusAndType("Blocked message", into: composer, in: app)
-		XCTAssertFalse(send.isEnabled, "Typing without consent should not enable Send")
-
-		app.buttons["Review"].tap()
-		XCTAssertTrue(consentTitle.waitForExistence(timeout: 8), "Review should reopen the consent sheet")
-		let agreeAgain = app.buttons["Agree and Continue"]
-		let notNowAgain = app.buttons["Not Now"]
-		scrollSheetToVisible(notNowAgain, in: app)
-		XCTAssertTrue(agreeAgain.exists, "Reopened consent sheet should offer Agree")
-		XCTAssertTrue(notNowAgain.exists && notNowAgain.isHittable, "Reopened consent sheet should offer Not Now")
-		notNowAgain.tap()
-		XCTAssertTrue(
-			app.staticTexts["Chat and Voice Are Off"].waitForExistence(timeout: 5),
-			"Declining again should still say chat is off")
-		XCTAssertFalse(send.isEnabled, "Send should still be disabled after declining again")
-	}
-
 	@MainActor
 	func testChatAcceptanceSendsMessageAndShowsStubReply() throws {
 		let app = launchSignedInApp()
@@ -62,7 +10,6 @@ final class ChatAgentUITests: XCTestCase {
 
 		openAgentsTab(in: app)
 		openAgentChat(named: "Assistant", in: app)
-		agreeToAIConsentIfNeeded(in: app)
 
 		let composer = waitForMessageComposer(in: app)
 		XCTAssertTrue(composer.exists, "Chat should show the message composer")
@@ -98,7 +45,7 @@ final class ChatAgentUITests: XCTestCase {
 	func testNothingIsPinnedAboveTheThread() throws {
 		let app = launchSignedInApp(
 			extraArguments: [
-				"-HareAIDataSharingAcknowledged", "YES", "-HareStubMcpServers", "YES", "-HareStubFirstReplyFails", "YES",
+				"-HareStubMcpServers", "YES", "-HareStubFirstReplyFails", "YES",
 			])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
@@ -107,9 +54,10 @@ final class ChatAgentUITests: XCTestCase {
 		openAgentChat(named: "Assistant", in: app)
 		let bar = app.navigationBars["Assistant"]
 		// The servers have loaded, so a banner would be showing by now.
+		let attention = bar.buttons["chatMoreMenu"]
 		XCTAssertTrue(
-			bar.buttons["3 Connected Apps Need You"].waitForExistence(timeout: 8),
-			"The navigation bar should say which apps need the member")
+			waitForLabel("More, needs attention", of: attention),
+			"The More menu should flag that something needs the member")
 		assertNoConnectedAppsBanner(in: app)
 
 		let composer = waitForMessageComposer(in: app)
@@ -126,11 +74,32 @@ final class ChatAgentUITests: XCTestCase {
 		assertNoConnectedAppsBanner(in: app)
 	}
 
+	/// Running tasks and finished results are rows in the thread; Stop ends a task where it shows.
+	@MainActor
+	func testRunningTaskStopsFromTheThread() throws {
+		let app = launchSignedInApp(
+			extraArguments: ["-HareShowTasks", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		XCTAssertTrue(
+			app.scrollViews.descendants(matching: .any)["Research helper finished"].firstMatch
+				.waitForExistence(timeout: 8),
+			"The finished task should show as a result card")
+		let stop = app.scrollViews.buttons["runningTaskStop.stub-run-1"]
+		XCTAssertTrue(stop.waitForExistence(timeout: 8), "The running task should offer Stop inside the thread")
+		XCTAssertTrue(waitForEnabled(stop))
+		stop.tap()
+		XCTAssertTrue(waitForDisappearance(of: stop), "A stopped task should leave the running rows")
+	}
+
 	/// Retry sits under the message whose turn failed. A reply that worked only offers it in its context menu.
 	@MainActor
 	func testRetryBelongsToTheFailedMessage() throws {
 		let app = launchSignedInApp(
-			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubFirstReplyFails", "YES"])
+			extraArguments: ["-HareStubFirstReplyFails", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -177,15 +146,18 @@ final class ChatAgentUITests: XCTestCase {
 
 	@MainActor
 	func testAgentSettingsReachableAndInteractive() throws {
-		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
 		openAgentsTab(in: app)
 		openAgentChat(named: "Assistant", in: app)
 
-		let settingsButton = app.navigationBars["Assistant"].buttons["Settings"]
-		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "Chat should expose the Settings action")
+		let chatMore = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
+		XCTAssertTrue(chatMore.waitForExistence(timeout: 8), "Chat should expose the More menu")
+		chatMore.tap()
+		let settingsButton = app.buttons["Settings"]
+		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "More menu should expose the Settings action")
 		settingsButton.tap()
 
 		let settingsNav = app.navigationBars["Assistant Settings"]
@@ -234,7 +206,7 @@ final class ChatAgentUITests: XCTestCase {
 	@MainActor
 	func testLongThreadOpensAtBottom() throws {
 		let app = launchSignedInApp(
-			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES"])
+			extraArguments: ["-HareStubLongThread", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -278,7 +250,7 @@ final class ChatAgentUITests: XCTestCase {
 	@MainActor
 	func testLongThreadAllowsScrollingUpWithoutSnappingBack() throws {
 		let app = launchSignedInApp(
-			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES"])
+			extraArguments: ["-HareStubLongThread", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -322,4 +294,10 @@ final class ChatAgentUITests: XCTestCase {
 		let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
 		start.press(forDuration: 0.02, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0)
 	}
+}
+
+@MainActor
+private func waitForLabel(_ label: String, of element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
+	let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+	return XCTWaiter.wait(for: [matches], timeout: timeout) == .completed
 }

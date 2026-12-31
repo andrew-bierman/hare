@@ -39,11 +39,21 @@ struct ActivitySections: View {
 			Section("Top Agents") {
 				ForEach(activity.topAgents, id: \.rowID) { agent in
 					AgentLink(agentID: agent.agentId, knownAgentIDs: knownAgentIDs, selection: selection) {
-						ActivityRow(
-							title: agent.agentName, detail: ActivityFormat.detail(agent), symbol: "person.crop.circle",
-							date: agent.lastRunDate
-						)
-						.equatable()
+						HStack(spacing: HareSpacing.md) {
+							AgentPersonaView(agentID: agent.agentId, size: 28)
+							VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+								Text(agent.agentName)
+									.font(HareTypography.body)
+								Text(ActivityFormat.detail(agent))
+									.font(HareTypography.caption)
+									.foregroundStyle(HareColors.secondaryLabel)
+							}
+							Spacer(minLength: HareSpacing.sm)
+							Text(agent.lastRunDate, format: .relative(presentation: .named))
+								.font(HareTypography.caption)
+								.foregroundStyle(HareColors.secondaryLabel)
+						}
+						.accessibilityElement(children: .combine)
 					}
 				}
 			}
@@ -173,8 +183,6 @@ private struct ActivityRow: View, Equatable {
 
 private struct LiveRunRow: View, Equatable {
 	let run: ActivityRun
-	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-	@ScaledMetric(relativeTo: .title3) private var symbolWidth: CGFloat = 24
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
 		lhs.run == rhs.run
@@ -182,12 +190,11 @@ private struct LiveRunRow: View, Equatable {
 
 	var body: some View {
 		HStack(spacing: HareSpacing.md) {
-			Image(systemName: run.status.symbol)
-				.font(HareTypography.title3)
-				.foregroundStyle(run.status.tint)
-				.symbolEffect(.pulse, isActive: run.status == .running && !reduceMotion)
-				.frame(width: symbolWidth)
-				.accessibilityHidden(true)
+			AgentPersonaView(
+				agentID: run.agentId,
+				state: run.status == .running ? .thinking : .idle,
+				size: 28
+			)
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text(run.agentName)
 					.font(HareTypography.body)

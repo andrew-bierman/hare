@@ -593,7 +593,8 @@ test.describe('settings error resilience', () => {
 		page,
 		member: _,
 	}) => {
-		await page.goto('/settings/agent_does_not_exist')
+		const response = await page.goto('/settings/agent_does_not_exist')
+		expect(response?.status()).toBe(404)
 		await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
 		await expect(page.getByText('Could not open agent settings')).toBeVisible()
 		await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()

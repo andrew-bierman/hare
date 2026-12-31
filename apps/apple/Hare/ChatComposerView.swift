@@ -12,7 +12,6 @@ private struct PreparedAttachment: Sendable {
 
 struct ChatComposer: View {
 	@Bindable var session: ChatSession
-	let aiConsentAcknowledged: Bool
 	@Environment(AppModel.self) private var model
 	@Environment(\.skillAutocompleteAgentID) private var agentID: Agent.ID?
 	@ScaledMetric(relativeTo: .title2) private var composerButtonSize: CGFloat = 32
@@ -34,7 +33,7 @@ struct ChatComposer: View {
 	@State private var dismissedSlashInput: String?
 
 	private var canSend: Bool {
-		aiConsentAcknowledged && session.canSendDraft
+		session.canSendDraft
 	}
 
 	private var remainingAttachmentSlots: Int {
@@ -42,7 +41,7 @@ struct ChatComposer: View {
 	}
 
 	private var canAttachMore: Bool {
-		aiConsentAcknowledged && !session.isUploadingAttachments && !isImportingAttachments && remainingAttachmentSlots > 0
+		!session.isUploadingAttachments && !isImportingAttachments && remainingAttachmentSlots > 0
 	}
 
 	private var activeSlashIndex: Int {

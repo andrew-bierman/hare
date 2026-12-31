@@ -3,14 +3,13 @@ import XCTest
 /// iPad and Mac at regular width. A Mac shows the list, the chat and an inspector side by side; an iPad
 /// pushes the chat from the list and opens settings in a sheet.
 final class SplitViewUITests: XCTestCase {
-	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
 	@MainActor
 	func testSplitViewSidebarSelectsAgentAndHome() throws {
 		#if os(iOS)
 			throw XCTSkip("Mac sidebar; NavigationUITests covers the iPad's.")
 		#endif
-		let app = try launchSplitView(extraArguments: Self.consented)
+		let app = try launchSplitView()
 		defer { app.terminate() }
 
 		// On the Mac, Account is in the Settings window.
@@ -53,7 +52,7 @@ final class SplitViewUITests: XCTestCase {
 		#if os(iOS)
 			throw XCTSkip("Mac Settings window; an iPad lists Account in its sidebar.")
 		#else
-			let app = try launchSplitView(extraArguments: [])
+			let app = try launchSplitView()
 			defer { app.terminate() }
 
 			app.typeKey(",", modifierFlags: .command)
@@ -66,7 +65,7 @@ final class SplitViewUITests: XCTestCase {
 
 	@MainActor
 	func testSidebarOpensMembersAndUsage() throws {
-		let app = try launchSplitView(extraArguments: [])
+		let app = try launchSplitView()
 		defer { app.terminate() }
 
 		// Looked up by name: a Mac has numeric values, and XCTest hangs when a CONTAINS predicate meets one.
@@ -88,22 +87,21 @@ final class SplitViewUITests: XCTestCase {
 
 	@MainActor
 	func testConnectedAppsOpenFromTheChat() throws {
-		let app = try launchSplitView(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
+		let app = try launchSplitView(extraArguments: ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)
-		let needYou = app.buttons["3 Connected Apps Need You"].firstMatch
-		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
-		select(needYou)
+		select(chatMoreItem("3 Connected Apps Need You", in: app))
+		// A ready server's controls are a menu, which a Mac does not expose as a button.
 		XCTAssertTrue(
-			app.buttons["mcpServer.github.restart"].waitForExistence(timeout: 10),
-			"A ready server should offer Restart")
+			app.descendants(matching: .any)["mcpServer.github.restart"].firstMatch.waitForExistence(timeout: 10),
+			"A ready server should offer its controls")
 		XCTAssertTrue(app.buttons["mcpServer.linear.connect"].exists, "A server awaiting sign-in should offer Connect")
 	}
 
 	@MainActor
 	func testChatAnswersBesideTheAgentList() throws {
-		let app = try launchSplitView(extraArguments: Self.consented)
+		let app = try launchSplitView()
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)
@@ -137,13 +135,11 @@ final class SplitViewUITests: XCTestCase {
 
 	@MainActor
 	func testAgentSettingsSaveBesideTheChat() throws {
-		let app = try launchSplitView(extraArguments: Self.consented)
+		let app = try launchSplitView()
 		defer { app.terminate() }
 
 		openAgentBesideList(named: "Assistant", in: app)
-		let settings = app.buttons["Settings"].firstMatch
-		XCTAssertTrue(settings.waitForExistence(timeout: 8), "Chat should offer Settings")
-		select(settings)
+		select(chatMoreItem("Settings", in: app))
 		let tools = settingsPage("Tools", in: app)
 		XCTAssertTrue(tools.waitForExistence(timeout: 10), "Settings should load their pages")
 		let save = app.buttons["Save"].firstMatch
@@ -204,7 +200,7 @@ private func openAgentBesideList(
 		XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name) should be listed", file: file, line: line)
 		select(row)
 		// A Mac window keeps the list's title, so the empty thread says whose chat this is.
-		let opened = app.staticTexts["Start Talking to \(name)"]
+		let opened = app.staticTexts["Say hi to \(name)"]
 		XCTAssertTrue(opened.waitForExistence(timeout: 10), "\(name)'s chat should open", file: file, line: line)
 	#else
 		select(sidebarItem("Agents", in: app))

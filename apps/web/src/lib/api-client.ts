@@ -26,21 +26,43 @@ export const apiClient = createIsomorphicFn()
 		}
 	})
 
-/** Unwraps an Eden `{ data, error }` response, throwing an Error with the server's message on failure. */
+/** Error thrown by `unwrap` when an Eden API call fails, preserving the HTTP status and code. */
+export class ApiError extends Error {
+	readonly status?: number
+	readonly code?: string
+
+	constructor(message: string, options?: { status?: number; code?: string }) {
+		super(message)
+		this.name = 'ApiError'
+		this.status = options?.status
+		this.code = options?.code
+	}
+}
+
+export function isNotFoundError(error: unknown): boolean {
+	return error instanceof ApiError && error.status === 404
+}
+
+/** Unwraps an Eden `{ data, error }` response, throwing an ApiError with the server's message on failure. */
 export function unwrap<T>(result: {
 	data: T
 	error: unknown
 }): Exclude<T, null | { error: string; message: string }> {
 	if (result.error) {
-		const value =
-			typeof result.error === 'object' && 'value' in result.error ? result.error.value : undefined
+		const err = typeof result.error === 'object' ? result.error : null
+		const status = err && 'status' in err && typeof err.status === 'number' ? err.status : undefined
+		const value = err && 'value' in err ? err.value : undefined
+		const code =
+			value && typeof value === 'object' && 'error' in value && typeof value.error === 'string'
+				? value.error
+				: undefined
 		const message =
 			value && typeof value === 'object' && 'message' in value && typeof value.message === 'string'
 				? value.message
 				: result.error instanceof Error
 					? result.error.message
 					: 'Request failed.'
-		throw new Error(message)
+		throw new ApiError(message, { status, code })
 	}
 	return result.data as Exclude<T, null | { error: string; message: string }>
 }

@@ -193,7 +193,14 @@ func revealSearchField(_ prompt: String, in app: XCUIApplication, timeout: TimeI
 /// Taps the "Agents" tab and waits for its list screen.
 @MainActor
 func openAgentsTab(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-	openTab("Agents", in: app, file: file, line: line)
+	// Regular-width shells (iPad, Mac) show Agents in the sidebar, not a tab bar.
+	if !app.tabBars.buttons["Agents"].exists {
+		let item = sidebarItem("Agents", in: app)
+		XCTAssertTrue(item.exists, "Agents sidebar item should exist", file: file, line: line)
+		item.tap()
+	} else {
+		openTab("Agents", in: app, file: file, line: line)
+	}
 	XCTAssertTrue(
 		app.staticTexts["Assistant"].waitForExistence(timeout: 10),
 		"Agents tab should load the agent rows",
@@ -220,6 +227,19 @@ func menuItemLabeled(_ label: String, in app: XCUIApplication, timeout: TimeInte
 	return app.menuItems[label]
 }
 
+/// Opens the chat's More menu and returns one of its actions.
+@MainActor
+func chatMoreItem(
+	_ label: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+) -> XCUIElement {
+	let more = app.descendants(matching: .any)["chatMoreMenu"].firstMatch
+	XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should offer the More menu", file: file, line: line)
+	select(more)
+	let item = menuItemLabeled(label, in: app, timeout: 8)
+	XCTAssertTrue(item.waitForExistence(timeout: 8), "More menu should offer \(label)", file: file, line: line)
+	return item
+}
+
 /// Taps an agent row and waits for its ChatView navigation title.
 @MainActor
 func openAgentChat(
@@ -233,18 +253,6 @@ func openAgentChat(
 		app.navigationBars[name].waitForExistence(timeout: 10),
 		"\(name) chat should open",
 		file: file, line: line)
-}
-
-/// Accepts the first-use AI data-sharing sheet when it appears; a persisted acknowledgement is fine too.
-@MainActor
-func agreeToAIConsentIfNeeded(in app: XCUIApplication) {
-	let sheetTitle = app.navigationBars["AI Data Sharing"]
-	guard sheetTitle.waitForExistence(timeout: 6) else { return }
-	let agree = app.buttons["Agree and Continue"]
-	scrollSheetToVisible(agree, in: app)
-	XCTAssertTrue(agree.exists && agree.isHittable, "AI consent sheet should offer Agree")
-	agree.tap()
-	XCTAssertTrue(waitForDisappearance(of: sheetTitle, timeout: 8), "AI consent sheet should dismiss after agreeing")
 }
 
 /// Drags the chat thread down to dismiss the keyboard and bring the latest messages into view.
@@ -407,8 +415,11 @@ func openAgentSettings(
 	for name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
 ) {
 	openAgentChat(named: name, in: app, file: file, line: line)
-	let settings = app.navigationBars[name].buttons["Settings"]
-	XCTAssertTrue(settings.waitForExistence(timeout: 8), "Chat should offer Settings", file: file, line: line)
+	let more = app.navigationBars[name].buttons["chatMoreMenu"]
+	XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should offer the More menu", file: file, line: line)
+	more.tap()
+	let settings = app.buttons["Settings"]
+	XCTAssertTrue(settings.waitForExistence(timeout: 8), "More menu should offer Settings", file: file, line: line)
 	settings.tap()
 	XCTAssertTrue(
 		app.navigationBars["\(name) Settings"].waitForExistence(timeout: 10),

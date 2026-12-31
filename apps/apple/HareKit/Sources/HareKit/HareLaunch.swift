@@ -11,12 +11,20 @@ public enum HareLaunch {
 		#if DEBUG
 			let defaults = UserDefaults.standard
 			if defaults.bool(forKey: "HareStubData") {
-				let thread: [UIMessage] = if defaults.bool(forKey: "HareStubLongThread") {
+				var thread: [UIMessage] = if defaults.bool(forKey: "HareStubLongThread") {
 					StubHareClient.longSampleThread
 				} else if defaults.bool(forKey: "HareStubThread") {
 					StubHareClient.sampleThread
 				} else {
 					[]
+				}
+				var initialFrames: [JSONValue] = []
+				if defaults.bool(forKey: "HareShowTasks") {
+					thread.append(StubHareClient.sampleTaskResultMessage)
+					initialFrames = [
+						StubHareClient.sampleRunningSubAgentFrame,
+						StubHareClient.sampleRunningSubAgentProgressFrame,
+					]
 				}
 				return StubHareClient(
 					signedIn: true,
@@ -24,7 +32,8 @@ public enum HareLaunch {
 					mcpServers: defaults.bool(forKey: "HareStubMcpServers") ? StubHareClient.sampleMcpServers : [],
 					activity: defaults.string(forKey: "HareStubActivity").flatMap(StubActivity.init(rawValue:)) ?? .empty,
 					firstReplyFails: defaults.bool(forKey: "HareStubFirstReplyFails"),
-					thread: thread)
+					thread: thread,
+					initialFrames: initialFrames)
 			}
 		#endif
 		return APIClient(baseURL: baseURL)

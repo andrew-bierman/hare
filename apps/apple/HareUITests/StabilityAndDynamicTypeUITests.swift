@@ -3,11 +3,10 @@ import XCTest
 /// Stability and accessibility Dynamic Type regression tests covering sheet presentation,
 /// agent switching, composer send cycles, and accessibility text sizes.
 final class StabilityAndDynamicTypeUITests: XCTestCase {
-	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
 	@MainActor
 	func testOpenAndCloseSheetsStability() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
+		let app = launchSignedInApp(extraArguments: ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -15,9 +14,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 		openAgentChat(named: "Assistant", in: app)
 
 		// Open and close AgentSettingsView sheet cleanly.
-		let settingsButton = app.buttons["Settings"].firstMatch
-		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8))
-		select(settingsButton)
+		select(chatMoreItem("Settings", in: app))
 		let settingsTitle = app.navigationBars["Assistant"].firstMatch
 		XCTAssertTrue(settingsTitle.waitForExistence(timeout: 8))
 		let doneButton = app.buttons["Done"].firstMatch
@@ -25,9 +22,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 		select(doneButton)
 
 		// Open and close MCP Apps sheet cleanly, then verify composer remains interactive.
-		let needYou = app.buttons["3 Connected Apps Need You"].firstMatch
-		XCTAssertTrue(needYou.waitForExistence(timeout: 8))
-		select(needYou)
+		select(chatMoreItem("3 Connected Apps Need You", in: app))
 		let mcpApps = app.navigationBars["MCP Apps"]
 		XCTAssertTrue(mcpApps.waitForExistence(timeout: 8))
 		select(mcpApps.buttons["Done"])
@@ -37,7 +32,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 
 	@MainActor
 	func testSwitchAgentsPreservesThreadStability() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -55,7 +50,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 
 	@MainActor
 	func testSendMessageAndComposerStability() throws {
-		let app = launchSignedInApp(extraArguments: Self.consented)
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -84,7 +79,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 	@MainActor
 	func testAccessibilityDynamicTypeSizesKeepKeyViewsHittable() throws {
 		let app = launchSignedInApp(
-			extraArguments: Self.consented + [
+			extraArguments: [
 				"-UIPreferredContentSizeCategoryName",
 				"UICTContentSizeCategoryAccessibilityExtraLarge",
 			]
@@ -109,7 +104,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 	@MainActor
 	func testAccessibilityDynamicTypeSizesKeepHomeAndAgentsHittable() throws {
 		let app = launchSignedInApp(
-			extraArguments: Self.consented + [
+			extraArguments: [
 				"-UIPreferredContentSizeCategoryName",
 				"UICTContentSizeCategoryAccessibilityExtraLarge",
 			]

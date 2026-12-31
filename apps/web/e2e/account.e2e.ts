@@ -87,6 +87,7 @@ test('unlinks one account, then refuses to remove the last sign-in method', asyn
 	await expect(page.getByText(/cannot remove your last sign-in method/i)).toHaveCount(0)
 
 	await page.getByRole('button', { name: 'Unlink Email and password' }).click()
+	await page.getByRole('dialog').getByRole('button', { name: 'Unlink' }).click()
 	await expect(page.getByText('Email and password', { exact: true })).toHaveCount(0)
 	await expect(page.getByText('GitHub', { exact: true })).toBeVisible()
 

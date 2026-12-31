@@ -22,21 +22,17 @@ struct ChatView: View {
 	@State private var noOrganization = false
 	/// Debug screenshots: `-HareShowSettings YES` opens the settings inspector.
 	@State private var showsSettings = UserDefaults.standard.bool(forKey: "HareShowSettings")
-	/// Only gates first use, and stays set once the member agrees.
-	@AppStorage(AIDataSharingConsent.acknowledgedKey) private var aiConsentAcknowledged = false
-	@State private var showsAIConsent = false
-	@State private var didOfferAIConsent = false
 
 	var body: some View {
 		#if os(iOS)
 			// Use a sheet on iOS: `ChatView` is pushed onto a `NavigationStack` on both compact and
 			// regular widths, and attaching `.inspector` on a pushed screen can break navigation pushes.
-			consentPresentingContent
+			paneContent
 				.sheet(isPresented: $showsSettings) {
 					AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 				}
 		#else
-			consentPresentingContent
+			paneContent
 				.inspector(isPresented: $showsSettings) {
 					AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 						.inspectorColumnWidth(min: 280, ideal: 340, max: 520)
@@ -44,30 +40,20 @@ struct ChatView: View {
 		#endif
 	}
 
-	private var consentPresentingContent: some View {
+	private var paneContent: some View {
 		chatContent
 			#if os(macOS)
 				// Open settings must not squeeze the message field shut.
 				.frame(minWidth: 240)
 			#endif
-			.sheet(isPresented: $showsAIConsent) {
-				AIDataSharingConsentSheet(
-					privacyURL: model.webURL.appending(path: "privacy"),
-					onAccept: {
-						aiConsentAcknowledged = true
-						showsAIConsent = false
-					},
-					onDecline: { showsAIConsent = false }
-				)
-			}
 	}
 
 	private var chatContent: some View {
 		Group {
 			if let session {
 				ChatThread(
-					session: session, agent: agent, aiConsentAcknowledged: aiConsentAcknowledged,
-					onReviewConsent: { showsAIConsent = true }
+					session: session, agent: agent,
+					onShowSettings: { showsSettings.toggle() }
 				)
 				.id(agent.id)
 			} else if noOrganization {
@@ -76,33 +62,13 @@ struct ChatView: View {
 					description: Text("Select an organization to open this agent.")
 				)
 			} else {
-				HareSkeletonPlaceholder(isLoading: true) {
-					VStack(alignment: .leading, spacing: HareSpacing.md) {
-						RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-							.fill(HareColors.secondaryBackground)
-							.frame(height: 52)
-						RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-							.fill(HareColors.secondaryBackground)
-							.frame(height: 84)
-					}
-					.padding(HareSpacing.lg)
-					.frame(maxWidth: ChatLayoutMetrics.readableWidth)
-				}
-				.frame(maxWidth: .infinity, maxHeight: .infinity)
-				.accessibilityLabel("Loading conversation")
+				ChatLoadingMascot(agentID: agent.id, line: "Connecting…")
 			}
 		}
 		.navigationTitle(agent.name)
 		#if os(iOS)
 			.navigationBarTitleDisplayMode(.inline)
 		#endif
-		.toolbar {
-			PinnedTrailingToolbarItem {
-				Button("Settings", systemImage: "gearshape") { showsSettings.toggle() }
-					.keyboardShortcut("i", modifiers: [.command, .option])
-					.help("Agent Settings")
-			}
-		}
 		// Inside a conversation, active actions (Settings, Call, attention states) outrank tab switching.
 		.duoPrefersToolbarItemsInVerticalBar()
 		.task(id: agent.id) {
@@ -110,50 +76,12 @@ struct ChatView: View {
 			if let session {
 				noOrganization = false
 				self.session = session
-				offerAIConsentIfNeeded()
+				Task { await model.loadPersona(for: agent.id, refresh: true) }
 				await session.run()
 			} else {
 				noOrganization = true
 			}
 		}
-	}
-
-	/// Offers the first-use AI data-sharing notice before anything can be sent.
-	private func offerAIConsentIfNeeded() {
-		guard !aiConsentAcknowledged, !didOfferAIConsent else { return }
-		didOfferAIConsent = true
-		showsAIConsent = true
-	}
-}
-
-/// First-use consent before chat messages or voice audio go to third-party AI providers.
-private struct AIDataSharingConsentSheet: View {
-	let privacyURL: URL
-	let onAccept: () -> Void
-	let onDecline: () -> Void
-
-	var body: some View {
-		NavigationStack {
-			List {
-				Section {
-					Text(AIDataSharingConsent.disclosure)
-					Text(AIDataSharingConsent.providerTerms)
-						.foregroundStyle(.secondary)
-					Link("Privacy Policy", destination: privacyURL)
-				} footer: {
-					Text("Chat sending and voice calls stay off until you explicitly agree.")
-				}
-				Section {
-					Button("Agree and Continue") { onAccept() }
-						.buttonStyle(.borderedProminent)
-					Button("Not Now", role: .cancel) { onDecline() }
-				}
-			}
-			.navigationTitle("AI Data Sharing")
-		}
-		#if os(iOS)
-			.presentationDetents([.medium, .large])
-		#endif
 	}
 }
 
@@ -161,8 +89,7 @@ private struct ChatThread: View {
 	private static let bottomAnchorID = "hare-chat-bottom-anchor"
 	@Bindable var session: ChatSession
 	let agent: Agent
-	let aiConsentAcknowledged: Bool
-	let onReviewConsent: () -> Void
+	let onShowSettings: () -> Void
 	@Environment(AppModel.self) private var model
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@ScaledMetric(relativeTo: .body) private var jumpButtonSize: CGFloat = 36
@@ -192,18 +119,51 @@ private struct ChatThread: View {
 	}
 
 	private var personaState: PersonaState {
+		if session.errorText != nil { return .error }
 		switch session.status {
 		case .connecting, .reconnecting:
-			.thinking
+			return .thinking
 		case .connected:
-			if session.streaming != nil {
-				.speaking
-			} else if session.isBusy {
-				.thinking
-			} else {
-				.idle
+			break
+		}
+		if hasPendingApproval { return .approval }
+		if session.isBusy, hasRunningTool { return .tool }
+		if session.streaming != nil { return .speaking }
+		if session.isBusy { return .thinking }
+		return .idle
+	}
+
+	private var personaColor: PersonaColor { model.personaColor(for: agent.id) }
+
+	private var hasRunningTool: Bool {
+		guard let message = session.shown.last, message.role == .assistant else { return false }
+		return message.uiParts.contains { part in
+			if case .tool(let tool) = part { return !tool.isFinished && !tool.needsApproval }
+			return false
+		}
+	}
+
+	private var hasPendingApproval: Bool {
+		session.shown.contains { message in
+			message.uiParts.contains { part in
+				if case .tool(let tool) = part { return tool.needsApproval }
+				return false
 			}
 		}
+	}
+
+	private var moreNeedsAttention: Bool {
+		!session.elicitations.isEmpty || session.mcpServersNeedingActionCount > 0 || session.errorText != nil
+	}
+
+	private var contextUsagePercent: Int? {
+		guard let window = session.contextWindow, window > 0 else { return nil }
+		let used = ContextUsageEstimator.estimateTokens(inTranscript: session.shown)
+		return Int((Double(used) / Double(window) * 100).rounded())
+	}
+
+	private var retryAction: RetryAction {
+		RetryAction(isEnabled: session.canRetry) { Task { await session.retry() } }
 	}
 
 	private func scrollToBottomWithoutAnimation(_ action: () -> Void) {
@@ -219,61 +179,53 @@ private struct ChatThread: View {
 		// Concrete opaque container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
 		// attached to a stable host view and never flash the underlying window when `shown` updates.
 		ZStack {
-			if shown.isEmpty {
+			if shown.isEmpty, session.runningSubAgentRuns.isEmpty {
 				Color.clear
 					.frame(maxWidth: .infinity, maxHeight: .infinity)
 					.overlay {
-						if !aiConsentAcknowledged {
-							ContentUnavailableView {
-								Label("Chat and Voice Are Off", systemImage: "hand.raised")
-							} description: {
-								Text("Agree to AI data sharing to send messages or start calls.")
-							} actions: {
-								Button("Review", action: onReviewConsent)
-							}
-						} else if !session.isBusy, let error = session.errorText {
+						if !session.isBusy, let error = session.errorText {
 							// With no message there is nothing to retry.
 							ContentUnavailableView(
 								"The Reply Failed", systemImage: "exclamationmark.triangle",
 								description: Text("\(error)\nType a message below to try again.")
 							)
 						} else if session.status == .connected, session.hasThread, !session.isBusy {
-							ContentUnavailableView {
-								Label("Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right")
-							} description: {
-								Text("Type a message below or pick a starter.")
-							} actions: {
-								HareAISuggestionsBar(
-									suggestions: hareDefaultPromptSuggestions(agentName: agentName),
-									layout: .wrapping
-								) { suggestion in
-									session.draft = suggestion.prompt
-									if aiConsentAcknowledged, session.canSendDraft {
-										Task { await session.send() }
+							// Scrolls when large text or a short window leaves no room.
+							ScrollView {
+								// The persona sits above, not in the label's icon: on iPhone the icon slot never draws it.
+								VStack(spacing: 0) {
+									AgentPersonaView(agentID: agent.id, size: 128, animated: true)
+									ContentUnavailableView {
+										Text("Say hi to \(agentName)")
+											.font(HareTypography.title3.bold())
+									} description: {
+										Text("Type a message below or pick a starter.")
+									} actions: {
+										HareAISuggestionsBar(
+											suggestions: hareDefaultPromptSuggestions(agentName: agentName),
+											layout: .wrapping
+										) { suggestion in
+											session.draft = suggestion.prompt
+											if session.canSendDraft {
+												Task { await session.send() }
+											}
+										}
+										.equatable()
+										.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 									}
 								}
-								.equatable()
-								.frame(maxWidth: ChatLayoutMetrics.readableWidth)
+								.frame(maxWidth: .infinity)
 							}
+							.defaultScrollAnchor(.center, for: .alignment)
 						} else if session.status != .connected, let error = session.connectionError {
 							ContentUnavailableView(
 								"Can't Reach the Agent", systemImage: "wifi.exclamationmark",
 								description: Text("\(error)\nRetrying…")
 							)
 						} else if !session.isBusy {
-							HareSkeletonPlaceholder(isLoading: true) {
-								VStack(spacing: HareSpacing.md) {
-									RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-										.fill(HareColors.secondaryBackground)
-										.frame(height: 56)
-									Text(session.status == .connected ? "Loading Conversation…" : "Connecting…")
-										.font(HareTypography.subheadline)
-										.foregroundStyle(HareColors.secondaryLabel)
-								}
-								.padding(HareSpacing.lg)
-								.frame(maxWidth: ChatLayoutMetrics.readableWidth)
-							}
-							.frame(maxWidth: .infinity, maxHeight: .infinity)
+							ChatLoadingMascot(
+								agentID: agent.id,
+								line: session.status == .connected ? "Loading Conversation…" : "Connecting…")
 						}
 					}
 			} else {
@@ -316,26 +268,45 @@ private struct ChatThread: View {
 							}
 
 							ForEach(shown) { message in
-								MessageRow(
-									message: message,
-									time: session.times[message.id],
-									queued: session.queuedIDs.contains(message.id),
-									streaming: session.streaming?.id == message.id,
-									failure: message.id == failedID ? session.errorText : nil,
-									retry: message.id == latestID
-										? RetryAction(isEnabled: session.canRetry && aiConsentAcknowledged) { Task { await session.retry() } }
-										: nil,
-									speechReader: speechReader,
-									onCancel: { Task { try? await session.cancelQueued(message.id) } },
-									onSteer: { Task { await session.steerQueued(message.id) } },
-									onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
-								)
-								.equatable()
-								.id(message.id)
+								if let task = message.taskResult {
+									// A task result is a left-aligned card, never a user bubble.
+									VStack(alignment: .leading, spacing: HareSpacing.sm) {
+										TaskResultCard(task: task, text: message.text)
+											.equatable()
+										// The reply to a task result can fail before anything is stored.
+										if message.id == failedID, let error = session.errorText {
+											ReplyFailureView(
+												message: error,
+												retry: message.id == latestID ? retryAction : nil)
+										}
+									}
+									.id(message.id)
+								} else {
+									MessageRow(
+										message: message,
+										time: session.times[message.id],
+										queued: session.queuedIDs.contains(message.id),
+										streaming: session.streaming?.id == message.id,
+										failure: message.id == failedID ? session.errorText : nil,
+										retry: message.id == latestID ? retryAction : nil,
+										speechReader: speechReader,
+										onCancel: { Task { try? await session.cancelQueued(message.id) } },
+										onSteer: { Task { await session.steerQueued(message.id) } },
+										onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
+									)
+									.equatable()
+									.id(message.id)
+								}
 							}
 
-							if session.isBusy, session.streaming == nil {
-								ChatThinkingRow(isWorking: shown.last?.role == .assistant)
+							ChatRunningTasks(session: session, color: personaColor)
+
+							// An approval card asks for itself, so it needs no activity line.
+							if session.isBusy, !hasPendingApproval {
+								ChatThinkingRow(
+									color: personaColor,
+									state: session.streaming != nil
+										? .speaking : shown.last?.role == .assistant ? .tool : .thinking)
 							}
 
 							if let notice = session.notice {
@@ -374,15 +345,6 @@ private struct ChatThread: View {
 								)
 								.accessibilityElement(children: .contain)
 								.accessibilityIdentifier("elicitationInlinePrompt")
-							}
-							if !aiConsentAcknowledged {
-								HStack {
-									Label("Chat and Voice Are Off", systemImage: "hand.raised")
-										.foregroundStyle(.secondary)
-									Spacer()
-									Button("Review", action: onReviewConsent)
-								}
-								.font(.callout)
 							}
 							Color.clear
 								.frame(height: 1)
@@ -434,7 +396,7 @@ private struct ChatThread: View {
 					.onChange(of: shown.last?.id, initial: true) { previous, id in
 						let wasFollowing = scrollPolicy.following
 						if scrollPolicy.latestMessageChanged(
-							previousID: previous, newID: id, isUserMessage: shown.last?.role == .user
+							previousID: previous, newID: id, isUserMessage: shown.last?.countsAsUserMessage ?? false
 						), (previous == nil && shown.count > 1) || !wasFollowing || scrollPolicy.isBelowBottom {
 							scrollToBottomWithoutAnimation {
 								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
@@ -484,7 +446,7 @@ private struct ChatThread: View {
 					ReadAloudBar { speechReader.stop() }
 						.padding(.horizontal)
 				}
-				ChatComposer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
+				ChatComposer(session: session)
 					.environment(\.skillAutocompleteAgentID, agent.id)
 			}
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
@@ -526,9 +488,7 @@ private struct ChatThread: View {
 		.toolbar {
 			ToolbarItem(placement: .principal) {
 				HStack(spacing: HareSpacing.sm) {
-					PersonaView(state: personaState, size: 22)
-						.equatable()
-						.accessibilityHidden(true)
+					AgentPersonaView(agentID: agent.id, state: personaState, size: 24)
 					Text(agentName)
 						.font(HareTypography.headline)
 						.lineLimit(1)
@@ -540,65 +500,56 @@ private struct ChatThread: View {
 						Label("Reconnecting", systemImage: "wifi.exclamationmark")
 							.help("Reconnecting. You can keep typing.")
 					} else {
-						ProgressView()
-							.controlSize(.small)
-							.accessibilityLabel("Connecting")
+						Label("Connecting", systemImage: "wifi")
 					}
 				}
 				.duoVisibilityPriority(.high)
 			}
-			if !session.elicitations.isEmpty {
+			// Only agents with voice on (definition and org) take calls.
+			if session.voiceEnabled {
 				ToolbarItem {
-					Button(elicitationsTitle, systemImage: "questionmark.bubble") {
-						showsElicitations = true
-					}
-					.help(elicitationsTitle)
-					.accessibilityIdentifier("elicitationsToolbarButton")
-				}
-				.duoVisibilityPriority(.high)
-			}
-			if session.mcpServersNeedingActionCount > 0 {
-				ToolbarItem {
-					Button(connectedAppsTitle, systemImage: "powerplug") { showsConnectedApps = true }
-						.help(connectedAppsTitle)
+					CallButton(agent: agent, allowBargeIn: session.voiceInterruptOnSpeech)
 				}
 				.duoVisibilityPriority(.high)
 			}
 			ToolbarItem {
-				Button("Context", systemImage: "square.stack.3d.up") { showsContext = true }
-					.help("Context: Memory & Connected Apps")
-					.accessibilityIdentifier("contextToolbarButton")
-			}
-			.duoVisibilityPriority(.low)
-			if !shown.isEmpty {
-				ToolbarItem {
+				Menu {
+					Button("Settings", systemImage: "gearshape") { onShowSettings() }
+						.keyboardShortcut("i", modifiers: [.command, .option])
+						.help("Agent Settings")
+					Divider()
+					Button(
+						contextUsagePercent.map { "Context \($0)% Full" } ?? "Context",
+						systemImage: "square.stack.3d.up"
+					) { showsContext = true }
+						.help("Context: Memory & Connected Apps")
 					Button("Export", systemImage: "square.and.arrow.up") { showsExport = true }
 						.help("Export Conversation")
-						.accessibilityIdentifier("exportConversationToolbarButton")
+						.disabled(shown.isEmpty)
+					if session.mcpServersNeedingActionCount > 0 {
+						Button(connectedAppsTitle, systemImage: "powerplug") { showsConnectedApps = true }
+							.help(connectedAppsTitle)
+					}
+					if !session.elicitations.isEmpty {
+						Button(elicitationsTitle, systemImage: "questionmark.bubble") { showsElicitations = true }
+							.help(elicitationsTitle)
+					}
+				} label: {
+					ZStack(alignment: .topTrailing) {
+						Label("More", systemImage: "ellipsis.circle")
+						if moreNeedsAttention {
+							Circle()
+								.fill(HareColors.accent)
+								.frame(width: 10, height: 10)
+								.offset(x: 6, y: -6)
+								.accessibilityHidden(true)
+						}
+					}
 				}
-				.duoVisibilityPriority(.low)
+				.accessibilityLabel(moreNeedsAttention ? "More, needs attention" : "More")
+				.accessibilityIdentifier("chatMoreMenu")
 			}
-			if let contextWindow = session.contextWindow, contextWindow > 0 {
-				ToolbarItem {
-					let used = ContextUsageEstimator.estimateTokens(inTranscript: session.shown)
-					ContextUsageButton(
-						usedTokens: used,
-						maxTokens: contextWindow,
-						modelLabel: session.modelLabel,
-						compactAfterTokens: session.compactAfterTokens
-					)
-					.equatable()
-				}
-				.duoVisibilityPriority(.low)
-			}
-			// Only agents with voice on (definition and org) take calls, and only after consent.
-			if session.voiceEnabled {
-				ToolbarItem {
-					CallButton(agent: agent, allowBargeIn: session.voiceInterruptOnSpeech)
-						.disabled(!aiConsentAcknowledged)
-				}
-				.duoVisibilityPriority(.high)
-			}
+			.duoVisibilityPriority(.high)
 		}
 	}
 }
