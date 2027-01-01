@@ -1,4 +1,4 @@
-import type { Page, WebSocketRoute } from '@playwright/test'
+import type { Page, Response, WebSocketRoute } from '@playwright/test'
 import {
 	createAgent,
 	expect,
@@ -31,7 +31,10 @@ const said = (page: Page, text: string) => page.getByRole('log').getByText(text,
 const slowReplies = (page: Page) => page.getByRole('log').getByText(/^\s*(word\s*)+$/)
 /** What the newest reply cost, in its More menu. Opens the menu, checks, and closes it. */
 async function expectCharge(page: Page) {
-	const more = page.getByRole('log').getByRole('button', { name: 'More' }).last()
+	const log = page.getByRole('log')
+	// A reply gets its actions once the turn ends; until then the last "More" is the member's own message.
+	await expect(log.getByRole('button', { name: 'Retry' })).toBeVisible()
+	const more = log.getByRole('button', { name: 'More' }).last()
 	await more.click()
 	await expect(page.getByTitle('Charged for this turn')).toContainText(COST)
 	await page.keyboard.press('Escape')
@@ -143,10 +146,9 @@ async function proxyChatSocket(page: Page) {
 	}
 }
 
-const connectTokenResponse = (page: Page) =>
-	page.waitForResponse(
-		(r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/connect-token'),
-	)
+const isConnectToken = (r: Response) =>
+	r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/connect-token')
+const connectTokenResponse = (page: Page) => page.waitForResponse(isConnectToken)
 
 test('send, stream a reply, see its cost, and retry it', async ({ page, member: _ }) => {
 	const regenerates = watchRegenerates(page)
@@ -339,12 +341,15 @@ test('an idle connection that drops comes back with a new token and the same thr
 	await expectCharge(page)
 
 	const before = socket.accepted()
-	const token = connectTokenResponse(page)
+	// One drop can ask for more than one token, so the socket may settle on a later one than the first.
+	const minted: string[] = []
+	page.on('response', async (response) => {
+		if (!isConnectToken(response) || !response.ok()) return
+		minted.push(((await response.json()) as { token: string }).token)
+	})
 	await socket.drop()
-	const minted = await token
-	expect(minted.status()).toBe(200)
 	await expect.poll(socket.accepted).toBeGreaterThan(before)
-	await expect.poll(socket.token).toBe(((await minted.json()) as { token: string }).token)
+	await expect.poll(() => minted.includes(socket.token() ?? '')).toBe(true)
 	await expect(badge(page, 'Connected')).toBeVisible()
 	await expect(said(page, 'hi there')).toHaveCount(1)
 	await expect(said(page, REPLY)).toHaveCount(1)
