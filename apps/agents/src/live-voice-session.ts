@@ -32,6 +32,11 @@ const SETUP_TIMEOUT_MS = 10_000
 const MIC_IDLE_MS = 1_000
 const NORMAL_CLOSURE = 1000
 const SPEECH_LEVEL = 0.01
+/** A notice from the app is held while someone is talking: sent any sooner it cuts the reply off. */
+const NOTICE_RETRY_MS = 250
+const CALLER_QUIET_MS = 1_200
+/** A result is said by now whatever the socket claims, so a turn that never ends cannot swallow it. */
+const NOTICE_MAX_WAIT_MS = 20_000
 const OUTPUT_SAMPLE_RATE = 24_000
 const AUDIO_CONFIG_FRAME = JSON.stringify({
 	type: 'audio_config',
@@ -120,6 +125,9 @@ export class LiveVoiceSession {
 	#toolAborts = new Map<string, AbortController>()
 	/** When the caller was last loud enough to be talking, until a reply is heard. For the latency log. */
 	#lastSpeechAt: number | null = null
+	#notices: string[] = []
+	#noticeSince = 0
+	#noticeTimer: Timer | undefined
 
 	constructor(opts: LiveVoiceSessionOptions) {
 		this.#opts = opts
@@ -146,8 +154,49 @@ export class LiveVoiceSession {
 		this.#forwardAudio(pcm16k)
 	}
 
-	sendText(text: string): void {
-		if (this.#ended || !this.#ready || !text.trim()) return
+	/** Typed text goes at once; a notice from the app (`from: 'app'`) waits for a gap in the talk. */
+	sendText(text: string, from: 'caller' | 'app' = 'app'): void {
+		if (this.#ended || !text.trim()) return
+		if (from === 'app') {
+			if (this.#notices.length === 0) this.#noticeSince = Date.now()
+			this.#notices.push(text)
+			this.#flushNotices()
+			return
+		}
+		this.#sendTextNow(text)
+	}
+
+	/** A progress note, which is worth saying now or not at all. */
+	sendProgress(text: string): void {
+		if (this.#ended || this.#busy() || this.#notices.length > 0) return
+		this.#sendTextNow(text)
+	}
+
+	#busy(): boolean {
+		return (
+			!this.#ready ||
+			this.#replying ||
+			this.#assistantTurnOpen ||
+			this.#status === 'speaking' ||
+			(this.#lastSpeechAt !== null && Date.now() - this.#lastSpeechAt < CALLER_QUIET_MS)
+		)
+	}
+
+	#flushNotices(): void {
+		clearTimeout(this.#noticeTimer)
+		if (this.#ended || this.#notices.length === 0) return
+		const overdue = this.#ready && Date.now() - this.#noticeSince >= NOTICE_MAX_WAIT_MS
+		if (this.#busy() && !overdue) {
+			this.#noticeTimer = setTimeout(() => this.#flushNotices(), NOTICE_RETRY_MS)
+			return
+		}
+		const text = this.#notices.join('\n\n')
+		this.#notices = []
+		this.#sendTextNow(text)
+	}
+
+	#sendTextNow(text: string): void {
+		if (!this.#ready) return
 		this.#opts.onActivity?.()
 		if (this.#opts.api === 'google-live') {
 			this.#sendRaw(googleClientTextFrame(text))
@@ -182,6 +231,8 @@ export class LiveVoiceSession {
 		this.#commits = []
 		clearTimeout(this.#setupTimer)
 		clearTimeout(this.#idleTimer)
+		clearTimeout(this.#noticeTimer)
+		this.#notices = []
 		this.#abort.abort()
 		for (const ctrl of this.#toolAborts.values()) ctrl.abort()
 		this.#toolAborts.clear()

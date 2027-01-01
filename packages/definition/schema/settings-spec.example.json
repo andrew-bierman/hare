@@ -4007,29 +4007,13 @@
 					"multiline": true
 				}
 			},
-			"voice.live.dual.thinkTimeoutMs": {
-				"type": "Stepper",
-				"props": {
-					"label": "Wait for the answer (ms)",
-					"hint": null,
-					"disabled": false,
-					"value": {
-						"$bindState": "/definition/voice/live/dual/thinkTimeoutMs"
-					},
-					"min": 5000,
-					"max": 120000,
-					"step": 1000,
-					"scale": 1,
-					"integer": true
-				}
-			},
 			"section-voice-3": {
 				"type": "Section",
 				"props": {
 					"title": "Dual-Model (Live + Think)",
 					"footer": "Used only in Dual-Model (Live + Think) mode, where the realtime voice model delegates complex reasoning and tools to Think on the voice channel."
 				},
-				"children": ["voice.live.dual.delegationInstructions", "voice.live.dual.thinkTimeoutMs"]
+				"children": ["voice.live.dual.delegationInstructions"]
 			},
 			"voice.live.ephemeral.allowWebRtc": {
 				"type": "Toggle",
@@ -5534,7 +5518,7 @@
 							"model": "gpt-4o-mini-transcribe"
 						},
 						"dual": {
-							"delegationInstructions": "On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. Never say something is done, saved, sent or found until delegate_to_think has returned it. Then say the result briefly.",
+							"delegationInstructions": "On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. It answers at once that the task has started; progress and the result arrive later as notices from the app. Pass each on briefly. Never say something is done, saved, sent or found until the result has arrived.",
 							"thinkTimeoutMs": 30000
 						},
 						"ephemeral": {
