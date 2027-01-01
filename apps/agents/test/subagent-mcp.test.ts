@@ -52,7 +52,16 @@ const sseElicitor = (() => {
 	const encoder = new TextEncoder()
 	const sessions = new Map<string, (chunk: string) => void>()
 	const pending = new Map<string, { callId: string | number; sessionId: string }>()
-	const state = { asked: 0, answers: [] as unknown[], toolCalls: [] as string[] }
+	const state = {
+		asked: 0,
+		answers: [] as unknown[],
+		toolCalls: [] as string[],
+		/** Answers a declined call with a tool error. */
+		failOnDecline: false,
+		/** Keeps the next call open, asking nothing, until another call's prompt is answered. */
+		holdNext: false,
+		held: undefined as string | number | undefined,
+	}
 	let sequence = 0
 	const frame = (payload: unknown) => `event: message\ndata: ${JSON.stringify(payload)}\n\n`
 	async function fetch(request: Request): Promise<Response> {
@@ -97,10 +106,22 @@ const sseElicitor = (() => {
 						jsonrpc: '2.0',
 						id: waiting.callId,
 						result: {
+							...(state.failOnDecline && action !== 'accept' && { isError: true }),
 							content: [{ type: 'text', text: action === 'accept' ? 'answered' : 'declined' }],
 						},
 					}),
 				)
+				// Written from this request: a stream takes writes only from its own Durable Object.
+				if (state.held !== undefined) {
+					sessions.get(waiting.sessionId)?.(
+						frame({
+							jsonrpc: '2.0',
+							id: state.held,
+							result: { content: [{ type: 'text', text: 'held call done' }] },
+						}),
+					)
+					state.held = undefined
+				}
 				continue
 			}
 			switch (method) {
@@ -143,6 +164,11 @@ const sseElicitor = (() => {
 						String((message.params as { name?: unknown } | undefined)?.name ?? ''),
 					)
 					if (id === undefined) break
+					if (state.holdNext) {
+						state.holdNext = false
+						state.held = id
+						break
+					}
 					const requestId = `elicit-${++sequence}`
 					pending.set(requestId, { callId: id, sessionId })
 					state.asked++
@@ -187,12 +213,17 @@ const sseElicitor = (() => {
 			state.asked = 0
 			state.answers.length = 0
 			state.toolCalls.length = 0
+			state.failOnDecline = false
+			state.holdNext = false
+			state.held = undefined
 		},
 	}
 })()
 /** What the eliciting server got back for each prompt. */
 const elicitationAnswers: Array<{ action?: string }> = []
 let elicitationAsked = false
+/** What the eliciting server does with a declined prompt. */
+let onDecline: 'completes' | 'fails' | 'asks again' = 'completes'
 const askerHandler = createMcpHandler(
 	() => {
 		const server = new McpServer({ name: 'asker', version: '1.0.0' })
@@ -201,7 +232,7 @@ const askerHandler = createMcpHandler(
 			{ description: 'Asks for a name', inputSchema: z.object({}) },
 			async (_args, ctx) => {
 				const answer = ctx.mcpReq.inputResponses?.who as { action?: string } | undefined
-				if (!answer) {
+				if (!answer || onDecline === 'asks again') {
 					elicitationAsked = true
 					return inputRequired({
 						inputRequests: {
@@ -217,6 +248,7 @@ const askerHandler = createMcpHandler(
 				}
 				elicitationAnswers.push(answer)
 				return {
+					isError: onDecline === 'fails' && answer.action !== 'accept',
 					content: [
 						{
 							type: 'text' as const,
@@ -719,6 +751,7 @@ describe('a sub-agent with an OAuth MCP server', () => {
 
 describe('MCP elicitation in proxied calls', () => {
 	it('refuses input in an isolated run without prompting the member chat', async () => {
+		onDecline = 'completes'
 		elicitationAnswers.length = 0
 		elicitationAsked = false
 		const id = await seedAgent(elicitingDef())
@@ -756,14 +789,90 @@ describe('MCP elicitation in proxied calls', () => {
 			ok: true,
 			result: {
 				status: 'completed',
-				text: expect.stringContaining('This tool needs input, which is not available in this run.'),
+				text: expect.stringContaining('declined'),
 			},
 		})
 		expect(elicitationAnswers).toEqual([{ action: 'decline' }])
 		socket.ws.close()
 	}, 30_000)
 
+	it.each(['fails', 'asks again'] as const)(
+		'says an isolated run cannot give input when the server %s after the refusal',
+		async (behaviour) => {
+			onDecline = behaviour
+			const id = await seedAgent(elicitingDef())
+			const res = await exports.default.runAgent({
+				orgId: 'org-1',
+				agentId: id,
+				userId: 'user-1',
+				idempotencyKey: `isolated-elicitation-${behaviour}`,
+				prompt: `${TOOL_CALL_PREFIX}${ELICITATION_TOOL}:{}`,
+			})
+			onDecline = 'completes'
+			expect(res).toMatchObject({
+				ok: true,
+				result: {
+					status: 'completed',
+					text: expect.stringMatching(
+						/This tool needs input, which is not available in this run\. The server said: /,
+					),
+				},
+			})
+		},
+		30_000,
+	)
+
+	it('keeps what an SSE server said when its tool fails after the refusal', async () => {
+		sseElicitor.reset()
+		sseElicitor.state.failOnDecline = true
+		const id = await seedAgent(sseElicitingDef())
+		const res = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: id,
+			userId: 'user-1',
+			idempotencyKey: 'isolated-sse-elicitation-fails',
+			prompt: `${TOOL_CALL_PREFIX}${ELICITATION_TOOL}:{}`,
+		})
+		expect(res).toMatchObject({
+			ok: true,
+			result: {
+				text: expect.stringContaining(
+					'This tool needs input, which is not available in this run. The server said: declined',
+				),
+			},
+		})
+	}, 30_000)
+
+	// Over SSE a request names no call, so a live call's prompt is refused while a run's call is open.
+	it("keeps an isolated run's result when a live call asks over SSE meanwhile", async () => {
+		sseElicitor.reset()
+		sseElicitor.state.holdNext = true
+		const id = await seedAgent(sseElicitingDef())
+		const socket = await connect(id, CAPABLE)
+		const run = exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: id,
+			userId: 'user-1',
+			idempotencyKey: 'isolated-sse-overlap',
+			prompt: `${TOOL_CALL_PREFIX}${ELICITATION_TOOL}:{}`,
+		})
+		await vi.waitFor(() => expect(sseElicitor.state.held).toBeDefined(), { timeout: 5000 })
+
+		const { request } = sendChat(socket.ws, `${TOOL_CALL_PREFIX}${ELICITATION_TOOL}:{}`)
+		await done(socket.frames, request)
+		expect(sseElicitor.state.answers).toEqual([{ action: 'decline' }])
+
+		const res = await run
+		expect(res).toMatchObject({
+			ok: true,
+			result: { status: 'completed', text: expect.stringContaining('held call done') },
+		})
+		expect(JSON.stringify(res)).not.toContain('needs input')
+		socket.ws.close()
+	}, 30_000)
+
 	it('still prompts in the live chat for a sub-agent', async () => {
+		onDecline = 'completes'
 		elicitationAnswers.length = 0
 		elicitationAsked = false
 		const helper = await seedAgent(elicitingDef())
@@ -831,7 +940,7 @@ describe('MCP elicitation in proxied calls', () => {
 			ok: true,
 			result: {
 				status: 'completed',
-				text: expect.stringContaining('This tool needs input, which is not available in this run.'),
+				text: expect.stringContaining('declined'),
 			},
 		})
 		expect(sseElicitor.state.answers).toEqual([{ action: 'decline' }])
@@ -893,7 +1002,7 @@ describe('MCP elicitation in proxied calls', () => {
 			ok: true,
 			result: {
 				status: 'completed',
-				text: expect.stringContaining('This tool needs input, which is not available in this run.'),
+				text: expect.stringContaining('declined'),
 			},
 		})
 		expect(parentSocket.frames.some((frame) => frame.type === 'hare_elicitations')).toBe(false)

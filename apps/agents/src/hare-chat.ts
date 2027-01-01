@@ -392,9 +392,16 @@ type ReminderPayload = { description: string; cron?: string; timezone?: string; 
 /** The answer to a proxied MCP call whose server asks for input no one can give. */
 const MCP_INPUT_UNAVAILABLE = 'This tool needs input, which is not available in this run.'
 
-/** An MCP tool-error result carrying that answer, so a proxied or sandboxed call sees it as a failed tool. */
-function refusedInput() {
-	return { isError: true, content: [{ type: 'text', text: MCP_INPUT_UNAVAILABLE }] }
+/**
+ * An MCP tool-error result carrying that answer, so a proxied or sandboxed call sees it as a failed tool.
+ * It keeps what the server said: over SSE the failure may have nothing to do with the refused prompt.
+ */
+function refusedInput(failure: unknown) {
+	const said = failure instanceof Error ? failure.message : String(failure)
+	return {
+		isError: true,
+		content: [{ type: 'text', text: `${MCP_INPUT_UNAVAILABLE} The server said: ${said}` }],
+	}
 }
 
 /** What an in-flight MCP call may do when its server asks for input. */
@@ -2878,13 +2885,14 @@ export class HareChat extends VoiceThink<Env> {
 					{ serverId, name: tool, arguments: input as Record<string, unknown> },
 					{ signal, timeout: ELICITATION_TIMEOUT_MS + 60_000 },
 				)
-				if (call.refused) return refusedInput()
+				// A success stands even after a refused prompt: the tool did its work, and calling it a
+				// failure invites a repeat.
 				if (result.isError) throw new Error(toolErrorText(result))
 				return result
 			} catch (error) {
 				// A call that ended (timed out, say) takes its prompt with it.
 				cancel()
-				if (call.refused) return refusedInput()
+				if (call.refused) return refusedInput(error)
 				throw error
 			} finally {
 				signal?.removeEventListener('abort', cancel)
