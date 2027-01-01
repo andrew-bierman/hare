@@ -165,17 +165,38 @@ public extension View {
 	}
 
 	/// Attaches controls that float over the end of a scroll view. On iOS 26 and macOS 26 the system fades the
-	/// content scrolling under them.
-	@ViewBuilder
+	/// content scrolling under them. Large text stays readable through that fade, and the Mac's fade is too
+	/// light, so there the bar is solid.
 	func hareBottomBar(@ViewBuilder content: () -> some View) -> some View {
+		modifier(HareBottomBarModifier(bar: content()))
+	}
+}
+
+private struct HareBottomBarModifier<Bar: View>: ViewModifier {
+	let bar: Bar
+	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+	private var isSolid: Bool {
+		#if os(macOS)
+			true
+		#else
+			dynamicTypeSize.isAccessibilitySize
+		#endif
+	}
+
+	private var filledBar: some View {
+		bar.background(isSolid ? AnyShapeStyle(.background) : AnyShapeStyle(.clear), ignoresSafeAreaEdges: .bottom)
+	}
+
+	func body(content: Content) -> some View {
 		#if compiler(>=6.2)
 			if #available(iOS 26.0, macOS 26.0, watchOS 26.0, tvOS 26.0, *) {
-				safeAreaBar(edge: .bottom, content: content)
+				content.safeAreaBar(edge: .bottom) { filledBar }
 			} else {
-				safeAreaInset(edge: .bottom, content: content)
+				content.safeAreaInset(edge: .bottom) { filledBar }
 			}
 		#else
-			safeAreaInset(edge: .bottom, content: content)
+			content.safeAreaInset(edge: .bottom) { filledBar }
 		#endif
 	}
 }
