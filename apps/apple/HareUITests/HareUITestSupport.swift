@@ -13,6 +13,10 @@ enum HareUITestSupport {
 		"-AppleLocale", "en_US",
 	]
 
+	/// The largest accessibility text size. iOS ignores a name it does not know and keeps the default size, so
+	/// these are the system's own short names, not the ones in UIKit's Swift API.
+	static let largestTextArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+
 	/// Launch arguments that keep the real APIClient (signed out on a fresh simulator).
 	static let signedOutArguments = [
 		"-HareStubData", "NO",

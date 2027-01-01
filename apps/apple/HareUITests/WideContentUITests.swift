@@ -3,10 +3,6 @@ import XCTest
 /// Long words, wide code, a wide table and long tool output must wrap or scroll inside the screen, at the
 /// default text size and at the largest one. Each pass keeps its screenshots for review.
 final class WideContentUITests: XCTestCase {
-	private static let largestText = [
-		"-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge",
-	]
-
 	@MainActor
 	func testWideThreadFitsAtDefaultText() throws {
 		try checkThread(named: "default")
@@ -15,7 +11,7 @@ final class WideContentUITests: XCTestCase {
 	#if os(iOS)
 		@MainActor
 		func testWideThreadFitsAtLargestText() throws {
-			try checkThread(named: "largest", arguments: Self.largestText, pages: 14)
+			try checkThread(named: "largest", arguments: HareUITestSupport.largestTextArguments, pages: 14)
 		}
 
 		@MainActor
@@ -36,11 +32,28 @@ final class WideContentUITests: XCTestCase {
 		app.launch()
 		defer { app.terminate() }
 		XCTAssertTrue(element("chatMoreMenu", in: app).waitForExistence(timeout: 20), "The chat should open")
-		XCTAssertTrue(app.staticTexts["I can post it once you approve."].waitForExistence(timeout: 10))
+		let reply = app.staticTexts["I can post it once you approve."]
+		XCTAssertTrue(reply.waitForExistence(timeout: 10))
+		#if os(iOS)
+			if arguments.isEmpty {
+				XCTAssertLessThan(reply.frame.height, 50, "This pass should run at the default text size")
+			} else {
+				XCTAssertGreaterThan(reply.frame.height, 100, "This pass should run at the largest text size")
+			}
+		#endif
 
 		// The thread opens at its end, so walk up.
+		var openedActivity = false
 		for page in 0..<pages {
 			attachScreenshot("chat-\(name)-\(page)", of: app, in: self)
+			let activity = app.descendants(matching: .any)
+				.matching(NSPredicate(format: "label == %@", "Reasoning · 2 tools")).firstMatch
+			if !openedActivity, activity.exists, activity.isHittable {
+				openedActivity = true
+				select(activity)
+				RunLoop.current.run(until: Date().addingTimeInterval(1))
+				attachScreenshot("chat-\(name)-\(page)-activity", of: app, in: self)
+			}
 			try assertNothingRunsOffScreen(in: app, "chat, \(name) text, page \(page)")
 			#if os(macOS)
 				app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: 400)
@@ -51,6 +64,7 @@ final class WideContentUITests: XCTestCase {
 				start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
 			#endif
 		}
+		XCTAssertTrue(openedActivity, "The reasoning and tools should open")
 	}
 }
 

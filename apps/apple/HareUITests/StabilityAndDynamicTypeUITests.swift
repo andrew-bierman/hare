@@ -80,10 +80,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 	@MainActor
 	func testAccessibilityDynamicTypeSizesKeepKeyViewsHittable() throws {
 		let app = launchSignedInApp(
-			extraArguments: Self.consented + [
-				"-UIPreferredContentSizeCategoryName",
-				"UICTContentSizeCategoryAccessibilityExtraLarge",
-			]
+			extraArguments: Self.consented + HareUITestSupport.largestTextArguments
 		)
 		defer { app.terminate() }
 
@@ -91,10 +88,10 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 		openAgentChat(named: "Assistant", in: app)
 
 		let composer = waitForMessageComposer(in: app)
-		XCTAssertTrue(composer.exists, "Composer should remain present at Accessibility Extra Large")
+		XCTAssertTrue(composer.exists, "Composer should remain present at the largest text size")
 		XCTAssertGreaterThan(composer.frame.width, 0)
 		XCTAssertGreaterThan(composer.frame.height, 0)
-		XCTAssertTrue(composer.isHittable, "Composer should remain hittable at Accessibility Extra Large")
+		XCTAssertTrue(composer.isHittable, "Composer should remain hittable at the largest text size")
 
 		let send = app.buttons["Send"]
 		XCTAssertTrue(send.waitForExistence(timeout: 5))
@@ -105,20 +102,17 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 	@MainActor
 	func testAccessibilityDynamicTypeSizesKeepHomeAndAgentsHittable() throws {
 		let app = launchSignedInApp(
-			extraArguments: Self.consented + [
-				"-UIPreferredContentSizeCategoryName",
-				"UICTContentSizeCategoryAccessibilityExtraLarge",
-			]
+			extraArguments: Self.consented + HareUITestSupport.largestTextArguments
 		)
 		defer { app.terminate() }
 
 		let assistant = app.buttons["Assistant"].firstMatch
-		XCTAssertTrue(assistant.waitForExistence(timeout: 8), "Home agent row should remain visible at Accessibility Extra Large")
+		XCTAssertTrue(assistant.waitForExistence(timeout: 8), "Home agent row should remain visible at the largest text size")
 		XCTAssertGreaterThan(assistant.frame.height, 0)
 
 		openAgentsTab(in: app)
 		let agentsTitle = app.navigationBars["Agents"].firstMatch
-		XCTAssertTrue(agentsTitle.waitForExistence(timeout: 8), "Agents tab should remain reachable at Accessibility Extra Large")
+		XCTAssertTrue(agentsTitle.waitForExistence(timeout: 8), "Agents tab should remain reachable at the largest text size")
 		XCTAssertTrue(app.buttons["Assistant"].firstMatch.waitForExistence(timeout: 8))
 	}
 	#endif
