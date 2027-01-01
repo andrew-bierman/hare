@@ -107,6 +107,12 @@ func select(_ element: XCUIElement) {
 			forDuration: 0.2,
 			thenDragTo: corner.withOffset(
 				CGVector(dx: size.width - window.frame.width, dy: size.height - window.frame.height)))
+		// Then to the right edge, so an alert from another app in the middle of the screen misses the chat.
+		if let screen = NSScreen.main {
+			titleBar.click(
+				forDuration: 0.2,
+				thenDragTo: titleBar.withOffset(CGVector(dx: screen.frame.maxX - window.frame.maxX, dy: 0)))
+		}
 	}
 #endif
 
