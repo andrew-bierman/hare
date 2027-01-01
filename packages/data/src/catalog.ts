@@ -122,8 +122,9 @@ function toRows(fetched: FetchedCatalog, fetchedAt: Date): CatalogRow[] {
 /**
  * Upsert every chat (Workers AI and optional AI Gateway), TTS and STT model from a `fetchCatalog` result
  * in one D1 batch. Rows for a fetched source that the fetch no longer lists are removed in the same batch;
- * when `gatewayModels` is omitted (`undefined`), existing gateway rows are preserved.
- * If `fetched` is missing or contains no models, nothing is written so the last good catalog stays.
+ * when `gatewayModels` is omitted (`undefined`), or `gatewayModelsIncomplete` is true, existing gateway rows
+ * are preserved. If `fetched` is missing or contains no models, nothing is written so the last good catalog
+ * stays.
  */
 export async function refreshCatalog(
 	db: Db,
@@ -150,7 +151,7 @@ export async function refreshCatalog(
 			.delete(modelCatalog)
 			.where(and(eq(modelCatalog.source, 'workers-ai'), lt(modelCatalog.fetchedAt, now))),
 	]
-	if (fetched.gatewayModels !== undefined) {
+	if (fetched.gatewayModels !== undefined && !fetched.gatewayModelsIncomplete) {
 		prunes.push(
 			db
 				.delete(modelCatalog)

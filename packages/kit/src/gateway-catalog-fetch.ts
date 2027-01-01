@@ -105,16 +105,19 @@ async function optionalGatewayListing<T>(options: {
  * Fetches live chat models for a single named AI Gateway: the gateway's catalog
  * models, plus the account's custom provider models, which the catalog endpoints
  * do not list because they publish only public models. Refuses blank or `default`
- * gateway ids so the catch-all gateway is never queried. Throws only when the
- * gateway catalog request fails, so the caller keeps its last good gateway models
- * and logs why; a failed custom provider listing logs its status and contributes
- * no custom models while the public gateway catalog still refreshes.
+ * gateway ids so the catch-all gateway is never queried. A failed gateway catalog
+ * request logs its status, reports it through `onPublicCatalogFailure`, and still
+ * returns the account's custom provider models; callers must then keep any
+ * previously stored gateway models. A failed custom provider listing logs its
+ * status and contributes no custom models while the public catalog still refreshes.
  */
 export async function fetchGatewayCatalog(options: {
 	accountId: string
 	apiToken: string
 	gatewayId: string
 	fetch?: typeof fetch
+	/** Called when the gateway's public model list fails, with its HTTP status. */
+	onPublicCatalogFailure?: (status: number) => void
 }): Promise<CatalogModel[]> {
 	const gatewayId = options.gatewayId.trim()
 	if (!gatewayId || gatewayId.toLowerCase() === 'default') {
@@ -122,13 +125,13 @@ export async function fetchGatewayCatalog(options: {
 	}
 	const send = options.fetch ?? fetch
 	const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(options.accountId)}/ai-gateway/gateways/${encodeURIComponent(gatewayId)}/models`
-	const [catalog, providers, costs] = await Promise.all([
-		send(url, { headers: { authorization: `Bearer ${options.apiToken}` } }).then(async (res) => {
-			if (!res.ok) {
-				throw new Error(`AI Gateway catalog request failed with status ${res.status}`)
-			}
-			return parseGatewayCatalog(await res.json())
-		}),
+	const [publicCatalog, providers, costs] = await Promise.all([
+		send(url, { headers: { authorization: `Bearer ${options.apiToken}` } }).then(
+			async (res): Promise<{ models: CatalogModel[]; failureStatus: number | null }> => {
+				if (!res.ok) return { models: [], failureStatus: res.status }
+				return { models: parseGatewayCatalog(await res.json()), failureStatus: null }
+			},
+		),
 		optionalGatewayListing({
 			name: 'custom providers',
 			load: () =>
@@ -150,7 +153,16 @@ export async function fetchGatewayCatalog(options: {
 			fallback: [] as GatewayCustomProviderPrice[],
 		}),
 	])
-	return withCustomProviderModels(catalog, customProviderModels({ providers, prices: costs }))
+	if (publicCatalog.failureStatus !== null) {
+		console.warn(
+			`AI Gateway catalog request failed with status ${publicCatalog.failureStatus}; keeping stored gateway models and continuing with custom provider models`,
+		)
+		options.onPublicCatalogFailure?.(publicCatalog.failureStatus)
+	}
+	return withCustomProviderModels(
+		publicCatalog.models,
+		customProviderModels({ providers, prices: costs }),
+	)
 }
 
 /**
