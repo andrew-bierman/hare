@@ -134,6 +134,13 @@
       "when": 1798781233796,
       "tag": "0018_regular_chamber",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798785988286,
+      "tag": "0019_closed_pretty_boy",
+      "breakpoints": true
     }
   ]
 }
