@@ -358,6 +358,9 @@ const VOICE_PROGRESS_FIRST_MS = 10_000
 const VOICE_PROGRESS_EVERY_MS = 20_000
 /** Marks text a live model is given that the caller did not say. */
 const APP_NOTICE = '[Notice from the app, not said by the caller]'
+/** Added to a handed-off result that stopped at a tool waiting for approval, so it is not told as done. */
+const VOICE_NEEDS_APPROVAL =
+	'Part of this is waiting for the caller to approve it in the chat, so it has not been done yet.'
 /** `metadata.source` of the message that carries a background task's result. */
 const TASK_MESSAGE_SOURCE = 'task'
 
@@ -1674,6 +1677,9 @@ export class HareChat extends VoiceThink<Env> {
 		const seconds = () => Math.round((Date.now() - startedAt) / 1000)
 		const calls = new Set<string>()
 		let step = ''
+		let needsApproval = false
+		// The same socket carries the next call, so the call is told apart from its connection.
+		const askedBy = this.#calls.get(connectionId)
 		console.warn('Voice task started', { task: id, model: options.model })
 		this.#delegated++
 
@@ -1702,6 +1708,7 @@ export class HareChat extends VoiceThink<Env> {
 						...callback,
 						onEvent: (json) => {
 							const chunk = JSON.parse(json) as { type?: string; toolName?: unknown }
+							if (chunk.type === 'tool-approval-request') needsApproval = true
 							if (chunk.type?.startsWith('tool-') && typeof chunk.toolName === 'string') {
 								step = chunk.toolName.replaceAll('_', ' ')
 								calls.add((chunk as { toolCallId?: string }).toolCallId ?? step)
@@ -1713,13 +1720,14 @@ export class HareChat extends VoiceThink<Env> {
 			)) {
 				text += delta
 			}
-			return (options.plainSpeech ? speakable(text) : text) ?? text
+			const said = (options.plainSpeech ? speakable(text) : text) ?? text
+			return needsApproval ? [said, VOICE_NEEDS_APPROVAL].filter(Boolean).join(' ') : said
 		})()
 
 		const finish = (result: string, error?: unknown) => {
 			clearTimeout(timer)
 			this.#delegated--
-			const asking = this.#calls.has(connectionId)
+			const asking = askedBy !== undefined && this.#calls.get(connectionId) === askedBy
 			const details = {
 				task: id,
 				model: options.model,
