@@ -23,6 +23,9 @@ import {
 import { routeAgentRequest } from 'agents'
 import {
 	destroyAgentInstancesRpc,
+	destroyInstancesRpc,
+	destroyOrphanedInstances,
+	type DestroyInstancesRpcInput,
 	type DestroyAgentInstancesRpcInput,
 	type DestroyAgentInstancesRpcResponse,
 } from './delete-agent'
@@ -134,6 +137,7 @@ export class HareAgents
 						new Date(controller.scheduledTime - WEBHOOK_REPLAY_RETENTION_MS),
 					),
 				),
+				step('orphaned instances', () => destroyOrphanedInstances(this.env)),
 				step('agent runs', () => tidyAgentRuns(db, controller.scheduledTime)),
 				step('agent skills archive', () => archiveStaleAgentSkills(db, controller.scheduledTime)),
 			)
@@ -152,6 +156,11 @@ export class HareAgents
 		input: DestroyAgentInstancesRpcInput,
 	): Promise<DestroyAgentInstancesRpcResponse> {
 		return destroyAgentInstancesRpc(input, this.env)
+	}
+
+	/** Workers RPC entrypoint: destroy named Durable Object instances, for account deletion. */
+	destroyInstances(input: DestroyInstancesRpcInput): Promise<DestroyAgentInstancesRpcResponse> {
+		return destroyInstancesRpc(input, this.env)
 	}
 
 	/** Workers RPC entrypoint: the per-turn subrequest budget, for hare-web's settings screens. */

@@ -4,7 +4,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { getOAuthProviderState, oauthProvider } from '@better-auth/oauth-provider'
 import { MCP_SCOPES, promoteSuccessor } from '@hare/core'
-import { createDb, type Db, schema } from '@hare/data'
+import {
+	createDb,
+	type Db,
+	listForDestruction,
+	listMemberThreads,
+	organizationThreads,
+	schema,
+} from '@hare/data'
 import { member, oauthClient, session } from '@hare/data/auth-schema'
 import { ledgerEntries, orgBilling } from '@hare/data/schema'
 import { isSelfHosted } from '@hare/kit'
@@ -205,6 +212,9 @@ const MEMBERSHIP_PATHS = new Set([
 	'/organization/leave',
 	'/organization/delete',
 ])
+
+/** Those that end one person's. */
+const ENDING_PATHS = new Set(['/organization/remove-member', '/organization/leave'])
 
 /**
  * Moves sessions whose active org is `organizationId`, but whose user has left it, to the user's oldest
@@ -511,15 +521,21 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 			}),
 			after: createAuthMiddleware(async (ctx) => {
 				if (!MEMBERSHIP_PATHS.has(ctx.path) || ctx.context.returned instanceof APIError) return
-				const { organizationId, member: removed } = (ctx.context.returned ?? {}) as {
+				const returned = (ctx.context.returned ?? {}) as {
 					organizationId?: string
-					member?: { organizationId?: string }
+					userId?: string
+					member?: { organizationId?: string; userId?: string }
 				}
+				const { organizationId, member: removed } = returned
 				const orgId =
 					(ctx.body as { organizationId?: string } | undefined)?.organizationId ||
 					removed?.organizationId ||
 					organizationId
 				if (!orgId) return
+				// Leaving answers with the membership itself, removing with it under `member`.
+				const leaverId = removed?.userId ?? returned.userId
+				if (ENDING_PATHS.has(ctx.path) && leaverId)
+					await listMemberThreads(db, { organizationId: orgId, userId: leaverId })
 				// Better Auth counts the owners before it writes, so two owners stepping down at once both pass.
 				await promoteSuccessor(db, orgId)
 				const current = await auth.api.getSession({ headers: ctx.headers ?? new Headers() })
@@ -612,6 +628,11 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 								message:
 									'This organization has billing history; suspend it instead of deleting it.',
 							})
+						// Its agents cascade away; the hourly cron then destroys the threads listed here.
+						await listForDestruction(
+							db,
+							await organizationThreads(db, { organizationId: organization.id }),
+						)
 					},
 				},
 			}),

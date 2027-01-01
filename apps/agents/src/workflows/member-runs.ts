@@ -9,8 +9,10 @@ import {
 	type WorkflowRunTrigger,
 	type WorkflowRunView,
 } from '@hare/definition'
+import type { AgentInstance } from '@hare/data'
 import type { Agent } from 'agents'
-import { safeError, stopStepTurn } from './step-turns'
+import { agentRunInstanceName } from '../runs'
+import { safeError, stepTurnKey, stopStepTurn } from './step-turns'
 import { type RunOwner, type RunRow, type Sql, WorkflowRunStore } from './store'
 
 export const WORKFLOW_BINDING = 'HARE_WORKFLOW'
@@ -219,6 +221,24 @@ export class MemberWorkflowRuns {
 		if (!(await this.#endRun(run, { status: 'cancelled', terminate: true })))
 			return refuse('CONFLICT', RUN_ENDED)
 		return this.#view(runId)
+	}
+
+	/**
+	 * For an instance about to be destroyed: ends its active runs and returns the isolated instances its
+	 * workflow steps ran in.
+	 */
+	async endAll(): Promise<AgentInstance[]> {
+		await Promise.all(
+			this.#store
+				.active()
+				.map((run) => this.#endRun(run, { status: 'cancelled', terminate: true })),
+		)
+		return Promise.all(
+			this.#store.startedAgentSteps().map(async ({ runId, stepId, ...owner }) => {
+				const idempotencyKey = stepTurnKey(runId, stepId)
+				return { ...owner, name: await agentRunInstanceName({ ...owner, idempotencyKey }) }
+			}),
+		)
 	}
 
 	async decide(options: {

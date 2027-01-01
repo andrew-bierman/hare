@@ -3,6 +3,7 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
 import { invitation, member } from '@hare/data/auth-schema'
+import { agentInstances, agents } from '@hare/data/schema'
 import { and, eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { requireMember } from '../src/lib/auth-guards'
@@ -270,4 +271,46 @@ describe('request bodies', () => {
 			message: 'Expected a JSON body.',
 		})
 	})
+})
+
+describe('threads of someone who is no longer a member', () => {
+	const listed = async (agentId: string) =>
+		(
+			await db
+				.select({ name: agentInstances.name })
+				.from(agentInstances)
+				.where(eq(agentInstances.agentId, agentId))
+				.orderBy(agentInstances.name)
+		).map((row) => row.name)
+
+	it.each(['remove-member', 'leave', 'delete'])(
+		'should be listed for deletion after /organization/%s',
+		async (action) => {
+			const owner = await person('owner')
+			const guest = await person('guest')
+			const row = await joinAndSwitch(owner, guest)
+			const agentId = `agent-${crypto.randomUUID()}`
+			await db.insert(agents).values({
+				id: agentId,
+				organizationId: owner.organizationId,
+				name: 'A',
+				templateId: 'assistant',
+			})
+			const { organizationId } = owner
+			const response = await send({
+				as: action === 'leave' ? guest : owner,
+				method: 'POST',
+				path: `/api/auth/organization/${action}`,
+				body: {
+					organizationId,
+					...(action === 'remove-member' ? { memberIdOrEmail: row.id } : {}),
+				},
+			})
+			expect(response.status).toBe(200)
+			const both = [`${agentId}.${guest.user.id}`, `${agentId}.${owner.user.id}`].sort()
+			expect(await listed(agentId)).toEqual(
+				action === 'delete' ? both : [`${agentId}.${guest.user.id}`],
+			)
+		},
+	)
 })

@@ -18,6 +18,7 @@ export {
 	type AgentTurnRow,
 	catalogEfforts,
 	catalogFetchedAt,
+	isAgentMember,
 	loadAgentAccess,
 	loadAgentTurn,
 	loadSubAgentSummaries,
@@ -82,6 +83,17 @@ export {
 	type McpServerSecretStatus,
 	setMcpServerSecret,
 } from './mcp-secrets'
+export {
+	type AgentInstance,
+	claimAgentInstance,
+	listedInstances,
+	listForDestruction,
+	listMemberThreads,
+	orphanedInstances,
+	organizationThreads,
+	unlistInstances,
+	userThreads,
+} from './instances'
 export { deliverPushNotification, notifyUser, type PushDeliveryResult } from './push'
 export {
 	agentSkills,

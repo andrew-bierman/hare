@@ -214,10 +214,10 @@ export const modelCatalog = sqliteTable('model_catalog', {
 })
 
 /**
- * The Durable Object behind each agent thread that cannot be worked out from D1: an API run's or workflow
- * step's own instance is named after a random or hashed key. Account deletion also lists a member's threads
- * here before it destroys them, and drops each row once its instance is condemned, so a deletion that stops
- * halfway can be finished. IDs only. No FKs: a row must outlive its agent, member and organization until then.
+ * Durable Object instances whose names cannot be worked out from the other tables: an API run's or workflow
+ * step's (named after a random or hashed key), a thread whose member left, and any a deletion has still to
+ * destroy. A row goes once its instance is condemned, so a deletion that stops halfway can be finished. IDs
+ * only. No FKs: a row must outlive its agent, member and organization until then.
  */
 export const agentInstances = sqliteTable(
 	'agent_instances',
@@ -444,7 +444,7 @@ export const contentReportStatuses = ['open', 'reviewing', 'resolved', 'dismisse
 
 /**
  * User-submitted moderation reports for a chat message. `conversationId` identifies the agent thread
- * being reported; `reporterId` is cleared on user deletion so moderation history survives.
+ * being reported. Deleting an account deletes the reports it filed.
  */
 export const contentReports = sqliteTable(
 	'content_reports',

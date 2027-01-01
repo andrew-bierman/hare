@@ -668,6 +668,7 @@ describe('HareChat', () => {
 		await env.DB.prepare("update agents set organization_id = 'org-s' where id = ?")
 			.bind(agentId)
 			.run()
+		await seedMember({ orgId: 'org-s', userId: 'user-1', role: 'owner' })
 		const { ws, frames } = await connect(agentId)
 		const { request } = sendChat(ws, 'hello')
 		await done(frames, request)
@@ -2831,8 +2832,12 @@ describe('scheduled tasks', () => {
 
 		const agentId = await seedAgent(definition({ timezone: 'America/New_York' }), 'active', orgA)
 
-		// Outsider (owner of another org, not a member of orgA) is rejected on read and write.
+		// An outsider whose socket outlived their membership of orgA is rejected on read and write.
+		await seedMember({ orgId: orgA, userId: outsiderId, role: 'owner' })
 		const outsider = await connectAs({ agentId, userId: outsiderId, orgId: orgA })
+		await env.DB.prepare('delete from member where organization_id = ? and user_id = ?')
+			.bind(orgA, outsiderId)
+			.run()
 		await expect(call(outsider.ws, 'listScheduledTasks')).rejects.toThrow(/not a member/i)
 		await expect(
 			call(outsider.ws, 'createScheduledTask', [

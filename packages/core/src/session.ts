@@ -1,29 +1,11 @@
 // Session, connect-token, landing, and sign-in config operations.
 import { type Db, DEFAULT_MARKUP_BPS, type offeredModels, offeredModelsByKind } from '@hare/data'
-import {
-	account,
-	member,
-	oauthAccessToken,
-	oauthConsent,
-	oauthRefreshToken,
-	organization,
-	session,
-	user,
-} from '@hare/data/auth-schema'
-import {
-	agentMcpServerSecrets,
-	agents,
-	ledgerEntries,
-	orgBilling,
-	orgProviderKeys,
-	reconcileRuns,
-} from '@hare/data/schema'
+import { member, organization } from '@hare/data/auth-schema'
+import { agents } from '@hare/data/schema'
 import { apiV1ConnectToken, apiV1Me } from '@hare/definition'
 import { chargeMicroUsd, exactCost } from '@hare/kit'
-import { and, asc, eq, inArray, ne, notExists } from 'drizzle-orm'
-import { alias } from 'drizzle-orm/sqlite-core'
+import { and, asc, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { promoteSuccessor } from './members'
 import { assertOrganizationScope, defineOperation, OperationError } from './operation'
 import { readEmailSignInSettings } from './sign-in-settings'
 import {
@@ -40,14 +22,6 @@ const EmptyInput = z.void().or(z.undefined())
 export const MeOutput = apiV1Me.extend({
 	activeOrganizationId: z.string().nullable(),
 	isPlatformAdmin: z.boolean(),
-})
-
-export const DeleteAccountOutput = z.object({
-	ok: z.literal(true),
-	/** Sole-member organizations deleted with the account. */
-	deletedOrganizations: z.array(z.string()),
-	/** Shared orgs kept intact, and orgs retained because of append-only ledger history. */
-	retainedOrganizations: z.array(z.string()),
 })
 
 /** Exact catalog price × markup in basis points, rounded up once (same math as billing). */
@@ -159,141 +133,6 @@ export const getMeOp = defineOperation({
 			activeOrganizationId: ctx.principal.activeOrganizationId ?? orgs[0]?.id ?? null,
 			isPlatformAdmin,
 		}
-	},
-})
-
-export const deleteAccountOp = defineOperation({
-	name: 'deleteAccount',
-	summary:
-		'Delete the signed-in account, cleaning up personal organizations and revoking credentials',
-	permission: { kind: 'user' },
-	mutates: true,
-	http: { method: 'DELETE', path: '/me' },
-	input: EmptyInput,
-	output: DeleteAccountOutput,
-	run: async (ctx) => {
-		const userId = ctx.principal.user.id
-		const memberships = await ctx.db
-			.select({ organizationId: member.organizationId })
-			.from(member)
-			.where(eq(member.userId, userId))
-			.orderBy(asc(member.createdAt))
-
-		// Chats, files and schedules live in Durable Objects, which no database delete reaches. Destroy the
-		// agents of every org only this user belongs to, first: a failure leaves the account to retry.
-		const other = alias(member, 'other')
-		const ownAgents = await ctx.db
-			.select({ id: agents.id, orgId: agents.organizationId })
-			.from(agents)
-			.innerJoin(
-				member,
-				and(eq(member.organizationId, agents.organizationId), eq(member.userId, userId)),
-			)
-			.where(
-				notExists(
-					ctx.db
-						.select({ id: other.id })
-						.from(other)
-						.where(and(eq(other.organizationId, agents.organizationId), ne(other.userId, userId))),
-				),
-			)
-		for (const { id, orgId } of ownAgents) {
-			await ctx.destroyAgentInstances?.({ orgId, agentId: id })
-			await ctx.db.delete(agents).where(eq(agents.id, id))
-		}
-
-		// Everything commits or rolls back together, and each org statement tests the rows as they are inside
-		// the batch, so an invite accepted, an owner leaving or a charge posted meanwhile cannot be missed.
-		const statements = memberships.flatMap(({ organizationId: orgId }) => {
-			const candidate = alias(member, 'candidate')
-			const noMembers = notExists(
-				ctx.db
-					.select({ id: candidate.id })
-					.from(candidate)
-					.where(eq(candidate.organizationId, orgId)),
-			)
-			// The ledger FK has no cascade and ledger rows cannot be deleted, so an org with money history stays.
-			const noLedger = notExists(
-				ctx.db
-					.select({ id: ledgerEntries.id })
-					.from(ledgerEntries)
-					.where(eq(ledgerEntries.organizationId, orgId)),
-			)
-			return [
-				ctx.db
-					.delete(member)
-					.where(and(eq(member.organizationId, orgId), eq(member.userId, userId))),
-				promoteSuccessor(ctx.db, orgId),
-				// reconcile_runs also references the org without a cascade action.
-				ctx.db
-					.delete(reconcileRuns)
-					.where(and(eq(reconcileRuns.organizationId, orgId), noMembers, noLedger)),
-				ctx.db.delete(organization).where(and(eq(organization.id, orgId), noMembers, noLedger)),
-				// A retained org nobody belongs to is suspended and loses its stored credentials, so schedules
-				// left behind by the deleted user cannot keep spending.
-				ctx.db
-					.update(orgBilling)
-					.set({ status: 'suspended' })
-					.where(and(eq(orgBilling.organizationId, orgId), noMembers)),
-				ctx.db
-					.delete(orgProviderKeys)
-					.where(and(eq(orgProviderKeys.organizationId, orgId), noMembers)),
-				ctx.db
-					.delete(agentMcpServerSecrets)
-					.where(and(eq(agentMcpServerSecrets.organizationId, orgId), noMembers)),
-			]
-		})
-		// Revoke every credential minted for this user before removing the user row. Removing the
-		// rows invalidates session cookies and refresh tokens; bearer JWTs also stop resolving
-		// because requireBearer checks the user row.
-		const orgIds = memberships.map((m) => m.organizationId)
-		const canBatchKeptCheck = orgIds.length > 0 && orgIds.length <= 90
-		const kept = new Set<string>()
-		if (canBatchKeptCheck) {
-			const results = await ctx.db.batch([
-				ctx.db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
-				ctx.db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
-				ctx.db.delete(oauthConsent).where(eq(oauthConsent.userId, userId)),
-				ctx.db.delete(session).where(eq(session.userId, userId)),
-				ctx.db.delete(account).where(eq(account.userId, userId)),
-				...statements,
-				ctx.db.delete(user).where(eq(user.id, userId)),
-				ctx.db
-					.select({ id: organization.id })
-					.from(organization)
-					.where(inArray(organization.id, orgIds)),
-			])
-			for (const row of results.at(-1) as Array<{ id: string }>) kept.add(row.id)
-		} else {
-			await ctx.db.batch([
-				ctx.db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
-				ctx.db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
-				ctx.db.delete(oauthConsent).where(eq(oauthConsent.userId, userId)),
-				ctx.db.delete(session).where(eq(session.userId, userId)),
-				ctx.db.delete(account).where(eq(account.userId, userId)),
-				...statements,
-				ctx.db.delete(user).where(eq(user.id, userId)),
-			])
-			if (orgIds.length > 0) {
-				const chunks: string[][] = []
-				for (let i = 0; i < orgIds.length; i += 90) chunks.push(orgIds.slice(i, i + 90))
-				const rows = await Promise.all(
-					chunks.map((chunk) =>
-						ctx.db
-							.select({ id: organization.id })
-							.from(organization)
-							.where(inArray(organization.id, chunk)),
-					),
-				)
-				for (const batch of rows) {
-					for (const row of batch) kept.add(row.id)
-				}
-			}
-		}
-		const deletedOrganizations = orgIds.filter((id) => !kept.has(id))
-		const retainedOrganizations = orgIds.filter((id) => kept.has(id))
-
-		return { ok: true, deletedOrganizations, retainedOrganizations }
 	},
 })
 

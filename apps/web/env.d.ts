@@ -92,6 +92,12 @@ declare namespace Cloudflare {
 				| { ok: true; result: { destroyed: number } }
 				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
 			>
+			destroyInstances(input: {
+				names: string[]
+			}): Promise<
+				| { ok: true; result: { destroyed: number } }
+				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
+			>
 		} & import('@hare/definition').WorkflowRpc
 		BETTER_AUTH_SECRET?: string
 		/** Public origin of hare-web, e.g. https://hare.biermancollective.com. */

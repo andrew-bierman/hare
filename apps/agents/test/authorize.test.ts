@@ -1,11 +1,19 @@
 import { env, exports } from 'cloudflare:workers'
 import { CONNECT_AUDIENCE, connectInstanceName } from '@hare/data/connect'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { authorize, clearAuthorizeJwksCache } from '../src/authorize'
-import { connectToken, ORIGIN } from './helpers'
+import { connectToken, ORIGIN, seedOrg } from './helpers'
 
 const NAME = 'agent-1.user-1'
+// The agent every token here names; user-1 is a member of its org.
+beforeAll(async () => {
+	await seedOrg()
+	await env.DB.prepare(
+		"insert into agents (id, organization_id, name, template_id) values ('agent-1', 'org-1', 'A', 'assistant')",
+	).run()
+})
+
 const ROUTE = { className: 'HareChat', name: NAME }
 
 const connect = (token: string | null, init: { name?: string; origin?: string } = {}) => {
@@ -38,6 +46,13 @@ describe('connect token', () => {
 		['not a JWT', async () => 'garbage'],
 	])('refuses a token that is %s', async (_, token) => {
 		expect((await connect(await token())).status).toBe(403)
+	})
+
+	it.each([
+		['an agent that was deleted', { aid: 'agent-gone', do: 'agent-gone.user-1' }],
+		['someone who is not a member', { sub: 'user-gone', do: 'agent-1.user-gone' }],
+	])('refuses a valid token for %s', async (_, claims) => {
+		expect((await connect(await connectToken(claims), { name: claims.do })).status).toBe(403)
 	})
 
 	it('refuses a valid token from another origin', async () => {

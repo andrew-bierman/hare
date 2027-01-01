@@ -1,5 +1,5 @@
 // Internal Workers RPC handler for `HareAgents.runAgent` (unreachable over HTTP).
-import { createDb, loadAgentAccess, type RefusalCode } from '@hare/data'
+import { claimAgentInstance, createDb, loadAgentAccess, type RefusalCode } from '@hare/data'
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@hare/kit'
 import { z } from 'zod'
 
@@ -115,6 +115,11 @@ export async function executeAgentRun(
 	}
 	if (!agent.activeVersionId) {
 		return { ok: false, status: 'BAD_REQUEST', message: 'This agent has no saved version.' }
+	}
+
+	// Listed before it holds anything, so deleting the agent or the account can find it.
+	if (thread === 'isolated' && !(await claimAgentInstance(db, { name: doName, agentId, userId }))) {
+		return { ok: false, status: 'FORBIDDEN', message: 'Not a member of this organization.' }
 	}
 
 	const stub = env.HareChat.get(env.HareChat.idFromName(doName))

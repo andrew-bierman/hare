@@ -75,9 +75,22 @@ export const DeleteAccountConfirmation = memo(function DeleteAccountConfirmation
 			<DialogHeader>
 				<DialogTitle>Delete account</DialogTitle>
 				<DialogDescription>
-					This permanently deletes your account, your personal organizations, and their agents and
-					data. Shared organizations you belong to stay available to their other members. This
-					cannot be undone.
+					This permanently deletes your account, your chats, and every organization only you belong
+					to, with its agents, files, memory, skills, schedules, webhooks and keys. This cannot be
+					undone.
+				</DialogDescription>
+				<DialogDescription>
+					Organizations with other members stay, with their agents but without your chats, the
+					webhooks that send to you, or the invitations you sent. If you are the only owner, another
+					member becomes owner.
+				</DialogDescription>
+				<DialogDescription>
+					We keep billing records: amounts, dates, models, usage and internal IDs. They do not
+					include your name, email or anything you wrote. Our{' '}
+					<a href="/privacy" target="_blank" rel="noreferrer" className="underline">
+						privacy policy
+					</a>{' '}
+					lists everything we keep.
 				</DialogDescription>
 			</DialogHeader>
 			{error ? (

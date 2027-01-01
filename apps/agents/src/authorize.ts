@@ -1,6 +1,6 @@
 // Who may reach an agent instance. Every routed request carries a connect token from hare-web;
 // the route guard shape follows Tern `src/server.ts` authorize().
-import { createDb } from '@hare/data'
+import { createDb, isAgentMember } from '@hare/data'
 import {
 	CONNECT_AUDIENCE,
 	CONNECT_CLASSES,
@@ -148,6 +148,11 @@ export async function authorize(
 		return forbidden()
 	}
 	if (CONNECT_CLASSES[claims.cls] !== route.className || claims.do !== route.name)
+		return forbidden()
+
+	// The token outlives a deleted agent, a removed member and a deleted account by up to five minutes, and a
+	// tab that reconnected with it would bring a destroyed instance back.
+	if (!(await isAgentMember(createDb(env.DB), { agentId: claims.aid, userId: claims.sub })))
 		return forbidden()
 
 	const headers = withoutHareHeaders(request)
