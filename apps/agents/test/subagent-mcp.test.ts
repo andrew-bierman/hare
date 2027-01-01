@@ -269,6 +269,49 @@ describe('a sub-agent with an OAuth MCP server', () => {
 		expect(await owner.mcpServerIdsForTest()).toEqual(['secure'])
 	}, 30_000)
 
+	// The member instance can still run the code from before a deploy, which has no such method.
+	it('keeps the tools when the member instance cannot say what state its servers are in', async () => {
+		const id = await seedAgent(
+			definition({
+				tools: { toolSearch: false },
+				mcp: { servers: [{ name: 'secure', url: secured.url, approval: 'always' }] },
+			}),
+		)
+		const owner = await agent(id)
+		await signIn((await owner.connectMcpServer('secure')).authUrl)
+		await vi.waitFor(async () => expect((await owner.getMcpStatus())[0]?.state).toBe('ready'))
+		// RPC serves methods of the class only, so a property of the object hides this one from callers.
+		await runInDurableObject(owner, (instance) => {
+			Object.defineProperty(instance, 'listMcpServerStatuses', { value: undefined })
+		})
+		const warn = vi.spyOn(console, 'warn')
+
+		const before = secured.toolCalls.length
+		const res = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: id,
+			userId: 'user-1',
+			idempotencyKey: 'isolated-mcp-no-states',
+			prompt: `${TOOL_CALL_PREFIX}${TOOL}:{}`,
+		})
+		expect(res).toMatchObject({ ok: true, result: { status: 'completed' } })
+		expect(secured.toolCalls.slice(before)).toEqual(['secure_ping'])
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining('could not read its MCP server states'),
+			expect.anything(),
+		)
+		warn.mockRestore()
+		const isolated = await getAgentByName(
+			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
+			await agentRunInstanceName({
+				agentId: id,
+				userId: 'user-1',
+				idempotencyKey: 'isolated-mcp-no-states',
+			}),
+		)
+		expect((await isolated.lastTurnToolsForTest()).system).not.toContain('Connectors unavailable')
+	}, 30_000)
+
 	it('keeps off servers off and ask servers unexecuted in an isolated run', async () => {
 		const askDef = (approval: 'never' | 'ask') =>
 			definition({
