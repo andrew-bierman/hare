@@ -9,8 +9,6 @@ import UniformTypeIdentifiers
 /// activity cards reflow into two columns when the display offers room for both.
 enum ChatLayoutMetrics {
 	static let readableWidth: CGFloat = 700
-	static let cardSpacing: CGFloat = HareSpacing.xs
-	static let minimumCardColumnWidth: CGFloat = 260
 }
 
 /// The thread with an agent: messages rendered from `UIMessage` parts, streaming, send while busy with
