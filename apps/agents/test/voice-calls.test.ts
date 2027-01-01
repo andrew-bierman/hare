@@ -738,8 +738,9 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 	const SLOW_REPLY = 'word '.repeat(30).trim()
 
 	/** A dual-mode Gemini call, and the task its live model hands to Think. */
-	async function handOff(task: string) {
+	async function handOff(task: string, tools?: Record<string, unknown>) {
 		const def = definition({
+			...(tools && { tools }),
 			voice: { enabled: true, mode: 'dual', live: { model: 'google/gemini-live-1' } },
 		})
 		const { orgId, agentId, stub } = await seedVoiceAgent(def)
@@ -764,6 +765,37 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 			(await sent()).flatMap((f) => f.clientContent?.turns[0]?.parts[0]?.text ?? [])
 		return { ...call, stub, responses, notices }
 	}
+
+	it('says a handed-off task is waiting for approval, not that it finished', async () => {
+		const call = await handOff(`${TOOL_CALL_PREFIX}web_search:{"query":"hare"}`, {
+			toolSearch: false,
+			webSearch: true,
+			approval: { webSearch: 'ask' },
+		})
+		const { ws, stub, responses, notices } = call
+		await vi.waitFor(async () => expect(await responses()).toHaveLength(1))
+		await stub.liveSendForTest(0, { serverContent: { turnComplete: true } })
+		await vi.waitFor(
+			async () => expect((await notices()).join()).toContain('has not been done yet'),
+			{ timeout: 15_000 },
+		)
+		expect((await notices()).join()).not.toContain('finished without a written answer')
+		ws.close()
+	})
+
+	it('treats a call made again on the same socket as a new one', async () => {
+		const logs = captureConsole()
+		const { ws, stub, send, seen, responses } = await handOff(`tell me ${SLOW_WORD}`)
+		await vi.waitFor(async () => expect(await responses()).toHaveLength(1))
+		send('end_call')
+		await seen('status', { status: 'idle' })
+		send('start_call')
+		await vi.waitFor(async () => expect(await stub.liveConnectionsForTest()).toHaveLength(2))
+		await vi.waitFor(() => expect(logs.text()).toMatch(/Voice task finished .*callEnded: true/), {
+			timeout: 15_000,
+		})
+		ws.close()
+	})
 
 	it('acknowledges a handed-off task at once, reports progress, then says the result', async () => {
 		const logs = captureConsole()
