@@ -3057,9 +3057,13 @@ export class HareChat extends VoiceThink<Env> {
 			const allowed = new Set(def.mcp.servers.map((s) => s.name))
 			const [raw, statuses] = await Promise.all([
 				client.listMcpToolDescriptors(owner.orgId),
+				// Only the prompt's note needs the states, so failing to read them must not cost the tools.
 				this.#readSubAgentIdentity()
 					? Promise.resolve<Array<Pick<McpServerStatus, 'name' | 'state' | 'error'>>>([])
-					: client.listMcpServerStatuses(owner.orgId),
+					: client.listMcpServerStatuses(owner.orgId).catch((error) => {
+							console.warn(`${owner.label} could not read its MCP server states`, error)
+							return []
+						}),
 			])
 			this.#proxiedMcpStatus = statuses
 			const descriptors = raw.filter((d) => allowed.has(d.serverId))
