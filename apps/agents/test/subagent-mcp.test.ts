@@ -61,6 +61,8 @@ const sseElicitor = (() => {
 		/** Keeps the next call open, asking nothing, until another call's prompt is answered. */
 		holdNext: false,
 		held: undefined as string | number | undefined,
+		/** Calls the client told the server to give up on. */
+		cancelled: 0,
 	}
 	let sequence = 0
 	const frame = (payload: unknown) => `event: message\ndata: ${JSON.stringify(payload)}\n\n`
@@ -142,6 +144,9 @@ const sseElicitor = (() => {
 					break
 				case 'notifications/initialized':
 					break
+				case 'notifications/cancelled':
+					state.cancelled++
+					break
 				case 'tools/list':
 					session(
 						frame({
@@ -216,6 +221,7 @@ const sseElicitor = (() => {
 			state.failOnDecline = false
 			state.holdNext = false
 			state.held = undefined
+			state.cancelled = 0
 		},
 	}
 })()
@@ -407,7 +413,10 @@ describe('proxied MCP tools', () => {
 			ok: true,
 			args: { q: 'hare' },
 		})
-		expect(call).toHaveBeenCalledWith({ serverId: 'gh-main', name: 'search', args: { q: 'hare' } })
+		expect(call).toHaveBeenCalledWith(
+			{ serverId: 'gh-main', name: 'search', args: { q: 'hare' } },
+			undefined,
+		)
 
 		// A descriptor without a schema falls back to an empty-object schema.
 		const bare = proxiedMcpTools({ descriptors: [{ serverId: 'gh-main', name: 'ping' }], call })
@@ -868,6 +877,121 @@ describe('MCP elicitation in proxied calls', () => {
 			result: { status: 'completed', text: expect.stringContaining('held call done') },
 		})
 		expect(JSON.stringify(res)).not.toContain('needs input')
+		socket.ws.close()
+	}, 30_000)
+
+	/** A parent chat whose helper calls the server; returns the chat's socket. */
+	async function delegatedCall(def: ReturnType<typeof definition>) {
+		const helper = await seedAgent(def)
+		await env.DB.prepare('update agents set name = ? where id = ?').bind('Helper', helper).run()
+		const parent = await seedAgent(
+			definition({ subAgents: { agents: [{ agentId: helper, mode: 'wait' }] } }),
+		)
+		const socket = await connect(parent, CAPABLE)
+		sendChat(
+			socket.ws,
+			`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({
+				worker: 'helper',
+				tasks: [`${TOOL_CALL_PREFIX}${ELICITATION_TOOL}:{}`],
+			})}`,
+		)
+		return socket
+	}
+
+	/** A member's chat delegates in the background, so what stops a sub-agent there is stopping its task. */
+	async function stopTask({ ws, frames }: { ws: WebSocket; frames: unknown[] }) {
+		const runId = await vi.waitFor(() => {
+			const found = /agent-tool:tc-[\w-]+/.exec(JSON.stringify(frames))?.[0]
+			expect(found).toBeDefined()
+			return found
+		})
+		await call(ws, 'cancelTask', [runId])
+	}
+
+	it("closes the prompt of a sub-agent's call when its task is stopped", async () => {
+		onDecline = 'completes'
+		elicitationAnswers.length = 0
+		const socket = await delegatedCall(elicitingDef())
+		await promptsIn(socket.frames)
+		await stopTask(socket)
+		await vi.waitFor(async () => expect(await call(socket.ws, 'getElicitations')).toEqual([]), {
+			timeout: 5000,
+		})
+		socket.ws.close()
+	}, 30_000)
+
+	it.each(['off', 'form'] as const)(
+		"ends a sub-agent's call at the server when its task is stopped, elicitation %s",
+		async (elicitation) => {
+			sseElicitor.reset()
+			sseElicitor.state.holdNext = true
+			const socket = await delegatedCall(
+				sseElicitingDef({
+					mcp: {
+						servers: [
+							{
+								name: 'asker',
+								url: `${SSE_ELICITATION_ORIGIN}/sse`,
+								transport: 'sse',
+								approval: 'always',
+								elicitation,
+							},
+						],
+					},
+				}),
+			)
+			await vi.waitFor(() => expect(sseElicitor.state.held).toBeDefined(), { timeout: 5000 })
+			await stopTask(socket)
+			await vi.waitFor(() => expect(sseElicitor.state.cancelled).toBe(1), { timeout: 5000 })
+			socket.ws.close()
+		},
+		30_000,
+	)
+
+	it('ends a stopped isolated run’s call, and does not say it did not run', async () => {
+		sseElicitor.reset()
+		sseElicitor.state.holdNext = true
+		const id = await seedAgent(sseElicitingDef())
+		const run = exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: id,
+			userId: 'user-1',
+			idempotencyKey: 'isolated-stopped',
+			prompt: `${TOOL_CALL_PREFIX}${ELICITATION_TOOL}:{}`,
+		})
+		await vi.waitFor(() => expect(sseElicitor.state.held).toBeDefined(), { timeout: 5000 })
+		const isolated = await getAgentByName(
+			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
+			await agentRunInstanceName({
+				agentId: id,
+				userId: 'user-1',
+				idempotencyKey: 'isolated-stopped',
+			}),
+		)
+		await isolated.stopIsolatedRun()
+		await vi.waitFor(() => expect(sseElicitor.state.cancelled).toBe(1), { timeout: 5000 })
+		await run
+		const thread = await isolated.threadForTest()
+		expect(thread).toContain('It may or may not have taken effect.')
+		expect(thread).not.toMatch(/did not run|not run:/i)
+	}, 30_000)
+
+	it("leaves the live chat's prompt open when a run's call to the same server fails", async () => {
+		onDecline = 'completes'
+		const id = await seedAgent(elicitingDef())
+		const socket = await connect(id, CAPABLE)
+		sendChat(socket.ws, `${TOOL_CALL_PREFIX}${ELICITATION_TOOL}:{}`)
+		const [prompt] = await promptsIn(socket.frames)
+		onDecline = 'fails'
+		await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: id,
+			userId: 'user-1',
+			idempotencyKey: 'isolated-beside-prompt',
+			prompt: `${TOOL_CALL_PREFIX}${ELICITATION_TOOL}:{}`,
+		})
+		onDecline = 'completes'
+		expect(await call(socket.ws, 'getElicitations')).toMatchObject([{ id: prompt?.id }])
 		socket.ws.close()
 	}, 30_000)
 
