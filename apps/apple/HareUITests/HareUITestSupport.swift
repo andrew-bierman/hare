@@ -22,6 +22,7 @@ enum HareUITestSupport {
 	/// Launch arguments that keep the real APIClient (signed out on a fresh simulator).
 	static let signedOutArguments = [
 		"-HareStubData", "NO",
+		"-ApplePersistenceIgnoreState", "YES",
 		"-AppleLanguages", "(en)",
 		"-AppleLocale", "en_US",
 	]
