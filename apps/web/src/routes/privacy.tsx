@@ -166,8 +166,8 @@ function PrivacyPage() {
 						<p>
 							We keep your information while your account is active so the service works as you
 							expect. You can edit or delete agents, chats and other content from the app or through
-							the API. To request a copy of your data or deletion of your account, contact us
-							through the{' '}
+							the API. You can delete your account from the account menu on the web, or under
+							Account in the apps. To request a copy of your data, contact us through the{' '}
 							<Link to="/support" className="underline underline-offset-4">
 								Support
 							</Link>{' '}
