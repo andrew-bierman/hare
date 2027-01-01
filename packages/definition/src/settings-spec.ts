@@ -31,6 +31,8 @@ export interface SettingsElement {
 	type: string
 	props: Record<string, unknown>
 	children?: string[]
+	/** json-render's condition on the form's state. */
+	visible?: { $state: string; eq?: string; neq?: string }
 }
 
 export interface SettingsSpec {
@@ -309,6 +311,7 @@ function buildFieldElement(options: {
 		hint,
 		disabled: !canEdit,
 		value: { $bindState: `/definition/${field.path.replaceAll('.', '/')}` },
+		...(field.searchable && { searchable: true }),
 	}
 	// Capabilities from the live catalog: a model that cannot do structured output
 	// disables the response schema; a known max output caps the stepper.
@@ -437,6 +440,22 @@ function buildFieldElement(options: {
 		// The schema is authoritative for the approval modes offered (Off / Ask / Always); the layout
 		// supplies their labels. The value stays bound to /definition/tools/approval/<group>.
 		return { type: 'Picker', props: { ...baseProps, options: enumOptions(node, field.options) } }
+	}
+
+	// A colour is any hex value, so its choices are the layout's swatches rather than a schema enum.
+	if (field.customColor) {
+		return {
+			type: 'Picker',
+			props: {
+				...baseProps,
+				customColor: true,
+				options: Object.entries(field.options ?? {}).map(([value, label]): PickerOption => ({
+					value,
+					label,
+					detail: null,
+				})),
+			},
+		}
 	}
 
 	if (node.type === 'boolean') {
@@ -633,6 +652,13 @@ export function buildSettingsSpec(input: {
 					context,
 					cache,
 				})
+				if (field.showWhen) {
+					const { path, ...is } = field.showWhen
+					elements[field.path]!.visible = {
+						$state: `/definition/${path.replaceAll('.', '/')}`,
+						...is,
+					}
+				}
 				fieldIds.push(field.path)
 			}
 

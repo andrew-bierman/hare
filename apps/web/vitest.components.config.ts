@@ -3,6 +3,7 @@ import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { playwright } from '@vitest/browser-playwright'
+import { defaultClientConditions } from 'vite'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
@@ -12,6 +13,7 @@ export default defineConfig({
 	},
 	resolve: {
 		tsconfigPaths: true,
+		conditions: ['moodbots/source', ...defaultClientConditions],
 		// The Start compiler and the server half of isomorphic code have no place in a component test.
 		alias: [/^@tanstack\/react-start(\/server)?$/, /^\.\/(api\.server|auth-guards)$/].map(
 			(find) => ({

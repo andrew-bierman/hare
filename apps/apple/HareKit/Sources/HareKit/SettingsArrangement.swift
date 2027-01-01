@@ -19,9 +19,23 @@ public enum SettingsArrangement {
 	private static let leadingFieldIndex: [String: (block: Int, order: Int)] = [
 		"name": (0, 0),
 		"description": (0, 1),
-		"persona.color": (0, 2),
-		"timezone": (0, 3),
+		"persona.style": (0, 2),
+		"persona.mascot": (0, 3),
+		"persona.finish": (0, 4),
+		"persona.color": (0, 5),
+		"persona.mascotColor": (0, 6),
+		"persona.eyeColor": (0, 7),
+		"persona.mood": (0, 8),
+		"persona.expression": (0, 9),
+		"persona.depth": (0, 10),
+		"persona.followPointer": (0, 11),
+		"timezone": (0, 12),
 		"instructions": (1, 0),
+	]
+
+	/// Identity fields folded into a "More" group where the first of them stands, so the avatar stays short.
+	private static let foldedFields: Set<String> = [
+		"persona.eyeColor", "persona.mood", "persona.expression", "persona.depth", "persona.followPointer",
 	]
 
 	/// O(1) lookup from exact field id to its advanced disclosure group title.
@@ -148,6 +162,15 @@ public enum SettingsArrangement {
 		for (index, block) in leading.enumerated() where !block.fields.isEmpty {
 			var block = block
 			block.fields.sort { (leadingFieldIndex[$0]?.order ?? 0) < (leadingFieldIndex[$1]?.order ?? 0) }
+			let folded = block.fields.filter { foldedFields.contains($0) }
+			if let at = block.fields.firstIndex(where: { foldedFields.contains($0) }) {
+				var more = element("Disclosure", Block(title: "More", fields: folded))
+				// The group goes when its fields do: only a mascot has them.
+				if let visible = elements[folded[0]]?["visible"] { more["visible"] = visible }
+				elements["more-\(index)"] = more
+				block.fields.removeAll { foldedFields.contains($0) }
+				block.fields.insert("more-\(index)", at: at)
+			}
 			let id = "leading-\(index)"
 			elements[id] = element("Section", block)
 			top.append(id)

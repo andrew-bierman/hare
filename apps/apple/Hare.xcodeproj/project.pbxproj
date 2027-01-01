@@ -11,6 +11,7 @@
 		A10000000000000000000060 /* HareUI in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000061 /* HareUI */; };
 		A1000000000000000000005D /* HareSettingsKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000005E /* HareSettingsKit */; };
 		A10000000000000000000070 /* RiveRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000071 /* RiveRuntime */; };
+		A10000000000000000009000 /* Moodbots in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000009001 /* Moodbots */; };
 		A10000000000000000000073 /* ThinkingOrbs in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000074 /* ThinkingOrbs */; };
 		A1000000000000000000003A /* HareKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000039 /* HareKit */; };
 		A1000000000000000000004A /* HareKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000049 /* HareKit */; };
@@ -114,6 +115,7 @@
 				A1000000000000000000005D /* HareSettingsKit in Frameworks */,
 				A10000000000000000000070 /* RiveRuntime in Frameworks */,
 				A10000000000000000000073 /* ThinkingOrbs in Frameworks */,
+				A10000000000000000009000 /* Moodbots in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -192,6 +194,7 @@
 				A10000000000000000000061 /* HareUI */,
 				A1000000000000000000005E /* HareSettingsKit */,
 				A10000000000000000000071 /* RiveRuntime */,
+				A10000000000000000009001 /* Moodbots */,
 				A10000000000000000000074 /* ThinkingOrbs */,
 			);
 			productName = Hare;
@@ -297,6 +300,7 @@
 				A1000000000000000000000F /* XCLocalSwiftPackageReference "HareKit" */,
 				A1000000000000000000005F /* XCLocalSwiftPackageReference "HareSettingsKit" */,
 				A10000000000000000000072 /* XCRemoteSwiftPackageReference "rive-ios" */,
+				A10000000000000000009002 /* XCRemoteSwiftPackageReference "moodbots" */,
 				A10000000000000000000075 /* XCRemoteSwiftPackageReference "ThinkingOrbs" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -727,6 +731,14 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		A10000000000000000009002 /* XCRemoteSwiftPackageReference "moodbots" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/kitze/moodbots";
+			requirement = {
+				kind = exactVersion;
+				version = 0.6.0;
+			};
+		};
 		A10000000000000000000072 /* XCRemoteSwiftPackageReference "rive-ios" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/rive-app/rive-ios";
@@ -746,6 +758,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		A10000000000000000009001 /* Moodbots */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000009002 /* XCRemoteSwiftPackageReference "moodbots" */;
+			productName = Moodbots;
+		};
 		A10000000000000000000071 /* RiveRuntime */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A10000000000000000000072 /* XCRemoteSwiftPackageReference "rive-ios" */;

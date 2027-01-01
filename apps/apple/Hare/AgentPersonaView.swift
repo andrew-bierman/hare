@@ -2,9 +2,9 @@ import HareKit
 import HareUI
 import SwiftUI
 
-/// Who the agent is: the AI Elements Persona orb in the agent's colour, as the web draws it. Large in an
-/// empty chat and in calls, small elsewhere, and moving only while a large one has something to show. A dot of the same colour
-/// stands in while the orb loads or when it cannot.
+/// Who the agent is, in its colour, as the web draws it: the AI Elements Persona orb, or a mascot if the agent
+/// has one. Large in an empty chat and in calls, small elsewhere, and moving only while a large one has
+/// something to show. A dot of the same colour stands in while the orb loads or when it cannot.
 struct AgentPersonaView: View {
 	let agentID: Agent.ID
 	var state: PersonaState = .idle
@@ -27,7 +27,11 @@ struct AgentPersonaView: View {
 	var body: some View {
 		let persona = ZStack(alignment: .bottomTrailing) {
 			Group {
-				if let file = PersonaAsset.shared.file {
+				if let mascot = model.personaMascot(for: agentID) {
+					// Props reach outside the avatar's own box.
+					MascotPersona(mascot: mascot, color: color, state: state, isStill: isStill)
+						.padding(size / 10)
+				} else if let file = PersonaAsset.shared.file {
 					// The orb does not repaint a new colour on a mounted view, so a new one remounts.
 					RivePersona(file: file, color: color, state: state, isStill: isStill)
 						.id(color)
@@ -65,13 +69,15 @@ struct AgentPersonaView: View {
 		}
 	}
 
-	/// The states the orb has no motion of its own for get a small mark, as on the web.
+	/// The states the orb has no motion of its own for get a small mark, as on the web. A mascot draws its
+	/// own for trouble and for sleep.
 	private var mark: String? {
-		switch state {
+		let isMascot = model.personaMascot(for: agentID) != nil
+		return switch state {
 		case .tool: "wrench.fill"
 		case .approval: "hand.raised.fill"
-		case .error: "exclamationmark.triangle.fill"
-		case .asleep: "moon.fill"
+		case .error: isMascot ? nil : "exclamationmark.triangle.fill"
+		case .asleep: isMascot ? nil : "moon.fill"
 		case .idle, .listening, .thinking, .speaking: nil
 		}
 	}

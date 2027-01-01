@@ -18,6 +18,7 @@ import {
 } from '@/components/agent-settings/model-pickers'
 import { ModelSection } from '@/components/agent-settings/model-section'
 import { PersonaSection } from '@/components/agent-settings/persona-section'
+import { SearchPicker } from '@/components/agent-settings/search-picker'
 import { ResponseSchemaField } from '@/components/agent-settings/response-schema-field'
 import {
 	ProviderOptionsFieldView,
@@ -527,6 +528,24 @@ export const fixtures: Fixture[] = [
 				.click()
 		},
 		ready: 'Graphite',
+	},
+	{
+		file: 'agent-settings/search-picker.tsx',
+		render: () => (
+			<SearchPicker
+				label="Mascot"
+				value="robot"
+				options={[
+					['robot', 'Robot'],
+					['cat', 'Cat'],
+				]}
+				onChange={() => {}}
+			/>
+		),
+		act: async () => {
+			await page.getByRole('combobox', { name: 'Mascot' }).click()
+		},
+		ready: 'Cat',
 	},
 	{
 		file: 'agent-settings/workflow-condition-fields.tsx',

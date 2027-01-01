@@ -357,6 +357,667 @@
 					"multiline": true
 				}
 			},
+			"persona.style": {
+				"type": "Picker",
+				"props": {
+					"label": "Avatar",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/style"
+					},
+					"options": [
+						{
+							"value": "orb",
+							"label": "Orb",
+							"detail": null
+						},
+						{
+							"value": "mascot",
+							"label": "Mascot",
+							"detail": null
+						}
+					]
+				}
+			},
+			"persona.mascot": {
+				"type": "Picker",
+				"props": {
+					"label": "Mascot",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/mascot"
+					},
+					"searchable": true,
+					"options": [
+						{
+							"value": "auto",
+							"label": "Automatic: picked for this agent",
+							"detail": null
+						},
+						{
+							"value": "alarm-clock",
+							"label": "Alarm Clock",
+							"detail": null
+						},
+						{
+							"value": "alien",
+							"label": "Alien",
+							"detail": null
+						},
+						{
+							"value": "apple",
+							"label": "Apple",
+							"detail": null
+						},
+						{
+							"value": "backpack",
+							"label": "Backpack",
+							"detail": null
+						},
+						{
+							"value": "barbell",
+							"label": "Barbell",
+							"detail": null
+						},
+						{
+							"value": "bat",
+							"label": "Bat",
+							"detail": null
+						},
+						{
+							"value": "bear",
+							"label": "Bear",
+							"detail": null
+						},
+						{
+							"value": "bee",
+							"label": "Bee",
+							"detail": null
+						},
+						{
+							"value": "bell",
+							"label": "Bell",
+							"detail": null
+						},
+						{
+							"value": "book",
+							"label": "Book",
+							"detail": null
+						},
+						{
+							"value": "bowling-pin",
+							"label": "Bowling Pin",
+							"detail": null
+						},
+						{
+							"value": "brain",
+							"label": "Brain",
+							"detail": null
+						},
+						{
+							"value": "bull",
+							"label": "Bull",
+							"detail": null
+						},
+						{
+							"value": "bunny",
+							"label": "Bunny",
+							"detail": null
+						},
+						{
+							"value": "burger",
+							"label": "Burger",
+							"detail": null
+						},
+						{
+							"value": "butterfly",
+							"label": "Butterfly",
+							"detail": null
+						},
+						{
+							"value": "cactus",
+							"label": "Cactus",
+							"detail": null
+						},
+						{
+							"value": "cake",
+							"label": "Cake",
+							"detail": null
+						},
+						{
+							"value": "calendar",
+							"label": "Calendar",
+							"detail": null
+						},
+						{
+							"value": "camera",
+							"label": "Camera",
+							"detail": null
+						},
+						{
+							"value": "car",
+							"label": "Car",
+							"detail": null
+						},
+						{
+							"value": "carrot",
+							"label": "Carrot",
+							"detail": null
+						},
+						{
+							"value": "castle",
+							"label": "Castle",
+							"detail": null
+						},
+						{
+							"value": "cat",
+							"label": "Cat",
+							"detail": null
+						},
+						{
+							"value": "chat",
+							"label": "Chat",
+							"detail": null
+						},
+						{
+							"value": "cherries",
+							"label": "Cherries",
+							"detail": null
+						},
+						{
+							"value": "chip",
+							"label": "Chip",
+							"detail": null
+						},
+						{
+							"value": "cloud",
+							"label": "Cloud",
+							"detail": null
+						},
+						{
+							"value": "coffee",
+							"label": "Coffee",
+							"detail": null
+						},
+						{
+							"value": "controller",
+							"label": "Controller",
+							"detail": null
+						},
+						{
+							"value": "crab",
+							"label": "Crab",
+							"detail": null
+						},
+						{
+							"value": "crown",
+							"label": "Crown",
+							"detail": null
+						},
+						{
+							"value": "cupcake",
+							"label": "Cupcake",
+							"detail": null
+						},
+						{
+							"value": "diamond",
+							"label": "Diamond",
+							"detail": null
+						},
+						{
+							"value": "dinosaur",
+							"label": "Dinosaur",
+							"detail": null
+						},
+						{
+							"value": "dog",
+							"label": "Dog",
+							"detail": null
+						},
+						{
+							"value": "dragon",
+							"label": "Dragon",
+							"detail": null
+						},
+						{
+							"value": "duck",
+							"label": "Duck",
+							"detail": null
+						},
+						{
+							"value": "egg",
+							"label": "Egg",
+							"detail": null
+						},
+						{
+							"value": "elephant",
+							"label": "Elephant",
+							"detail": null
+						},
+						{
+							"value": "fire-hydrant",
+							"label": "Fire Hydrant",
+							"detail": null
+						},
+						{
+							"value": "fish",
+							"label": "Fish",
+							"detail": null
+						},
+						{
+							"value": "flame",
+							"label": "Flame",
+							"detail": null
+						},
+						{
+							"value": "floppy-disk",
+							"label": "Floppy Disk",
+							"detail": null
+						},
+						{
+							"value": "flower",
+							"label": "Flower",
+							"detail": null
+						},
+						{
+							"value": "fox",
+							"label": "Fox",
+							"detail": null
+						},
+						{
+							"value": "fries",
+							"label": "Fries",
+							"detail": null
+						},
+						{
+							"value": "frog",
+							"label": "Frog",
+							"detail": null
+						},
+						{
+							"value": "gear",
+							"label": "Gear",
+							"detail": null
+						},
+						{
+							"value": "ghost",
+							"label": "Ghost",
+							"detail": null
+						},
+						{
+							"value": "gift",
+							"label": "Gift",
+							"detail": null
+						},
+						{
+							"value": "gingerbread",
+							"label": "Gingerbread",
+							"detail": null
+						},
+						{
+							"value": "guitar",
+							"label": "Guitar",
+							"detail": null
+						},
+						{
+							"value": "headphones",
+							"label": "Headphones",
+							"detail": null
+						},
+						{
+							"value": "heart",
+							"label": "Heart",
+							"detail": null
+						},
+						{
+							"value": "hedgehog",
+							"label": "Hedgehog",
+							"detail": null
+						},
+						{
+							"value": "hot-air-balloon",
+							"label": "Hot Air Balloon",
+							"detail": null
+						},
+						{
+							"value": "hourglass",
+							"label": "Hourglass",
+							"detail": null
+						},
+						{
+							"value": "house",
+							"label": "House",
+							"detail": null
+						},
+						{
+							"value": "ice-cream",
+							"label": "Ice Cream",
+							"detail": null
+						},
+						{
+							"value": "jellyfish",
+							"label": "Jellyfish",
+							"detail": null
+						},
+						{
+							"value": "joystick",
+							"label": "Joystick",
+							"detail": null
+						},
+						{
+							"value": "kettlebell",
+							"label": "Kettlebell",
+							"detail": null
+						},
+						{
+							"value": "key",
+							"label": "Key",
+							"detail": null
+						},
+						{
+							"value": "koala",
+							"label": "Koala",
+							"detail": null
+						},
+						{
+							"value": "laptop",
+							"label": "Laptop",
+							"detail": null
+						},
+						{
+							"value": "lightbulb",
+							"label": "Lightbulb",
+							"detail": null
+						},
+						{
+							"value": "lightning",
+							"label": "Lightning",
+							"detail": null
+						},
+						{
+							"value": "lion",
+							"label": "Lion",
+							"detail": null
+						},
+						{
+							"value": "lock",
+							"label": "Lock",
+							"detail": null
+						},
+						{
+							"value": "magnet",
+							"label": "Magnet",
+							"detail": null
+						},
+						{
+							"value": "magnifier",
+							"label": "Magnifier",
+							"detail": null
+						},
+						{
+							"value": "mailbox",
+							"label": "Mailbox",
+							"detail": null
+						},
+						{
+							"value": "microphone",
+							"label": "Microphone",
+							"detail": null
+						},
+						{
+							"value": "monkey",
+							"label": "Monkey",
+							"detail": null
+						},
+						{
+							"value": "moon",
+							"label": "Moon",
+							"detail": null
+						},
+						{
+							"value": "mouse",
+							"label": "Mouse",
+							"detail": null
+						},
+						{
+							"value": "mug",
+							"label": "Mug",
+							"detail": null
+						},
+						{
+							"value": "mushroom",
+							"label": "Mushroom",
+							"detail": null
+						},
+						{
+							"value": "music-note",
+							"label": "Music Note",
+							"detail": null
+						},
+						{
+							"value": "octopus",
+							"label": "Octopus",
+							"detail": null
+						},
+						{
+							"value": "owl",
+							"label": "Owl",
+							"detail": null
+						},
+						{
+							"value": "paint-brush",
+							"label": "Paint Brush",
+							"detail": null
+						},
+						{
+							"value": "palette",
+							"label": "Palette",
+							"detail": null
+						},
+						{
+							"value": "panda",
+							"label": "Panda",
+							"detail": null
+						},
+						{
+							"value": "penguin",
+							"label": "Penguin",
+							"detail": null
+						},
+						{
+							"value": "piggy-bank",
+							"label": "Piggy Bank",
+							"detail": null
+						},
+						{
+							"value": "pine-tree",
+							"label": "Pine Tree",
+							"detail": null
+						},
+						{
+							"value": "pineapple",
+							"label": "Pineapple",
+							"detail": null
+						},
+						{
+							"value": "pizza",
+							"label": "Pizza",
+							"detail": null
+						},
+						{
+							"value": "plane",
+							"label": "Plane",
+							"detail": null
+						},
+						{
+							"value": "planet",
+							"label": "Planet",
+							"detail": null
+						},
+						{
+							"value": "potion",
+							"label": "Potion",
+							"detail": null
+						},
+						{
+							"value": "pumpkin",
+							"label": "Pumpkin",
+							"detail": null
+						},
+						{
+							"value": "ramen",
+							"label": "Ramen",
+							"detail": null
+						},
+						{
+							"value": "robot",
+							"label": "Robot",
+							"detail": null
+						},
+						{
+							"value": "rocket",
+							"label": "Rocket",
+							"detail": null
+						},
+						{
+							"value": "sailboat",
+							"label": "Sailboat",
+							"detail": null
+						},
+						{
+							"value": "satellite",
+							"label": "Satellite",
+							"detail": null
+						},
+						{
+							"value": "shark",
+							"label": "Shark",
+							"detail": null
+						},
+						{
+							"value": "shield",
+							"label": "Shield",
+							"detail": null
+						},
+						{
+							"value": "skull",
+							"label": "Skull",
+							"detail": null
+						},
+						{
+							"value": "snail",
+							"label": "Snail",
+							"detail": null
+						},
+						{
+							"value": "snowman",
+							"label": "Snowman",
+							"detail": null
+						},
+						{
+							"value": "sprout",
+							"label": "Sprout",
+							"detail": null
+						},
+						{
+							"value": "star",
+							"label": "Star",
+							"detail": null
+						},
+						{
+							"value": "strawberry",
+							"label": "Strawberry",
+							"detail": null
+						},
+						{
+							"value": "submarine",
+							"label": "Submarine",
+							"detail": null
+						},
+						{
+							"value": "t-shirt",
+							"label": "T-Shirt",
+							"detail": null
+						},
+						{
+							"value": "taco",
+							"label": "Taco",
+							"detail": null
+						},
+						{
+							"value": "teapot",
+							"label": "Teapot",
+							"detail": null
+						},
+						{
+							"value": "telephone",
+							"label": "Telephone",
+							"detail": null
+						},
+						{
+							"value": "telescope",
+							"label": "Telescope",
+							"detail": null
+						},
+						{
+							"value": "terminal",
+							"label": "Terminal",
+							"detail": null
+						},
+						{
+							"value": "trophy",
+							"label": "Trophy",
+							"detail": null
+						},
+						{
+							"value": "turtle",
+							"label": "Turtle",
+							"detail": null
+						},
+						{
+							"value": "tv",
+							"label": "TV",
+							"detail": null
+						},
+						{
+							"value": "ufo",
+							"label": "UFO",
+							"detail": null
+						},
+						{
+							"value": "umbrella",
+							"label": "Umbrella",
+							"detail": null
+						},
+						{
+							"value": "unicorn",
+							"label": "Unicorn",
+							"detail": null
+						},
+						{
+							"value": "watering-can",
+							"label": "Watering Can",
+							"detail": null
+						},
+						{
+							"value": "whale",
+							"label": "Whale",
+							"detail": null
+						},
+						{
+							"value": "witch-hat",
+							"label": "Witch Hat",
+							"detail": null
+						}
+					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
+				}
+			},
 			"persona.color": {
 				"type": "Picker",
 				"props": {
@@ -403,6 +1064,623 @@
 							"detail": null
 						}
 					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"neq": "mascot"
+				}
+			},
+			"persona.finish": {
+				"type": "Picker",
+				"props": {
+					"label": "Mascot finish",
+					"hint": "All but Flat look 3D.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/finish"
+					},
+					"options": [
+						{
+							"value": "flat",
+							"label": "Flat",
+							"detail": null
+						},
+						{
+							"value": "fluffy",
+							"label": "Fluffy",
+							"detail": null
+						},
+						{
+							"value": "glass",
+							"label": "Glass",
+							"detail": null
+						},
+						{
+							"value": "pixel",
+							"label": "Pixel",
+							"detail": null
+						},
+						{
+							"value": "clay",
+							"label": "Clay",
+							"detail": null
+						},
+						{
+							"value": "chrome",
+							"label": "Chrome",
+							"detail": null
+						},
+						{
+							"value": "hologram",
+							"label": "Holo",
+							"detail": null
+						}
+					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
+				}
+			},
+			"persona.mascotColor": {
+				"type": "Picker",
+				"props": {
+					"label": "Mascot colour",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/mascotColor"
+					},
+					"customColor": true,
+					"options": [
+						{
+							"value": "persona",
+							"label": "Agent colour",
+							"detail": null
+						},
+						{
+							"value": "own",
+							"label": "The shape’s own",
+							"detail": null
+						},
+						{
+							"value": "#f4f4f4",
+							"label": "White",
+							"detail": null
+						},
+						{
+							"value": "#a8693f",
+							"label": "Brown",
+							"detail": null
+						},
+						{
+							"value": "#f2384b",
+							"label": "Red",
+							"detail": null
+						},
+						{
+							"value": "#ff6a1a",
+							"label": "Orange",
+							"detail": null
+						},
+						{
+							"value": "#f8a01c",
+							"label": "Amber",
+							"detail": null
+						},
+						{
+							"value": "#1fbf68",
+							"label": "Green",
+							"detail": null
+						},
+						{
+							"value": "#14b3a5",
+							"label": "Teal",
+							"detail": null
+						},
+						{
+							"value": "#1f7cf2",
+							"label": "Blue",
+							"detail": null
+						},
+						{
+							"value": "#8b5cf6",
+							"label": "Purple",
+							"detail": null
+						},
+						{
+							"value": "#ec4899",
+							"label": "Pink",
+							"detail": null
+						},
+						{
+							"value": "#7a7a7a",
+							"label": "Gray",
+							"detail": null
+						}
+					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
+				}
+			},
+			"persona.eyeColor": {
+				"type": "Picker",
+				"props": {
+					"label": "Eye colour",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/eyeColor"
+					},
+					"customColor": true,
+					"options": [
+						{
+							"value": "default",
+							"label": "Near black",
+							"detail": null
+						},
+						{
+							"value": "#f4f4f4",
+							"label": "White",
+							"detail": null
+						},
+						{
+							"value": "#a8693f",
+							"label": "Brown",
+							"detail": null
+						},
+						{
+							"value": "#f2384b",
+							"label": "Red",
+							"detail": null
+						},
+						{
+							"value": "#ff6a1a",
+							"label": "Orange",
+							"detail": null
+						},
+						{
+							"value": "#f8a01c",
+							"label": "Amber",
+							"detail": null
+						},
+						{
+							"value": "#1fbf68",
+							"label": "Green",
+							"detail": null
+						},
+						{
+							"value": "#14b3a5",
+							"label": "Teal",
+							"detail": null
+						},
+						{
+							"value": "#1f7cf2",
+							"label": "Blue",
+							"detail": null
+						},
+						{
+							"value": "#8b5cf6",
+							"label": "Purple",
+							"detail": null
+						},
+						{
+							"value": "#ec4899",
+							"label": "Pink",
+							"detail": null
+						},
+						{
+							"value": "#7a7a7a",
+							"label": "Gray",
+							"detail": null
+						}
+					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
+				}
+			},
+			"persona.mood": {
+				"type": "Picker",
+				"props": {
+					"label": "Mascot mood",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/mood"
+					},
+					"options": [
+						{
+							"value": "neutral",
+							"label": "Neutral",
+							"detail": null
+						},
+						{
+							"value": "happy",
+							"label": "Happy",
+							"detail": null
+						}
+					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
+				}
+			},
+			"persona.expression": {
+				"type": "Picker",
+				"props": {
+					"label": "Resting expression",
+					"hint": "What the mascot does while the agent is ready.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/expression"
+					},
+					"searchable": true,
+					"options": [
+						{
+							"value": "idle",
+							"label": "Idle",
+							"detail": null
+						},
+						{
+							"value": "thinking",
+							"label": "Thinking",
+							"detail": null
+						},
+						{
+							"value": "working",
+							"label": "Working",
+							"detail": null
+						},
+						{
+							"value": "waiting",
+							"label": "Waiting",
+							"detail": null
+						},
+						{
+							"value": "blocked",
+							"label": "Blocked",
+							"detail": null
+						},
+						{
+							"value": "done",
+							"label": "Done",
+							"detail": null
+						},
+						{
+							"value": "coding",
+							"label": "Coding",
+							"detail": null
+						},
+						{
+							"value": "researching",
+							"label": "Researching",
+							"detail": null
+						},
+						{
+							"value": "reading",
+							"label": "Reading",
+							"detail": null
+						},
+						{
+							"value": "writing",
+							"label": "Writing",
+							"detail": null
+						},
+						{
+							"value": "searching",
+							"label": "Searching",
+							"detail": null
+						},
+						{
+							"value": "cooking",
+							"label": "Cooking",
+							"detail": null
+						},
+						{
+							"value": "building",
+							"label": "Building",
+							"detail": null
+						},
+						{
+							"value": "debugging",
+							"label": "Debugging",
+							"detail": null
+						},
+						{
+							"value": "listening",
+							"label": "Listening",
+							"detail": null
+						},
+						{
+							"value": "speaking",
+							"label": "Speaking",
+							"detail": null
+						},
+						{
+							"value": "calling",
+							"label": "Calling",
+							"detail": null
+						},
+						{
+							"value": "syncing",
+							"label": "Syncing",
+							"detail": null
+						},
+						{
+							"value": "loading",
+							"label": "Loading",
+							"detail": null
+						},
+						{
+							"value": "excited",
+							"label": "Excited",
+							"detail": null
+						},
+						{
+							"value": "pissed",
+							"label": "Pissed",
+							"detail": null
+						},
+						{
+							"value": "angry",
+							"label": "Angry",
+							"detail": null
+						},
+						{
+							"value": "furious",
+							"label": "Furious",
+							"detail": null
+						},
+						{
+							"value": "annoyed",
+							"label": "Annoyed",
+							"detail": null
+						},
+						{
+							"value": "urgent",
+							"label": "Urgent",
+							"detail": null
+						},
+						{
+							"value": "alert",
+							"label": "Alert",
+							"detail": null
+						},
+						{
+							"value": "surprised",
+							"label": "Surprised",
+							"detail": null
+						},
+						{
+							"value": "shocked",
+							"label": "Shocked",
+							"detail": null
+						},
+						{
+							"value": "confused",
+							"label": "Confused",
+							"detail": null
+						},
+						{
+							"value": "skeptical",
+							"label": "Skeptical",
+							"detail": null
+						},
+						{
+							"value": "smug",
+							"label": "Smug",
+							"detail": null
+						},
+						{
+							"value": "proud",
+							"label": "Proud",
+							"detail": null
+						},
+						{
+							"value": "love",
+							"label": "Love",
+							"detail": null
+						},
+						{
+							"value": "blushing",
+							"label": "Blushing",
+							"detail": null
+						},
+						{
+							"value": "sad",
+							"label": "Sad",
+							"detail": null
+						},
+						{
+							"value": "crying",
+							"label": "Crying",
+							"detail": null
+						},
+						{
+							"value": "nervous",
+							"label": "Nervous",
+							"detail": null
+						},
+						{
+							"value": "worried",
+							"label": "Worried",
+							"detail": null
+						},
+						{
+							"value": "relieved",
+							"label": "Relieved",
+							"detail": null
+						},
+						{
+							"value": "sleeping",
+							"label": "Sleeping",
+							"detail": null
+						},
+						{
+							"value": "sleepy",
+							"label": "Sleepy",
+							"detail": null
+						},
+						{
+							"value": "yawning",
+							"label": "Yawning",
+							"detail": null
+						},
+						{
+							"value": "bored",
+							"label": "Bored",
+							"detail": null
+						},
+						{
+							"value": "zen",
+							"label": "Zen",
+							"detail": null
+						},
+						{
+							"value": "meditating",
+							"label": "Meditating",
+							"detail": null
+						},
+						{
+							"value": "dancing",
+							"label": "Dancing",
+							"detail": null
+						},
+						{
+							"value": "vibing",
+							"label": "Vibing",
+							"detail": null
+						},
+						{
+							"value": "celebrating",
+							"label": "Celebrating",
+							"detail": null
+						},
+						{
+							"value": "cheering",
+							"label": "Cheering",
+							"detail": null
+						},
+						{
+							"value": "laughing",
+							"label": "Laughing",
+							"detail": null
+						},
+						{
+							"value": "giggling",
+							"label": "Giggling",
+							"detail": null
+						},
+						{
+							"value": "wink",
+							"label": "Wink",
+							"detail": null
+						},
+						{
+							"value": "curious",
+							"label": "Curious",
+							"detail": null
+						},
+						{
+							"value": "scheming",
+							"label": "Scheming",
+							"detail": null
+						},
+						{
+							"value": "mischievous",
+							"label": "Mischievous",
+							"detail": null
+						},
+						{
+							"value": "detective",
+							"label": "Detective",
+							"detail": null
+						},
+						{
+							"value": "dizzy",
+							"label": "Dizzy",
+							"detail": null
+						},
+						{
+							"value": "glitching",
+							"label": "Glitching",
+							"detail": null
+						},
+						{
+							"value": "frozen",
+							"label": "Frozen",
+							"detail": null
+						},
+						{
+							"value": "shy",
+							"label": "Shy",
+							"detail": null
+						},
+						{
+							"value": "cool",
+							"label": "Cool",
+							"detail": null
+						},
+						{
+							"value": "heroic",
+							"label": "Heroic",
+							"detail": null
+						},
+						{
+							"value": "rocket",
+							"label": "Rocket",
+							"detail": null
+						},
+						{
+							"value": "sparkle",
+							"label": "Sparkle",
+							"detail": null
+						}
+					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
+				}
+			},
+			"persona.depth": {
+				"type": "Stepper",
+				"props": {
+					"label": "Mascot depth",
+					"hint": "0 is paper thin; 6 is natural.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/depth"
+					},
+					"min": 0,
+					"max": 14,
+					"step": 1,
+					"scale": 1,
+					"integer": true
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
+				}
+			},
+			"persona.followPointer": {
+				"type": "Toggle",
+				"props": {
+					"label": "Eyes follow the pointer",
+					"hint": "On the web.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/followPointer"
+					}
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
 				}
 			},
 			"limits.dailyCapUsd": {
@@ -481,7 +1759,16 @@
 				"children": [
 					"name",
 					"description",
+					"persona.style",
+					"persona.mascot",
 					"persona.color",
+					"persona.finish",
+					"persona.mascotColor",
+					"persona.eyeColor",
+					"persona.mood",
+					"persona.expression",
+					"persona.depth",
+					"persona.followPointer",
 					"limits.dailyCapUsd",
 					"limits.capMode",
 					"limits.eventHardCeilingUsd",
@@ -4134,7 +5421,16 @@
 				"name": "A",
 				"description": "",
 				"persona": {
-					"color": "auto"
+					"style": "orb",
+					"mascot": "auto",
+					"color": "auto",
+					"finish": "flat",
+					"mascotColor": "persona",
+					"eyeColor": "default",
+					"mood": "neutral",
+					"depth": 6,
+					"expression": "idle",
+					"followPointer": false
 				},
 				"model": {
 					"id": "@cf/google/gemma-4-26b-a4b-it",

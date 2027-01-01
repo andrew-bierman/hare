@@ -112,6 +112,9 @@ export const apiV1SettingsSpec = z.object({
 				type: z.string(),
 				props: z.record(z.string(), z.unknown()),
 				children: z.array(z.string()).optional(),
+				visible: z
+					.object({ $state: z.string(), eq: z.string().optional(), neq: z.string().optional() })
+					.optional(),
 			}),
 		),
 		state: z.object({ definition: AgentDefinitionV1 }),

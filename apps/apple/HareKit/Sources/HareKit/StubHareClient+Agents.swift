@@ -456,6 +456,11 @@ extension StubHareClient {
 		let agent = Self.sampleAgents[orgId]?.first { $0.id == agentId }
 		let (version, definition) = versions[agentId] ?? (1, [
 			"schema": "hare.agent/v1", "host": "chat", "name": .string(agent?.name ?? agentId), "description": "",
+			"persona": [
+				"style": mascot == nil ? "orb" : "mascot", "mascot": .string(mascot?.shape ?? "auto"), "color": "auto",
+				"finish": .string(mascot?.finish ?? "flat"), "mascotColor": "persona", "eyeColor": "default", "mood": "neutral", "expression": "idle", "depth": 6,
+				"followPointer": false,
+			],
 			"model": [
 				"id": .string(agent?.modelId ?? "@cf/moonshotai/kimi-k2.6"), "fallbackId": "@cf/google/gemma-4-26b-a4b-it",
 				"reasoningEffort": "provider-default", "requestTimeoutMs": 60000, "sessionAffinity": true,
@@ -501,6 +506,9 @@ extension StubHareClient {
 			["value": "@cf/deepgram/flux", "label": "flux", "detail": .null],
 			["value": "openai/whisper-1", "label": "whisper-1", "detail": "Needs an active OpenAI key for this organization"],
 		]
+		let mascots: [JSONValue] = (["auto"] + PersonaMascot.automaticShapes).map {
+			["value": .string($0), "label": .string($0.capitalized), "detail": .null]
+		}
 		let speakers: JSONValue = [
 			"path": "/definition/voice/tts/model",
 			"options": [
@@ -518,6 +526,17 @@ extension StubHareClient {
 			["key": "transport", "label": "Transport", "kind": "choice", "options": ["auto", "sse", "streamable-http"]],
 		]
 		let servers = field("ListEditor", "mcp.servers", "Servers", ["maxItems": 10, "itemFields": .array(serverFields)])
+		// The web's `showWhen`: a mascot's fields go while the orb is chosen.
+		func mascotOnly(_ element: JSONValue) -> JSONValue {
+			var element = element
+			element["visible"] = ["$state": "/definition/persona/style", "eq": "mascot"]
+			return element
+		}
+		func orbOnly(_ element: JSONValue) -> JSONValue {
+			var element = element
+			element["visible"] = ["$state": "/definition/persona/style", "neq": "mascot"]
+			return element
+		}
 		let spec: JSONValue = [
 			"root": "settings",
 			"elements": [
@@ -539,7 +558,34 @@ extension StubHareClient {
 				"model.sampling.temperature": field("Stepper", "model.sampling.temperature", "Temperature",
 					["min": 0, "max": 2, "step": 0.1, "scale": 1, "integer": false]),
 				"section-model-2": ["type": "Section", "props": ["title": "Agent", "footer": .null],
-					"children": ["name", "description"]],
+					"children": ["name", "description", "persona.style", "persona.mascot", "persona.finish", "persona.mascotColor",
+						"persona.color", "persona.eyeColor", "persona.mood", "persona.expression", "persona.depth",
+						"persona.followPointer"]],
+				"persona.style": field("Picker", "persona.style", "Avatar", ["options": [
+					["value": "orb", "label": "Orb", "detail": .null], ["value": "mascot", "label": "Mascot", "detail": .null],
+				]]),
+				"persona.mascot": mascotOnly(field("Picker", "persona.mascot", "Mascot",
+					["options": .array(mascots), "searchable": true])),
+				"persona.finish": mascotOnly(field("Picker", "persona.finish", "Mascot finish", ["options": [
+					["value": "flat", "label": "Flat"], ["value": "fluffy", "label": "Fluffy"], ["value": "clay", "label": "Clay"],
+					["value": "chrome", "label": "Chrome"],
+				]])),
+				"persona.mascotColor": mascotOnly(field("Picker", "persona.mascotColor", "Mascot colour",
+					["options": [["value": "persona", "label": "Agent colour"], ["value": "own", "label": "The shape's own"]],
+						"customColor": true])),
+				"persona.color": orbOnly(field("Picker", "persona.color", "Persona colour", ["options": [
+					["value": "auto", "label": "Automatic"], ["value": "amber", "label": "Amber"],
+				]])),
+				"persona.eyeColor": mascotOnly(field("Picker", "persona.eyeColor", "Eye colour",
+					["options": [["value": "default", "label": "Near black"]], "customColor": true])),
+				"persona.mood": mascotOnly(field("Picker", "persona.mood", "Mascot mood", ["options": [
+					["value": "neutral", "label": "Neutral"], ["value": "happy", "label": "Happy"],
+				]])),
+				"persona.expression": mascotOnly(field("Picker", "persona.expression", "Resting expression",
+					["options": [["value": "idle", "label": "Idle"], ["value": "love", "label": "Love"]], "searchable": true])),
+				"persona.depth": mascotOnly(field("Stepper", "persona.depth", "Mascot depth",
+					["min": 0, "max": 14, "step": 1, "scale": 1, "integer": true])),
+				"persona.followPointer": mascotOnly(field("Toggle", "persona.followPointer", "Eyes follow the pointer")),
 				"name": field("TextField", "name", "Name", ["multiline": false]),
 				"description": field("TextField", "description", "Description", ["multiline": true]),
 				"page-chat": ["type": "Page", "props": ["title": "Chat"], "children": ["section-chat-0"]],

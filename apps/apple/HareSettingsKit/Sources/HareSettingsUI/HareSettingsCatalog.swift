@@ -356,6 +356,20 @@ private struct PickerRow: View {
 					.accessibilityIdentifier("settings.\(ctx.key)")
 			}
 			.disabled(ctx.isDisabled)
+		} else if ctx.prop("searchable")?.boolValue == true {
+			Hinted(hint: hint) {
+				SearchableRow(
+					label: ctx.label, key: ctx.key, selection: selection,
+					options: currentOptions.map { ($0.value, $0.label) })
+			}
+			.disabled(ctx.isDisabled)
+		} else if ctx.prop("customColor")?.boolValue == true {
+			Hinted(hint: hint) { picker(selection, options: currentOptions) }
+				.disabled(ctx.isDisabled)
+			if !ctx.isDisabled {
+				ColorPicker("Custom \(ctx.label.lowercased())", selection: hexColor(selection), supportsOpacity: false)
+					.accessibilityIdentifier("settings.\(ctx.key).color")
+			}
 		} else if let custom = CustomEntry(ctx.prop("custom")) {
 			// Every provider's models make a long list: it gets a screen of its own rather than a menu.
 			Hinted(hint: hint) {
@@ -386,6 +400,23 @@ private struct PickerRow: View {
 		}
 	}
 
+	/// The choice as a colour, for the system's colour picker; a named choice shows as gray until one is picked.
+	private func hexColor(_ selection: Binding<String>) -> Binding<Color> {
+		Binding(
+			get: {
+				let hex = selection.wrappedValue
+				guard hex.hasPrefix("#"), let value = UInt32(hex.dropFirst(), radix: 16) else { return .gray }
+				return Color(
+					.sRGB, red: Double(value >> 16 & 0xff) / 255, green: Double(value >> 8 & 0xff) / 255,
+					blue: Double(value & 0xff) / 255)
+			},
+			set: { color in
+				let resolved = color.resolve(in: EnvironmentValues())
+				let channels = [resolved.red, resolved.green, resolved.blue].map { Int((min(1, max(0, $0)) * 255).rounded()) }
+				choose(String(format: "#%02x%02x%02x", channels[0], channels[1], channels[2]))
+			})
+	}
+
 	/// Writes the choice and, when the field it `resets` holds a value the choice does not take, that field's first one.
 	private func choose(_ value: String) {
 		guard let path = ctx.binding("value") else { return }
@@ -395,6 +426,70 @@ private struct PickerRow: View {
 			let first = allowed.first, !allowed.contains(ctx.stateValue(at: target)?.stringValue ?? "")
 		else { return }
 		ctx.setState(at: target, to: .string(first))
+	}
+}
+
+/// A choice from a long list: a row showing the current one, opening a sheet with a search field.
+private struct SearchableRow: View {
+	let label: String
+	let key: String
+	@Binding var selection: String
+	let options: [(value: String, label: String)]
+	@State private var isChoosing = false
+
+	var body: some View {
+		Button {
+			isChoosing = true
+		} label: {
+			LabeledContent(label) {
+				Text(options.first { $0.value == selection }?.label ?? selection)
+			}
+		}
+		.tint(.primary)
+		.accessibilityIdentifier("settings.\(key)")
+		.sheet(isPresented: $isChoosing) {
+			SearchableList(title: label, selection: $selection, options: options)
+		}
+	}
+}
+
+private struct SearchableList: View {
+	let title: String
+	@Binding var selection: String
+	let options: [(value: String, label: String)]
+	@State private var search = ""
+	@Environment(\.dismiss) private var dismiss
+
+	var body: some View {
+		NavigationStack {
+			List(options.filter { search.isEmpty || $0.label.localizedStandardContains(search) }, id: \.value) { option in
+				Button {
+					selection = option.value
+					dismiss()
+				} label: {
+					HStack {
+						Text(option.label)
+						Spacer()
+						if option.value == selection {
+							Image(systemName: "checkmark").foregroundStyle(.tint)
+						}
+					}
+					.contentShape(.rect)
+				}
+				.buttonStyle(.plain)
+				.accessibilityAddTraits(option.value == selection ? .isSelected : [])
+			}
+			.searchable(text: $search)
+			.navigationTitle(title)
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Cancel") { dismiss() }
+				}
+			}
+		}
+		#if os(macOS)
+			.frame(minWidth: 320, minHeight: 420)
+		#endif
 	}
 }
 

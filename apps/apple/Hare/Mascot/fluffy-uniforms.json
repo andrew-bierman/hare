@@ -1,0 +1,22 @@
+{
+	"vert": {
+		"view": 0,
+		"pivot": 48,
+		"extent": 64,
+		"radius": 76,
+		"shell": 80,
+		"strandWidth": 84,
+		"pass": 88,
+		"eyeRegion": 96,
+		"eyeSize": 128
+	},
+	"frag": {
+		"color": 0,
+		"ink": 16,
+		"view": 32,
+		"pass": 80,
+		"shell": 84,
+		"eyeRegion": 96,
+		"eyeSize": 128
+	}
+}
