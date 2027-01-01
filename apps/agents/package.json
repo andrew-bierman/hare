@@ -4,6 +4,7 @@
 	"license": "AGPL-3.0-or-later",
 	"type": "module",
 	"scripts": {
+		"test": "echo 'No tests ran. Run them from the repository root: bun run test apps/agents' >&2; false",
 		"typecheck": "tsc --noEmit",
 		"types": "wrangler types env.d.ts --include-runtime false"
 	},

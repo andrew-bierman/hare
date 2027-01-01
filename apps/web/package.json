@@ -10,6 +10,7 @@
 		"dev": "portless",
 		"dev:app": "vite dev",
 		"preview": "vite preview",
+		"test": "echo 'No tests ran. Run them from the repository root: bun run test apps/web' >&2; false",
 		"test:components": "vitest run --config vitest.components.config.ts",
 		"test:e2e": "playwright test",
 		"typecheck": "tsc --noEmit",

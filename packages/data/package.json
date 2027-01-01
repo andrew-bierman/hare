@@ -14,6 +14,7 @@
 	"scripts": {
 		"auth:schema": "auth generate --config better-auth.schema.ts --output src/auth-schema.ts --yes",
 		"db:generate": "drizzle-kit generate",
+		"test": "echo 'No tests ran. Run them from the repository root: bun run test packages/data' >&2; false",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p test"
 	},
 	"dependencies": {
