@@ -14,8 +14,9 @@ private struct ReadableListWidth: ViewModifier {
 
 	func body(content: Content) -> some View {
 		content
-			.contentMargins(
-				.horizontal, AdaptiveLayoutMetrics.readableMargin(forWidth: width), for: .scrollContent)
-		.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+			// Not `contentMargins`: beside an open sidebar that margin is swallowed on the leading side, which
+			// leaves the rows off centre. Safe-area padding adds to the sidebar's inset.
+			.safeAreaPadding(.horizontal, AdaptiveLayoutMetrics.readablePadding(forWidth: width))
+			.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
 	}
 }
