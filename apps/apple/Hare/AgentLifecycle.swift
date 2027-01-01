@@ -167,7 +167,7 @@ struct AgentMoreButton<Items: View>: View {
 		} label: {
 			Label("More actions for \(name)", systemImage: "ellipsis")
 				.labelStyle(.iconOnly)
-				.frame(width: 44, height: 44)
+				.frame(minWidth: 44, minHeight: 44)
 				.contentShape(.rect)
 		}
 		.menuIndicator(.hidden)
