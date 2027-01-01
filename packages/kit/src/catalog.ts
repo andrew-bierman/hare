@@ -231,6 +231,11 @@ export interface FetchedCatalog {
 	stt: VoiceModel[]
 	/** AI Gateway catalog chat models from the named gateway (`source: 'gateway'`). */
 	gatewayModels?: CatalogModel[]
+	/**
+	 * True when `gatewayModels` omits the gateway's public list (e.g. it failed and only custom
+	 * provider models were fetched), so stored gateway rows must be preserved rather than pruned.
+	 */
+	gatewayModelsIncomplete?: boolean
 }
 
 export async function fetchCatalog(ai: ModelSearch): Promise<FetchedCatalog> {

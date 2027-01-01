@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
 	CATALOG_MAX_AGE_MS,
 	catalogIsStale,
@@ -801,14 +801,42 @@ describe('AI Gateway custom providers', () => {
 		)
 	})
 
-	it('still throws when the gateway catalog request itself fails', async () => {
-		await expect(
-			fetchGatewayCatalog({
+	it('reports a failed gateway catalog request and still returns custom provider models', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+		try {
+			const failures: number[] = []
+			const models = await fetchGatewayCatalog({
 				accountId: 'acc-1',
 				apiToken: 'tok-1',
 				gatewayId: 'hare',
-				fetch: (input) => json({ success: false }, urlOf(input).includes('/models') ? 502 : 200),
-			}),
-		).rejects.toThrow(/catalog request failed with status 502/)
+				onPublicCatalogFailure: (status) => failures.push(status),
+				fetch: (input) => {
+					const url = urlOf(input)
+					if (url.endsWith('/gateways/hare/models')) return json({ success: false }, 404)
+					if (url.includes('/custom-providers/costs')) {
+						return json({
+							result: [
+								{
+									account_provider_id: 'prov-1',
+									model: 'abab6.5s-chat',
+									cost_in: 0.0000003,
+									cost_out: 0.0000012,
+								},
+							],
+						})
+					}
+					return json({
+						result: [{ id: 'prov-1', name: 'MiniMax', slug: 'minimax', enable: true }],
+					})
+				},
+			})
+			expect(failures).toEqual([404])
+			expect(models.map((m) => m.id)).toEqual(['custom-minimax/abab6.5s-chat'])
+			expect(warn).toHaveBeenCalledWith(
+				expect.stringContaining('catalog request failed with status 404'),
+			)
+		} finally {
+			warn.mockRestore()
+		}
 	})
 })

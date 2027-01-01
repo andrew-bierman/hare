@@ -74,24 +74,41 @@ function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 		createDb(env.DB),
 		async () => {
 			const gatewayId = resolveGatewayId(env)
-			if (!gatewayId || !env.CF_ACCOUNT_ID || !env.CF_ANALYTICS_TOKEN) {
+			const accountId = env.CF_ACCOUNT_ID
+			const apiToken = env.CF_ANALYTICS_TOKEN
+			if (!gatewayId || !accountId || !apiToken) {
 				return fetchCatalog(env.AI)
 			}
-			const [workers, gatewayModels] = await Promise.all([
+			const [workers, gateway] = await Promise.all([
 				fetchCatalog(env.AI),
-				fetchGatewayCatalog({
-					accountId: env.CF_ACCOUNT_ID,
-					apiToken: env.CF_ANALYTICS_TOKEN,
-					gatewayId,
-				}).catch((error: unknown) => {
-					console.error(
-						'AI Gateway catalog refresh failed; keeping last good gateway models',
-						error,
-					)
-					return undefined
-				}),
+				(async () => {
+					let incomplete = false
+					try {
+						const gatewayModels = await fetchGatewayCatalog({
+							accountId,
+							apiToken,
+							gatewayId,
+							onPublicCatalogFailure: () => {
+								incomplete = true
+							},
+						})
+						return { gatewayModels, incomplete }
+					} catch (error) {
+						console.error(
+							'AI Gateway catalog refresh failed; keeping last good gateway models',
+							error,
+						)
+						return undefined
+					}
+				})(),
 			])
-			return gatewayModels === undefined ? workers : { ...workers, gatewayModels }
+			return gateway === undefined
+				? workers
+				: {
+						...workers,
+						gatewayModels: gateway.gatewayModels,
+						gatewayModelsIncomplete: gateway.incomplete,
+					}
 		},
 		{ now, maxAgeMs: Number.NEGATIVE_INFINITY },
 	)

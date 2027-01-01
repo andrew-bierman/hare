@@ -1,7 +1,7 @@
 // The cron is the only caller that reads the AI Gateway's models; hare-web's readers refresh Workers AI alone.
 import { createExecutionContext, createScheduledController } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { beforeAll, expect, it } from 'vitest'
+import { beforeAll, expect, it, vi } from 'vitest'
 import models from '../../../packages/kit/test/fixtures/workers-ai-models.json'
 import { HareAgents } from '../src/server'
 import { seedOrg, serveFakes } from './helpers'
@@ -46,6 +46,74 @@ it('should read gateway models even when a reader has just refreshed the catalog
 		.bind(GATEWAY_MODEL)
 		.first()
 	expect(row).toEqual({ source: 'gateway' })
+})
+
+it('keeps stored gateway models and stores custom provider models when the public gateway list fails', async () => {
+	const scheduledTime = Date.now()
+	const storedGateway = 'anthropic/claude-stored-cron-test'
+	const customGateway = 'custom-minimax/abab6.5s-chat'
+	await env.DB.prepare(
+		'insert or replace into model_catalog (id, kind, source, label, fetched_at) values (?, ?, ?, ?, ?)',
+	)
+		.bind(storedGateway, 'chat', 'gateway', 'stored', scheduledTime - 60_000)
+		.run()
+	const originalFetch = globalThis.fetch
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+	globalThis.fetch = (async (input: RequestInfo | URL) => {
+		const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+		if (url.endsWith('/gateways/hare/models'))
+			return Response.json({ success: false }, { status: 404 })
+		if (url.includes('/custom-providers/costs')) {
+			return Response.json({
+				success: true,
+				result: [
+					{
+						account_provider_id: 'prov-1',
+						model: 'abab6.5s-chat',
+						cost_in: 0.0000003,
+						cost_out: 0.0000012,
+					},
+				],
+			})
+		}
+		if (url.includes('/custom-providers')) {
+			return Response.json({
+				success: true,
+				result: [{ id: 'prov-1', name: 'MiniMax', slug: 'minimax', enable: true }],
+			})
+		}
+		return Response.json({ success: true, result: [] })
+	}) as typeof fetch
+	try {
+		const worker = new HareAgents(createExecutionContext(), {
+			...env,
+			AI: {
+				models: async ({ task }: { task?: string } = {}) =>
+					(models as Array<{ task?: { name?: string } }>).filter((m) => m.task?.name === task),
+			},
+			AI_GATEWAY_ID: 'hare',
+			CF_ACCOUNT_ID: 'account',
+			CF_ANALYTICS_TOKEN: 'token',
+		} as never)
+		await worker.scheduled(
+			createScheduledController({ scheduledTime: new Date(scheduledTime), cron: '0 */6 * * *' }),
+		)
+		const rows = await env.DB.prepare(
+			'select id, source from model_catalog where id in (?, ?) order by id',
+		)
+			.bind(storedGateway, customGateway)
+			.all<{ id: string; source: string }>()
+		expect(rows.results).toEqual([
+			{ id: storedGateway, source: 'gateway' },
+			{ id: customGateway, source: 'gateway' },
+		])
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining('catalog request failed with status 404'),
+		)
+	} finally {
+		globalThis.fetch = originalFetch
+		warn.mockRestore()
+	}
 })
 
 it('should fetch Workers AI and AI Gateway catalogs concurrently on scheduled refresh', async () => {
