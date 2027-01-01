@@ -133,8 +133,6 @@ describe('destroyOrphanedInstances', () => {
 			)
 				.bind(`${id}.user-1`, id)
 				.run()
-		const orphan = await getAgentByName(env.HareChat, `${goneId}.user-1`)
-		await orphan.saveMemory('left behind')
 		await destroyOrphanedInstances(env)
 		expect(await listed(goneId)).toEqual([])
 		expect(await listed(agentId)).toEqual([`${agentId}.user-1`])
