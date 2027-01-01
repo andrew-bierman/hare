@@ -3140,13 +3140,15 @@ export class HareChat extends VoiceThink<Env> {
 		)
 	}
 
-	/** This instance's MCP tools; a proxied turn's come from the member instance that owns them. */
-	/** The MCP tools, as both the model and code it writes call them. */
+	/**
+	 * This instance's MCP tools, as both the model and its code call them. A proxied turn's come from the
+	 * member instance that owns them.
+	 */
 	#mcpToolSet(): ToolSet {
 		// The owning instance handles prompts for the calls proxied to it.
 		if (this.#proxiesMcp()) return this.#proxiedMcp.tools
 		const tools: ToolSet = { ...this.mcp.getAITools() }
-		for (const { serverId, name: tool, annotations } of this.mcp.listTools()) {
+		for (const { serverId, name: tool } of this.mcp.listTools()) {
 			const key = mcpToolKey({ serverId, name: tool })
 			const found = tools[key]
 			if (!found || (this.#elicitationModes.get(serverId) ?? 'off') === 'off') continue
@@ -3530,15 +3532,11 @@ export class HareChat extends VoiceThink<Env> {
 		const own = this.#definitionTools(def)
 		// Read after reconciling, so a server the definition dropped offers nothing this turn.
 		const mcp: ToolSet = { ...this.#mcpToolSet() }
-		const mcpMeta = new Map<
-			string,
-			{ serverId: string; tool: string; annotations?: McpToolAnnotations }
-		>()
+		const mcpMeta = new Map<string, { serverId: string; annotations?: McpToolAnnotations }>()
 		for (const entry of this.#mcpEntries()) {
 			const key = mcpToolKey(entry)
 			mcpMeta.set(key, {
 				serverId: entry.serverId,
-				tool: entry.name,
 				annotations: entry.annotations,
 			})
 		}
