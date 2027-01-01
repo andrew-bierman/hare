@@ -1,8 +1,10 @@
-import { tool } from 'ai'
+import { type Tool, tool } from 'ai'
+import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import {
 	approvalProblem,
+	createCodeExecution,
 	executionOutput,
 	isToolErrorResult,
 	sandboxTool,
@@ -159,4 +161,80 @@ describe('sandboxTool onCall', () => {
 		await expect(run({})).rejects.toThrow('Out of budget')
 		expect(onCall.mock.calls).toEqual([[{ failed: true }]])
 	})
+})
+
+describe('the stop signal of an approval-resumed run', () => {
+	/** Pauses a run at a tool that asks, then approves it, and returns the signal the resumed call was given. */
+	async function resumedSignal({ otherStillRunning }: { otherStillRunning: boolean }) {
+		const stub = env.HareChat.get(env.HareChat.newUniqueId())
+		return runInDurableObject(stub, async (_instance, ctx) => {
+			const given: Array<AbortSignal | undefined> = []
+			let release = () => {}
+			const gate = new Promise<void>((resolve) => {
+				release = resolve
+			})
+			let holding = false
+			const wrap = (inner: Tool, needsApproval?: boolean) =>
+				sandboxTool({ tool: inner, needsApproval, secrets: () => [] })
+			const code = createCodeExecution({
+				ctx,
+				loader: env.LOADER!,
+				maxChars: 1000,
+				secrets: () => [],
+				tools: {
+					asks: wrap(
+						tool({
+							inputSchema: z.object({}),
+							execute: async (_input, { abortSignal }) => {
+								given.push(abortSignal)
+								return 'asked'
+							},
+						}),
+						true,
+					),
+					holds: wrap(
+						tool({
+							inputSchema: z.object({}),
+							execute: async () => {
+								holding = true
+								await gate
+								return 'held'
+							},
+						}),
+					),
+				},
+			})
+			const run = (name: string, turn: AbortSignal) =>
+				code.tool.execute!({ code: `async () => await tools.${name}({})` }, {
+					toolCallId: name,
+					messages: [],
+					abortSignal: turn,
+				} as never) as Promise<{ status: string; executionId: string }>
+
+			// The turn that paused has ended, which aborts its signal.
+			const first = new AbortController()
+			const paused = await run('asks', first.signal)
+			expect(paused.status).toBe('paused')
+			first.abort()
+
+			const other = new AbortController()
+			const running = otherStillRunning ? run('holds', other.signal) : null
+			if (running) await vi.waitFor(() => expect(holding).toBe(true))
+			await code.runtime.approve({ executionId: paused.executionId })
+			// And that other run's turn ends while the resumed call could still be going.
+			other.abort()
+			release()
+			await running
+			expect(given).toHaveLength(1)
+			return given[0]
+		})
+	}
+
+	it.each([false, true])(
+		'is not the signal of a turn that ends, with another run in flight: %s',
+		async (otherStillRunning) => {
+			expect((await resumedSignal({ otherStillRunning }))?.aborted ?? false).toBe(false)
+		},
+		30_000,
+	)
 })

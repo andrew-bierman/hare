@@ -137,8 +137,8 @@ export function approvalProblem(pending: readonly PendingAction[], seq: number |
 	return null
 }
 
-/** The tools code calls, each told when a running `execute` call is stopped. */
-function stoppable(tools: ToolSet, running: ReadonlySet<AbortSignal>): ToolSet {
+/** The tools code calls, each told when the `execute` call running its code is stopped. */
+function stoppable(tools: ToolSet, stopSignal: () => AbortSignal | undefined): ToolSet {
 	const out: ToolSet = {}
 	for (const [name, tool] of Object.entries(tools)) {
 		const execute = tool.execute
@@ -148,7 +148,7 @@ function stoppable(tools: ToolSet, running: ReadonlySet<AbortSignal>): ToolSet {
 					execute: (input: unknown, options: object) =>
 						execute(input as never, {
 							...(options as Parameters<typeof execute>[1]),
-							abortSignal: running.size ? AbortSignal.any([...running]) : undefined,
+							abortSignal: stopSignal(),
 						}),
 				} as Tool)
 			: tool
@@ -171,6 +171,12 @@ export function createCodeExecution(options: {
 		executionOutput({ output, maxChars, secrets: secrets(), persistOutput, toolCallId })
 	/** The signals of the `execute` calls running: codemode hands the tools the code calls none. */
 	const running = new Set<AbortSignal>()
+	/**
+	 * Approval-resumed runs in progress. A call cannot be traced to its run, and a resumed one must not be
+	 * ended by another run's turn, so while one resumes no call is given a signal.
+	 */
+	let resuming = 0
+	const stopSignal = () => (running.size && !resuming ? AbortSignal.any([...running]) : undefined)
 	const runtime = createCodemodeRuntime({
 		ctx,
 		name: RUNTIME_NAME,
@@ -179,11 +185,18 @@ export function createCodeExecution(options: {
 			timeout: PASS_TIMEOUT_MS,
 			globalOutbound: null,
 		}),
-		connectors: [new ToolSetConnector(ctx, { tools: stoppable(tools, running) })],
+		connectors: [new ToolSetConnector(ctx, { tools: stoppable(tools, stopSignal) })],
 	})
 	// Think writes what `approve` returns straight into the thread, so shape it here too.
 	const approve = runtime.approve.bind(runtime)
-	runtime.approve = async (request) => shape(await approve(request))
+	runtime.approve = async (request) => {
+		resuming++
+		try {
+			return shape(await approve(request))
+		} finally {
+			resuming--
+		}
+	}
 
 	const names = Object.keys(tools)
 	const base = runtime.tool({
