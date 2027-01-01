@@ -163,78 +163,95 @@ describe('sandboxTool onCall', () => {
 	})
 })
 
-describe('the stop signal of an approval-resumed run', () => {
-	/** Pauses a run at a tool that asks, then approves it, and returns the signal the resumed call was given. */
-	async function resumedSignal({ otherStillRunning }: { otherStillRunning: boolean }) {
+describe('the stop signal of a code run', () => {
+	type Run = (name: string, turn: AbortSignal) => Promise<{ status: string; executionId: string }>
+
+	/** Code over three tools, each noting the signal it was given; `holds` and `also` wait to be released. */
+	async function inRuntime(
+		test: (runtime: {
+			run: Run
+			approve: (executionId: string) => Promise<unknown>
+			given: Map<string, AbortSignal | undefined>
+			release: (name: string) => void
+		}) => Promise<void>,
+	) {
 		const stub = env.HareChat.get(env.HareChat.newUniqueId())
-		return runInDurableObject(stub, async (_instance, ctx) => {
-			const given: Array<AbortSignal | undefined> = []
-			let release = () => {}
-			const gate = new Promise<void>((resolve) => {
-				release = resolve
-			})
-			let holding = false
-			const wrap = (inner: Tool, needsApproval?: boolean) =>
-				sandboxTool({ tool: inner, needsApproval, secrets: () => [] })
+		await runInDurableObject(stub, async (_instance, ctx) => {
+			const given = new Map<string, AbortSignal | undefined>()
+			const gates = new Map<string, () => void>()
+			const noting = ({ name, held }: { name: string; held?: boolean }) =>
+				sandboxTool({
+					tool: tool({
+						inputSchema: z.object({}),
+						execute: async (_input, { abortSignal }) => {
+							if (held)
+								await new Promise<void>((resolve) => {
+									gates.set(name, resolve)
+									given.set(name, abortSignal)
+								})
+							else given.set(name, abortSignal)
+							return name
+						},
+					}),
+					needsApproval: name === 'asks',
+					secrets: () => [],
+				})
 			const code = createCodeExecution({
 				ctx,
 				loader: env.LOADER!,
 				maxChars: 1000,
 				secrets: () => [],
 				tools: {
-					asks: wrap(
-						tool({
-							inputSchema: z.object({}),
-							execute: async (_input, { abortSignal }) => {
-								given.push(abortSignal)
-								return 'asked'
-							},
-						}),
-						true,
-					),
-					holds: wrap(
-						tool({
-							inputSchema: z.object({}),
-							execute: async () => {
-								holding = true
-								await gate
-								return 'held'
-							},
-						}),
-					),
+					asks: noting({ name: 'asks' }),
+					holds: noting({ name: 'holds', held: true }),
+					also: noting({ name: 'also', held: true }),
 				},
 			})
-			const run = (name: string, turn: AbortSignal) =>
-				code.tool.execute!({ code: `async () => await tools.${name}({})` }, {
-					toolCallId: name,
-					messages: [],
-					abortSignal: turn,
-				} as never) as Promise<{ status: string; executionId: string }>
+			await test({
+				given,
+				release: (name) => gates.get(name)?.(),
+				approve: (executionId) => code.runtime.approve({ executionId }),
+				run: (name, turn) =>
+					code.tool.execute!({ code: `async () => await tools.${name}({})` }, {
+						toolCallId: name,
+						messages: [],
+						abortSignal: turn,
+					} as never) as ReturnType<Run>,
+			})
+		})
+	}
 
-			// The turn that paused has ended, which aborts its signal.
+	it('is its own run’s, when two overlap', async () => {
+		await inRuntime(async ({ run, given, release }) => {
+			const background = new AbortController()
+			const turn = new AbortController()
+			const first = run('holds', background.signal)
+			const second = run('also', turn.signal)
+			await vi.waitFor(() => expect(given.size).toBe(2))
+			turn.abort()
+			expect(given.get('holds')?.aborted).toBe(false)
+			expect(given.get('also')?.aborted).toBe(true)
+			release('holds')
+			release('also')
+			await Promise.all([first, second])
+		})
+	}, 30_000)
+
+	it('is no turn that ended, once an approval resumes it with another run in flight', async () => {
+		await inRuntime(async ({ run, approve, given, release }) => {
 			const first = new AbortController()
 			const paused = await run('asks', first.signal)
 			expect(paused.status).toBe('paused')
 			first.abort()
-
 			const other = new AbortController()
-			const running = otherStillRunning ? run('holds', other.signal) : null
-			if (running) await vi.waitFor(() => expect(holding).toBe(true))
-			await code.runtime.approve({ executionId: paused.executionId })
-			// And that other run's turn ends while the resumed call could still be going.
+			const running = run('holds', other.signal)
+			await vi.waitFor(() => expect(given.has('holds')).toBe(true))
+			await approve(paused.executionId)
 			other.abort()
-			release()
+			expect(given.has('asks')).toBe(true)
+			expect(given.get('asks')?.aborted ?? false).toBe(false)
+			release('holds')
 			await running
-			expect(given).toHaveLength(1)
-			return given[0]
 		})
-	}
-
-	it.each([false, true])(
-		'is not the signal of a turn that ends, with another run in flight: %s',
-		async (otherStillRunning) => {
-			expect((await resumedSignal({ otherStillRunning }))?.aborted ?? false).toBe(false)
-		},
-		30_000,
-	)
+	}, 30_000)
 })

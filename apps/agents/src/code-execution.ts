@@ -138,7 +138,7 @@ export function approvalProblem(pending: readonly PendingAction[], seq: number |
 }
 
 /** The tools code calls, each told when the `execute` call running its code is stopped. */
-function stoppable(tools: ToolSet, stopSignal: () => AbortSignal | undefined): ToolSet {
+function stoppable(tools: ToolSet, signal: AbortSignal): ToolSet {
 	const out: ToolSet = {}
 	for (const [name, tool] of Object.entries(tools)) {
 		const execute = tool.execute
@@ -148,7 +148,7 @@ function stoppable(tools: ToolSet, stopSignal: () => AbortSignal | undefined): T
 					execute: (input: unknown, options: object) =>
 						execute(input as never, {
 							...(options as Parameters<typeof execute>[1]),
-							abortSignal: stopSignal(),
+							abortSignal: signal,
 						}),
 				} as Tool)
 			: tool
@@ -169,34 +169,22 @@ export function createCodeExecution(options: {
 	const { ctx, loader, tools, maxChars, secrets, persistOutput } = options
 	const shape = (output: ProxyToolOutput, toolCallId?: string) =>
 		executionOutput({ output, maxChars, secrets: secrets(), persistOutput, toolCallId })
-	/** The signals of the `execute` calls running: codemode hands the tools the code calls none. */
-	const running = new Set<AbortSignal>()
-	/**
-	 * Approval-resumed runs in progress. A call cannot be traced to its run, and a resumed one must not be
-	 * ended by another run's turn, so while one resumes no call is given a signal.
-	 */
-	let resuming = 0
-	const stopSignal = () => (running.size && !resuming ? AbortSignal.any([...running]) : undefined)
-	const runtime = createCodemodeRuntime({
-		ctx,
-		name: RUNTIME_NAME,
-		executor: new DynamicWorkerExecutor({
-			loader,
-			timeout: PASS_TIMEOUT_MS,
-			globalOutbound: null,
-		}),
-		connectors: [new ToolSetConnector(ctx, { tools: stoppable(tools, stopSignal) })],
-	})
+	/** A handle on the runtime whose tools are `given`. Runs are kept in storage, so any handle sees them all. */
+	const handle = (given: ToolSet) =>
+		createCodemodeRuntime({
+			ctx,
+			name: RUNTIME_NAME,
+			executor: new DynamicWorkerExecutor({
+				loader,
+				timeout: PASS_TIMEOUT_MS,
+				globalOutbound: null,
+			}),
+			connectors: [new ToolSetConnector(ctx, { tools: given })],
+		})
+	const runtime = handle(tools)
 	// Think writes what `approve` returns straight into the thread, so shape it here too.
 	const approve = runtime.approve.bind(runtime)
-	runtime.approve = async (request) => {
-		resuming++
-		try {
-			return shape(await approve(request))
-		} finally {
-			resuming--
-		}
-	}
+	runtime.approve = async (request) => shape(await approve(request))
 
 	const names = Object.keys(tools)
 	const base = runtime.tool({
@@ -215,13 +203,11 @@ export function createCodeExecution(options: {
 					typeof (callOptions as { toolCallId?: unknown } | undefined)?.toolCallId === 'string'
 						? (callOptions as { toolCallId: string }).toolCallId
 						: undefined
+				// Codemode hands the tools code calls no signal, and cannot say which run is calling: each
+				// run gets a handle bound to its own.
 				const signal = (callOptions as { abortSignal?: AbortSignal } | undefined)?.abortSignal
-				if (signal) running.add(signal)
-				try {
-					return shape(await base.execute(input, callOptions), toolCallId)
-				} finally {
-					if (signal) running.delete(signal)
-				}
+				const run = signal ? handle(stoppable(tools, signal)).tool() : base
+				return shape(await run.execute!(input, callOptions as never), toolCallId)
 			},
 		} as unknown as Tool,
 	}
