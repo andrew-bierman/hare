@@ -413,6 +413,7 @@ interface McpPromptChat {
 		serverId: string,
 		request: ElicitationRequest,
 	): Promise<ElicitationReply>
+	cancelProxiedElicitation(orgId: string, serverId: string): Promise<void>
 }
 
 /** What a failed MCP tool call said. */
@@ -733,6 +734,8 @@ export class HareChat extends VoiceThink<Env> {
 	#elicitationModes = new Map<string, McpElicitationMode>()
 	/** Where an in-flight proxied MCP call may show a prompt, while its connection's handler runs. */
 	readonly #mcpCall = new AsyncLocalStorage<McpCallContext>()
+	/** Calls in flight per server, for server requests that arrive outside a call's async context (SSE). */
+	readonly #activeMcpCalls = new Map<string, Set<McpCallContext>>()
 	#elicitations = new ElicitationBroker({
 		canPrompt: () => !this.getConnections(ELICITATION_CLIENT_PARAM)[Symbol.iterator]().next().done,
 		publish: (pending) => {
@@ -2811,7 +2814,7 @@ export class HareChat extends VoiceThink<Env> {
 		const handler =
 			(kind: 'form' | 'url') =>
 			async (request: { params: unknown }, serverId: string, signal?: AbortSignal) => {
-				const call = this.#mcpCall.getStore()
+				const call = this.#mcpCall.getStore() ?? this.#activeMcpCall(serverId)
 				if (call?.promptTo === null) {
 					call.refused = true
 					return { action: 'decline' as const }
@@ -2820,16 +2823,23 @@ export class HareChat extends VoiceThink<Env> {
 				const parsed = elicitationAllows(mode, kind) ? parseElicitation(request.params) : null
 				if (!parsed) return { action: 'decline' as const }
 				if (call?.promptTo && call.promptTo !== this.name) {
-					const chat = await getAgentByName(this.env.HareChat, call.promptTo)
-					return (chat as unknown as McpPromptChat).askProxiedElicitation(
-						call.orgId,
-						serverId,
-						parsed,
-					)
+					const chat = await this.#memberChat(call.promptTo)
+					return chat.askProxiedElicitation(call.orgId, serverId, parsed)
 				}
 				return this.#elicitations.ask({ server: serverId, request: parsed, signal })
 			}
 		this.mcp.configureElicitationHandlers({ form: handler('form'), url: handler('url') })
+	}
+
+	/**
+	 * The call a server's request belongs to. A request that arrives on the connection's own stream (legacy
+	 * SSE, or a streamable-HTTP GET stream) is outside the call's async context; while a call on that server
+	 * is in flight, prefer one that cannot prompt, so an isolated run never reaches the member's chat.
+	 */
+	#activeMcpCall(serverId: string): McpCallContext | undefined {
+		const active = this.#activeMcpCalls.get(serverId)
+		if (!active?.size) return undefined
+		return [...active].find((call) => call.promptTo === null) ?? [...active][0]
 	}
 
 	/**
@@ -2842,31 +2852,46 @@ export class HareChat extends VoiceThink<Env> {
 		tool,
 		input,
 		signal,
+		context,
 	}: {
 		serverId: string
 		tool: string
 		input: unknown
 		signal?: AbortSignal
+		context?: McpCallContext
 	}) {
-		const call = this.#mcpCall.getStore()
-		const cancel = () => this.#elicitations.cancel(serverId)
-		signal?.addEventListener('abort', cancel)
-		try {
-			const result = await this.mcp.callTool(
-				{ serverId, name: tool, arguments: input as Record<string, unknown> },
-				{ signal, timeout: ELICITATION_TIMEOUT_MS + 60_000 },
-			)
-			if (call?.refused) return refusedInput()
-			if (result.isError) throw new Error(toolErrorText(result))
-			return result
-		} catch (error) {
-			// A call that ended (timed out, say) takes its prompt with it.
-			cancel()
-			if (call?.refused) return refusedInput()
-			throw error
-		} finally {
-			signal?.removeEventListener('abort', cancel)
-		}
+		const call: McpCallContext = context ?? { orgId: '', promptTo: this.name }
+		const active = this.#activeMcpCalls.get(serverId) ?? new Set<McpCallContext>()
+		if (!this.#activeMcpCalls.has(serverId)) this.#activeMcpCalls.set(serverId, active)
+		active.add(call)
+		return this.#mcpCall.run(call, async () => {
+			const cancel = () => {
+				this.#elicitations.cancel(serverId)
+				if (!call.promptTo || call.promptTo === this.name) return
+				void this.#memberChat(call.promptTo)
+					.then((chat) => chat.cancelProxiedElicitation(call.orgId, serverId))
+					.catch((error: unknown) => console.warn('Cancelling a proxied MCP prompt failed', error))
+			}
+			signal?.addEventListener('abort', cancel)
+			try {
+				const result = await this.mcp.callTool(
+					{ serverId, name: tool, arguments: input as Record<string, unknown> },
+					{ signal, timeout: ELICITATION_TIMEOUT_MS + 60_000 },
+				)
+				if (call.refused) return refusedInput()
+				if (result.isError) throw new Error(toolErrorText(result))
+				return result
+			} catch (error) {
+				// A call that ended (timed out, say) takes its prompt with it.
+				cancel()
+				if (call.refused) return refusedInput()
+				throw error
+			} finally {
+				signal?.removeEventListener('abort', cancel)
+				active.delete(call)
+				if (active.size === 0) this.#activeMcpCalls.delete(serverId)
+			}
+		})
 	}
 
 	/** The prompts MCP servers are waiting on, for a client that connects while one is open. */
@@ -3207,17 +3232,22 @@ export class HareChat extends VoiceThink<Env> {
 		if (!server || server.approval === 'never' || this.#mcpProblem(server.url))
 			throw new Error(`MCP server ${serverId} is not available`)
 		if (server.elicitation !== 'off') {
-			const call: McpCallContext = {
-				orgId,
-				promptTo: promptTo === undefined ? this.name : promptTo,
-			}
-			return this.#mcpCall.run(call, () =>
-				this.#callElicitingTool({ serverId, tool: name, input: args }),
-			)
+			return this.#callElicitingTool({
+				serverId,
+				tool: name,
+				input: args,
+				context: { orgId, promptTo: promptTo === undefined ? this.name : promptTo },
+			})
 		}
 		const result = await this.mcp.callTool({ serverId, name, arguments: args })
 		if (result.isError) throw new Error(toolErrorText(result))
 		return result
+	}
+
+	/** Another member instance's live chat, to show or cancel a proxied call's prompt. */
+	async #memberChat(name: string): Promise<McpPromptChat> {
+		const chat = await getAgentByName(this.env.HareChat, name)
+		return chat as unknown as McpPromptChat
 	}
 
 	/**
@@ -3232,6 +3262,13 @@ export class HareChat extends VoiceThink<Env> {
 		const { row } = await this.#load()
 		if (row.organizationId !== orgId) throw new Error('Agent not found')
 		return this.#elicitations.ask({ server: serverId, request })
+	}
+
+	/** For a proxied call that ended: clears its prompt here, as the calling instance's cancel would. */
+	async cancelProxiedElicitation(orgId: string, serverId: string): Promise<void> {
+		const { row } = await this.#load()
+		if (row.organizationId !== orgId) throw new Error('Agent not found')
+		this.#elicitations.cancel(serverId)
 	}
 
 	/**
