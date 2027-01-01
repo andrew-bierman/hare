@@ -11,6 +11,7 @@
 	"scripts": {
 		"build": "bun build src/main.ts --target=node --outfile=dist/hare.js",
 		"start": "bun src/main.ts",
+		"test": "echo 'No tests ran. Run them from the repository root: bun run test apps/cli' >&2; false",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {

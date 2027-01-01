@@ -8,6 +8,7 @@
 		".": "./src/index.ts"
 	},
 	"scripts": {
+		"test": "echo 'No tests ran. Run them from the repository root: bun run test packages/templates' >&2; false",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
