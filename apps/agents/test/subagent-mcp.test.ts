@@ -1038,10 +1038,9 @@ describe('MCP elicitation in proxied calls', () => {
 
 	it('ends a call that code made when the run is stopped', async () => {
 		sseElicitor.reset()
-		const base = sseElicitingDef()
 		const id = await seedAgent(
 			sseElicitingDef({
-				tools: { ...base.tools, codeExecution: true, approval: { codeExecution: 'always' } },
+				tools: { toolSearch: false, codeExecution: true, approval: { codeExecution: 'always' } },
 			}),
 		)
 		const { run, isolated } = await heldRun({
