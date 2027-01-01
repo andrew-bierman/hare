@@ -20,6 +20,7 @@ import {
 	createContext,
 	use,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -237,14 +238,15 @@ function HareAgentSocketProvider({
 	const socketRef = useRef<HareAgent | null>(null)
 	const lastTokenRef = useRef(token)
 	const ignoringCloseRef = useRef(false)
-	// Declared before useAgent so this effect runs before usePartySocket's reconnect effect.
-	useEffect(() => {
+	// Layout effect so the old socket is closed, with its close ignored, before usePartySocket's
+	// passive cleanup replaces it; that close must not be mistaken for another drop.
+	useLayoutEffect(() => {
 		if (token === lastTokenRef.current) return
 		lastTokenRef.current = token
-		// usePartySocket reuses the same PartySocket instance when `query` changes and calls reconnect(),
-		// which closes any in-flight or open socket and emits `onClose` on that same instance.
 		if (socketRef.current && socketRef.current.readyState !== WebSocket.CLOSED) {
 			ignoringCloseRef.current = true
+			socketRef.current.close()
+			ignoringCloseRef.current = false
 		}
 	}, [token])
 	const agent = useAgent({
@@ -257,12 +259,14 @@ function HareAgentSocketProvider({
 			void queryClient.invalidateQueries({ queryKey: ['hare-chat', agentId] })
 		},
 		onClose: (event) => {
-			// Skip the close emitted when usePartySocket replaces an old socket after the token updates.
+			// Skip the close emitted when the old socket is closed for a token update.
 			if (ignoringCloseRef.current) {
 				ignoringCloseRef.current = false
 				return
 			}
 			if (event.target && socketRef.current && event.target !== socketRef.current) return
+			// Stop this dropped socket from retrying with its old token before the replacement arrives.
+			socketRef.current?.close()
 			onClose()
 		},
 		// Connection changes (a sign-in finishing in its popup, a server failing) arrive as broadcasts.
