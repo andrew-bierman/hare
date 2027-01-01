@@ -7,7 +7,6 @@ import SwiftUI
 public enum HareAIElementsTheme {
 	public static var standard: AIElementsTheme {
 		AIElementsTheme(
-			surface: HareColors.secondaryBackground,
 			border: HareColors.secondaryLabel.opacity(0.16),
 			accent: HareColors.accent,
 			muted: HareColors.secondaryLabel,
