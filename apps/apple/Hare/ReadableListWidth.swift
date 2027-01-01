@@ -18,7 +18,6 @@ private struct ReadableListWidth: ViewModifier {
 			// Not `contentMargins`: beside an open sidebar that margin is swallowed on the leading side, which
 			// leaves the rows off centre. Safe-area padding adds to the sidebar's inset.
 			.safeAreaPadding(.horizontal, AdaptiveLayoutMetrics.readablePadding(forWidth: width))
-			.groupBoxStyle(.row)
 			.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
 	}
 }

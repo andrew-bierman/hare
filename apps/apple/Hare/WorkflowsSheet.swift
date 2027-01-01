@@ -275,6 +275,7 @@ private struct WorkflowOptionRow: View, Equatable {
 				if showsGraph && workflow.steps.count >= 2 {
 					HareAIWorkflowCanvas(graph: HareWorkflowGraph.from(steps: workflow.steps))
 						.equatable()
+						.groupBoxStyle(.row)
 						.frame(minHeight: 200)
 						.padding(.vertical, HareSpacing.xs)
 				} else {

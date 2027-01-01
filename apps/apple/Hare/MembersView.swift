@@ -431,6 +431,7 @@ private struct MemberRow: View, Equatable {
 				} label: {
 					Image(systemName: "ellipsis.circle")
 				}
+				.menuIndicator(.hidden)
 				.accessibilityLabel("Actions for \(person)")
 				.accessibilityIdentifier("memberActions-\(member.id)")
 			}

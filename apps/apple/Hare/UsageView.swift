@@ -240,10 +240,11 @@ private struct OverviewSection: View {
 			LabeledContent("Voice", value: summary.voiceEnabled ? "Enabled" : "Disabled by admin")
 			LabeledContent("Mode", value: summary.mode == .hosted ? "Hosted" : "Self-hosted")
 			if summary.canManageTimezone {
-				Button(action: onChangeTimezone) {
-					LabeledContent("Spend-Day Timezone", value: summary.timezone)
+				LabeledContent("Spend-Day Timezone") {
+					Button(summary.timezone, action: onChangeTimezone)
+						.accessibilityLabel("Spend-day timezone, \(summary.timezone)")
+						.accessibilityIdentifier("changeTimezoneButton")
 				}
-				.accessibilityIdentifier("changeTimezoneButton")
 			} else {
 				LabeledContent("Spend-Day Timezone", value: summary.timezone)
 			}

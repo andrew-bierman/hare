@@ -86,6 +86,7 @@ struct AgentMemoryEditorForm: View {
 							}
 						)
 						.equatable()
+						.groupBoxStyle(.row)
 						.listRowInsets(EdgeInsets(top: HareSpacing.xs, leading: 0, bottom: HareSpacing.xs, trailing: 0))
 					} else {
 						TextField("Memory", text: $draft, prompt: Text("Nothing yet."), axis: .vertical)

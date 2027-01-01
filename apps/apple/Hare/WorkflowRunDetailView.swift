@@ -70,6 +70,7 @@ struct WorkflowRunDetailView: View {
 								selectedStepID = selectedStepID == nodeID ? nil : nodeID
 							}
 							.equatable()
+							.groupBoxStyle(.row)
 							.frame(minHeight: 220)
 							.listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
 						}
@@ -292,6 +293,7 @@ private struct WorkflowStepContent: View, Equatable {
 				case .object, .array:
 					HareAICodeBlock(code: output.prettyString, languageTag: "json", showsLineNumbers: false)
 						.equatable()
+						.groupBoxStyle(.row)
 				default:
 					Text(output.string ?? output.prettyString)
 						.font(HareTypography.caption.monospaced())

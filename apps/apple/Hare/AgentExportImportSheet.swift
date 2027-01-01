@@ -156,6 +156,7 @@ struct AgentExportImportSheet: View {
 					DisclosureGroup("JSON") {
 						HareAICodeBlock(code: exportJSON, languageTag: "json")
 							.equatable()
+							.groupBoxStyle(.row)
 					}
 				}
 			} else if let exportError {

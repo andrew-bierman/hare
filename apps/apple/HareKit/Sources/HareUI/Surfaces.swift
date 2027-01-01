@@ -25,6 +25,7 @@ public extension View {
 }
 
 /// Draws no box of its own. A list row is already a box, so a grouped component inside one stays flat.
+/// Set it on the component, never on the `Form`: the Mac draws a grouped form's own boxes with this style.
 public struct HareRowGroupBoxStyle: GroupBoxStyle {
 	public init() {}
 
