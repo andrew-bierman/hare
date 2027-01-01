@@ -144,7 +144,7 @@ struct PausedCodeRunView: View {
 			if let action {
 				Text("Allow this code to run \(UIPart.toolTitle(action.method))?")
 					.font(HareTypography.callout.weight(.medium))
-				JSONBlock(title: "Arguments", value: action.args ?? .object([:]))
+				HareAIToolInput(text: (action.args ?? .object([:])).prettyString)
 				if let decisionError {
 					HareInlineErrorView(decisionError)
 				}

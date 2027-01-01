@@ -431,6 +431,7 @@ private struct ChatThread: View {
 					.defaultScrollAnchor(.bottom, for: .initialOffset)
 					.scrollPosition($scrollPosition)
 					.scrollDismissesKeyboard(.interactively)
+					.hareDisclosureStyle()
 					.onScrollPhaseChange { _, phase, _ in
 						scrollPolicy.scrollPhaseChanged(
 							isUserScrolling: phase == .tracking || phase == .interacting || phase == .decelerating)
@@ -508,7 +509,7 @@ private struct ChatThread: View {
 			}
 		}
 		.background(.background, ignoresSafeAreaEdges: .all)
-		.safeAreaInset(edge: .bottom) {
+		.hareBottomBar {
 			VStack(spacing: HareSpacing.xs) {
 				if speechReader.speakingMessageID != nil {
 					ReadAloudBar { speechReader.stop() }

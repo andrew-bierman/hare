@@ -248,7 +248,22 @@ public struct HareMinimizeButton: View {
 public extension View {
 	/// Caps icon-only controls at the first accessibility size, as system bars do, so they never crowd out the
 	/// text beside them or cover the thread. Text itself always follows the full size.
-	func hareIconControlTextSize() -> some View {
-		dynamicTypeSize(...DynamicTypeSize.accessibility1)
+	func hareIconControlTextSize(upTo limit: DynamicTypeSize = .accessibility1) -> some View {
+		dynamicTypeSize(...limit)
+	}
+
+	/// Attaches controls that float over the end of a scroll view. On iOS 26 and macOS 26 the system fades the
+	/// content scrolling under them.
+	@ViewBuilder
+	func hareBottomBar(@ViewBuilder content: () -> some View) -> some View {
+		#if compiler(>=6.2)
+			if #available(iOS 26.0, macOS 26.0, watchOS 26.0, tvOS 26.0, *) {
+				safeAreaBar(edge: .bottom, content: content)
+			} else {
+				safeAreaInset(edge: .bottom, content: content)
+			}
+		#else
+			safeAreaInset(edge: .bottom, content: content)
+		#endif
 	}
 }

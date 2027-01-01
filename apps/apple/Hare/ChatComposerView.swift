@@ -91,7 +91,7 @@ struct ChatComposer: View {
 				.menuIndicator(.hidden)
 				.buttonStyle(.bordered)
 				.fixedSize()
-				.hareIconControlTextSize()
+				.hareIconControlTextSize(upTo: .accessibility3)
 				.disabled(!canAttachMore)
 				.accessibilityLabel("Attach")
 				.accessibilityHint("Attach photos or files")
@@ -183,7 +183,7 @@ struct ChatComposer: View {
 					.accessibilityIdentifier("chatSend")
 					.help(session.isBusy ? "Queue message" : "Send message")
 				}
-				.hareIconControlTextSize()
+				.hareIconControlTextSize(upTo: .accessibility3)
 			}
 			.labelStyle(.iconOnly)
 			.buttonBorderShape(.circle)
