@@ -5,8 +5,7 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Layout measures for chat. The transcript keeps a readable line length on wide displays, and
-/// activity cards reflow into two columns when the display offers room for both.
+/// The transcript keeps a readable line length on wide displays.
 enum ChatLayoutMetrics {
 	static let readableWidth: CGFloat = 700
 }
