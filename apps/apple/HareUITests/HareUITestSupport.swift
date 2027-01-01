@@ -91,6 +91,21 @@ func select(_ element: XCUIElement) {
 	#endif
 }
 
+#if os(macOS)
+	/// Gives the window a usual size: it opens at whatever size it last had on this Mac.
+	@MainActor
+	func resizeWindow(of app: XCUIApplication, to size: CGSize = CGSize(width: 1240, height: 860)) {
+		let window = app.windows.firstMatch
+		guard window.waitForExistence(timeout: 10) else { return }
+		let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+			.withOffset(CGVector(dx: -3, dy: -3))
+		corner.click(
+			forDuration: 0.2,
+			thenDragTo: corner.withOffset(
+				CGVector(dx: size.width - window.frame.width, dy: size.height - window.frame.height)))
+	}
+#endif
+
 /// Drags vertically inside a regular-width column so a split-view swipe doesn't land in a peer column
 /// (sidebar or chat detail). `columnX` is a screen x-coordinate inside the target column.
 @MainActor
