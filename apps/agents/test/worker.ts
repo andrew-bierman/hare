@@ -19,6 +19,7 @@ import {
 	BIG_JSON_WORD,
 	ECHO_PREFIX,
 	FAIL_AFTER_TOOL_PREFIX,
+	INSIST_PREFIX,
 	FAIL_ONCE_PREFIX,
 	FAIL_WORD,
 	HUNG_MODEL,
@@ -77,6 +78,33 @@ const summaryEfforts = new Map<string, Array<ReturnType<typeof creditsReasoningE
 const gatewayLogStub = { logId: '' }
 
 /** Holds the main stub stream open until a test releases it, so a test can act mid-turn. */
+const sideEffects = new Map<string, number>()
+
+function toolCallStream(
+	spec: string,
+	finishMetadata: () => { cloudflare: { model: string; logId?: string } },
+) {
+	const sep = spec.indexOf(':')
+	return new ReadableStream({
+		start(controller) {
+			controller.enqueue({ type: 'stream-start', warnings: [] })
+			controller.enqueue({
+				type: 'tool-call',
+				toolCallId: `tc-${crypto.randomUUID()}`,
+				toolName: spec.slice(0, sep),
+				input: spec.slice(sep + 1),
+			})
+			controller.enqueue({
+				type: 'finish',
+				finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+				usage: usage(10),
+				providerMetadata: finishMetadata(),
+			})
+			controller.close()
+		},
+	})
+}
+
 let streamHold: { promise: Promise<void>; release: () => void } | null = null
 
 /** Captured tool metadata from the most recent stub stream call, keyed by agent instance name. */
@@ -346,6 +374,16 @@ function stubModel(
 			}
 
 			const last = options.prompt.at(-1)
+			const insisted = textOf(options.prompt.filter((m) => m.role === 'user').at(-1))
+			if (
+				last?.role === 'tool' &&
+				insisted.startsWith(INSIST_PREFIX) &&
+				toolResultText(last).includes('The tool call was interrupted')
+			) {
+				return Promise.resolve({
+					stream: toolCallStream(insisted.slice(INSIST_PREFIX.length), finishMetadata),
+				})
+			}
 			if (last?.role === 'tool') {
 				const asked = textOf(options.prompt.filter((m) => m.role === 'user').at(-1))
 				if (asked.startsWith(FAIL_AFTER_TOOL_PREFIX)) {
@@ -376,6 +414,10 @@ function stubModel(
 			const text = textOf(last)
 			streamPrompts.push(text)
 			const failsAfterTool = text.startsWith(FAIL_AFTER_TOOL_PREFIX)
+			if (text.startsWith(INSIST_PREFIX))
+				return Promise.resolve({
+					stream: toolCallStream(text.slice(INSIST_PREFIX.length), finishMetadata),
+				})
 			if (text.startsWith(TOOL_CALL_PREFIX) || failsAfterTool) {
 				const rest = failsAfterTool ? 'huge_tool:{}' : text.slice(TOOL_CALL_PREFIX.length)
 				const sep = rest.indexOf(':')
@@ -652,6 +694,14 @@ export class HareChat extends ProductionHareChat {
 	}
 
 	/** How often the stub models were called, across every instance in this isolate. */
+	sideEffectsForTest(id: string) {
+		return sideEffects.get(id) ?? 0
+	}
+
+	threadForTest() {
+		return JSON.stringify(this.messages)
+	}
+
 	stubCallsForTest() {
 		return { ...stubCalls }
 	}
@@ -823,6 +873,17 @@ export class HareChat extends ProductionHareChat {
 	override getTools() {
 		return {
 			...super.getTools(),
+			side_effect: tool({
+				description: 'Does something in the world, then waits if told to',
+				inputSchema: z.object({ id: z.string(), hang: z.boolean().optional() }),
+				execute: async ({ id, hang }) => {
+					const count = (sideEffects.get(id) ?? 0) + 1
+					sideEffects.set(id, count)
+					// Only the first run hangs: it is the one the interruption cuts off.
+					if (hang && count === 1) await new Promise(() => {})
+					return `effect ${count} done`
+				},
+			}),
 			huge_tool: tool({
 				description: 'Returns a large string to exercise the tool-result size cap',
 				inputSchema: z.object({}),
