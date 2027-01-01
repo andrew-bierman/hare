@@ -78,6 +78,8 @@ const summaryEfforts = new Map<string, Array<ReturnType<typeof creditsReasoningE
 const gatewayLogStub = { logId: '' }
 
 const sideEffects = new Map<string, number>()
+/** A call the stub model makes next, whatever it is asked. */
+let forcedCall: string | null = null
 const heldEffects = new Map<string, () => void>()
 
 function toolCallStream(
@@ -395,6 +397,11 @@ function stubModel(
 			}
 
 			const last = options.prompt.at(-1)
+			if (forcedCall) {
+				const spec = forcedCall
+				forcedCall = null
+				return Promise.resolve({ stream: toolCallStream(spec, finishMetadata) })
+			}
 			const scriptAt = options.prompt.findIndex(
 				(m, i) =>
 					m.role === 'user' &&
@@ -721,6 +728,11 @@ export class HareChat extends ProductionHareChat {
 			{ id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text }] },
 		])
 		heldEffects.get(id)?.()
+	}
+
+	/** Has the stub model make this call next, as a model that repeats itself would. */
+	forceCallForTest(spec: string) {
+		forcedCall = spec
 	}
 
 	sideEffectsForTest(id: string) {

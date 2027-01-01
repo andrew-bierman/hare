@@ -90,6 +90,17 @@ const settled = (agentId: string, id: string) =>
 		expect(ran || (await thread(agentId)).includes('may have run')).toBe(true)
 	}, slow)
 
+const codeAgent = (async_?: object) =>
+	seed({
+		tools: {
+			codeExecution: true,
+			approval: { codeExecution: 'always' },
+			...(async_ && { async: async_ }),
+		},
+	})
+const code = (id: string) =>
+	`execute:${JSON.stringify({ code: `async () => await tools.side_effect({ id: "${id}", hang: true })` })}`
+
 describe('a turn interrupted while a tool with a side effect runs', () => {
 	it('does not run the call again when the model repeats it, until the person regenerates', async () => {
 		const agentId = await seed()
@@ -216,17 +227,6 @@ describe('a turn interrupted while a tool with a side effect runs', () => {
 		after.ws.close()
 	}, 40_000)
 
-	const codeAgent = (async_?: object) =>
-		seed({
-			tools: {
-				codeExecution: true,
-				approval: { codeExecution: 'always' },
-				...(async_ && { async: async_ }),
-			},
-		})
-	const code = (id: string) =>
-		`execute:${JSON.stringify({ code: `async () => await tools.side_effect({ id: "${id}", hang: true })` })}`
-
 	it('does not run the same code again', async () => {
 		const agentId = await codeAgent()
 		const id = crypto.randomUUID()
@@ -280,8 +280,8 @@ describe('a turn interrupted while a tool with a side effect runs', () => {
 		after.ws.close()
 	}, 40_000)
 
-	// A new turn drops the record of the last reply. That is only safe while an approval left over from
-	// that reply can no longer run, which the SDK sees to.
+	// An approval card does not outlive a newer turn, so nothing of its reply needs keeping. A paused code
+	// run does: see the cases below.
 	it('leaves an approval that a newer turn moved past dead', async () => {
 		const agentId = await seed()
 		const id = crypto.randomUUID()
@@ -298,6 +298,57 @@ describe('a turn interrupted while a tool with a side effect runs', () => {
 		after.ws.close()
 	}, 40_000)
 
+	it.each([
+		{ newer: 'nothing in between', run: async () => {} },
+		{
+			newer: 'an API run',
+			run: async (agentId: string) =>
+				void (await (await agent(agentId)).runAgentTurn({ prompt: 'hello' })),
+		},
+		{
+			newer: 'a scheduled run',
+			run: async (agentId: string, { ws }: Connection) => {
+				await seedMember({ orgId: 'org-1', userId: 'user-1', role: 'owner' })
+				const { id } = await call<{ id: string }>(ws, 'createScheduledTask', [
+					{ name: 'Daily', prompt: 'hello', schedule: 'every day at 09:00' },
+				])
+				await (await agent(agentId)).runScheduledTaskForTest(id)
+				await vi.waitFor(async () => expect(await thread(agentId)).toContain('Hello '), slow)
+			},
+		},
+	])(
+		'still refuses the repeat when a paused code run is approved, with $newer',
+		async ({ run }) => {
+			const agentId = await codeAgent()
+			const id = crypto.randomUUID()
+			const repeated = effect('side_effect', id, { hang: true })
+			// The code calls a tool that asks, so the run pauses.
+			const paused = `execute:${JSON.stringify({ code: `async () => await tools.ask_effect({ id: "${id}-other" })` })}`
+			sendChat((await connect(agentId)).ws, script(repeated, paused, repeated))
+			const after = await interrupt(agentId, id)
+			const waiting = await vi.waitFor(async () => {
+				const [pending] = await call<{ executionId: string; seq: number }[]>(
+					after.ws,
+					'pendingExecutions',
+				)
+				expect(pending).toBeDefined()
+				return pending!
+			}, slow)
+			await run(agentId, after)
+			// The turn that continues the run makes the first call again.
+			await (await agent(agentId)).forceCallForTest(repeated)
+			await call(after.ws, 'approveExecution', [waiting.executionId, waiting.seq])
+			await vi.waitFor(async () => {
+				const ran = (await count(agentId, id)) > 1
+				expect(ran || (await outputs(agentId, 'tool-side_effect')).length === 2).toBe(true)
+			}, slow)
+			expect(await count(agentId, id)).toBe(1)
+			expect(await count(agentId, `${id}-other`)).toBe(1)
+			after.ws.close()
+		},
+		60_000,
+	)
+
 	it('runs the same call twice in one turn and again in the next when nothing interrupts', async () => {
 		const agentId = await seed()
 		const id = crypto.randomUUID()
@@ -309,13 +360,41 @@ describe('a turn interrupted while a tool with a side effect runs', () => {
 	})
 })
 
+/** Runs against a ledger over a real agent's SQLite. */
+async function withLedger(use: (ledger: ToolCallLedger) => void) {
+	const stub = await agent(await seed())
+	await runInDurableObject(stub, (_instance, state) => {
+		const sql: SqlExec = <T>(strings: TemplateStringsArray, ...values: unknown[]) =>
+			state.storage.sql.exec(strings.join('?'), ...values).toArray() as T[]
+		use(new ToolCallLedger(sql))
+	})
+}
+
 describe('the record of tool calls', () => {
+	it('keeps the reply of a paused run until the run has continued it', async () => {
+		await withLedger((ledger) => {
+			const start = (toolCallId: string, tool: string) =>
+				ledger.start({ toolCallId, tool, input: {} })
+			ledger.begin('t1', false)
+			start('1', 'send')
+			start('2', 'execute')
+			ledger.finish('2', { status: 'paused', executionId: 'e1' })
+			ledger.interrupted('t1')
+			// Two newer replies do not drop it, and have their own record.
+			ledger.begin('t2', false)
+			expect(start('3', 'send')).toBeUndefined()
+			ledger.begin('t3', false)
+			ledger.begin('decision-continue:e1', false)
+			expect(start('4', 'send')).toBeDefined()
+			// Once it has continued, the next reply drops it.
+			ledger.begin('t4', false)
+			ledger.begin('decision-continue:e1', false)
+			expect(start('5', 'send')).toBeUndefined()
+		})
+	})
+
 	it('covers the reply, however it is run again, and nothing after it', async () => {
-		const stub = await agent(await seed())
-		await runInDurableObject(stub, (_instance, state) => {
-			const sql: SqlExec = <T>(strings: TemplateStringsArray, ...values: unknown[]) =>
-				state.storage.sql.exec(strings.join('?'), ...values).toArray() as T[]
-			const ledger = new ToolCallLedger(sql)
+		await withLedger((ledger) => {
 			const call = { tool: 'send', input: { to: 'a', body: 'b' } }
 			const start = (toolCallId: string, input: unknown = call.input) =>
 				ledger.start({ ...call, toolCallId, input })
@@ -325,7 +404,7 @@ describe('the record of tool calls', () => {
 			// Not interrupted: the same call again is the model's to make.
 			expect(start('2')).toBeUndefined()
 			ledger.finish('2', { sent: 2 })
-			ledger.interrupted()
+			ledger.interrupted('t1')
 			expect(start('3', { body: 'b', to: 'a' })).toEqual({
 				output: expect.objectContaining({ sent: expect.any(Number) }),
 			})
@@ -336,6 +415,56 @@ describe('the record of tool calls', () => {
 			expect(start('5')).toBeDefined()
 			ledger.begin('t3', false)
 			expect(start('6')).toBeUndefined()
+		})
+	})
+})
+
+describe('a record that cannot be written', () => {
+	/** Makes one kind of write to the record fail in this agent, after a first call has set it up. */
+	async function failing(write: 'INSERT' | 'UPDATE') {
+		const agentId = await seed()
+		await ask(agentId, script(effect('side_effect', crypto.randomUUID())))
+		await runInDurableObject(await agent(agentId), (_instance, state) => {
+			state.storage.sql.exec(
+				`CREATE TRIGGER fail_write BEFORE ${write} ON hare_tool_calls BEGIN SELECT RAISE(ABORT, 'full'); END`,
+			)
+		})
+		return agentId
+	}
+
+	it('does not run a call it could not record first', async () => {
+		const agentId = await failing('INSERT')
+		const id = crypto.randomUUID()
+		expect(await ask(agentId, script(effect('side_effect', id)))).toContain('could not be recorded')
+		expect(await count(agentId, id)).toBe(0)
+	})
+
+	it('still answers with the result of a call it could not record as finished', async () => {
+		const agentId = await failing('UPDATE')
+		const id = crypto.randomUUID()
+		expect(await ask(agentId, script(effect('side_effect', id)))).toContain('effect 1 done')
+		expect(await count(agentId, id)).toBe(1)
+	})
+})
+
+describe('a result the record cannot keep', () => {
+	const cycle: Record<string, unknown> = {}
+	cycle.self = cycle
+
+	it.each([
+		{ result: 'a 3 MB result', output: 'x'.repeat(3_000_000) },
+		{ result: 'a 9 MB result, past a SQLite row', output: 'x'.repeat(9_000_000) },
+		{ result: 'a BigInt', output: { n: 1n } },
+		{ result: 'a cycle', output: cycle },
+	])('does not fail the call that had $result, and says it finished', async ({ output }) => {
+		await withLedger((ledger) => {
+			ledger.begin('t1', false)
+			expect(ledger.start({ toolCallId: '1', tool: 'send', input: {} })).toBeUndefined()
+			expect(() => ledger.finish('1', output)).not.toThrow()
+			ledger.interrupted('t1')
+			expect(ledger.start({ toolCallId: '2', tool: 'send', input: {} })).toEqual({
+				output: { note: expect.stringContaining('already finished') },
+			})
 		})
 	})
 })

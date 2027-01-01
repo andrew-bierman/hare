@@ -3652,6 +3652,8 @@ export class HareChat extends VoiceThink<Env> {
 	): Promise<unknown> {
 		return this.#decideCode(async () => {
 			if (!this.codemode) this.#codeExecution(null, 'user')
+			// Nothing continues the reply that paused, so its record need not be kept.
+			if (options?.autoContinue === false) this.#toolCalls.forget(executionId)
 			return super.rejectExecution(executionId, reason, options)
 		})
 	}
@@ -4764,20 +4766,29 @@ export class HareChat extends VoiceThink<Env> {
 		const mcp = this.#mcpEntries().find((entry) => mcpToolKey(entry) === tool)
 		if (READ_ONLY_TOOL_NAMES.has(tool) || mcp?.annotations?.readOnlyHint === true) return
 		const input = viaSearch ? found.input : ctx.input
-		const answer = this.#toolCalls.start({
-			toolCallId: ctx.toolCallId,
-			tool,
-			// `_async` only says how to run it: the same call in the background is still the same call.
-			input:
-				input && typeof input === 'object' && '_async' in input
-					? { ...input, _async: undefined }
-					: input,
-		})
-		if (answer) return { action: 'substitute', output: answer.output }
+		try {
+			const answer = this.#toolCalls.start({
+				toolCallId: ctx.toolCallId,
+				tool,
+				// `_async` only says how to run it: the same call in the background is still the same call.
+				input:
+					input && typeof input === 'object' && '_async' in input
+						? { ...input, _async: undefined }
+						: input,
+			})
+			if (answer) return { action: 'substitute', output: answer.output }
+		} catch (error) {
+			// Unrecorded, a recovered turn could run it twice, so it does not run at all.
+			console.error('Recording a tool call failed', error)
+			return {
+				action: 'block',
+				reason: 'Not run: the call could not be recorded first. Try again.',
+			}
+		}
 	}
 
 	override async onChatRecovery(ctx: ChatRecoveryContext) {
-		this.#toolCalls.interrupted()
+		this.#toolCalls.interrupted(ctx.requestId)
 		return super.onChatRecovery(ctx)
 	}
 
