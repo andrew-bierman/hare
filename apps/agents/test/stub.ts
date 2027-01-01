@@ -32,3 +32,5 @@ export const FAIL_ONCE_PREFIX = 'fail once:'
 export const FAIL_AFTER_TOOL_PREFIX = 'fail after a tool:'
 /** The stub model answers with a JSON object larger than a workflow step may keep. */
 export const BIG_JSON_WORD = 'answer with big json'
+/** The rest is a JSON list of `<name>:<json>` calls: the stub model makes one per step, whatever the last answered. */
+export const SCRIPT_PREFIX = 'script:'

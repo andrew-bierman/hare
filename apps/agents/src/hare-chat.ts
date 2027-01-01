@@ -9,6 +9,9 @@ import {
 	Think,
 	type ThinkChannels,
 	type ThinkSession,
+	type ChatRecoveryContext,
+	type ToolCallContext,
+	type ToolCallDecision,
 	type ToolCallResultContext,
 	type TurnConfig,
 	type TurnContext,
@@ -248,6 +251,7 @@ import { createSelfSettingsTools } from './self-settings-tools'
 import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { canStreamSpeech, streamWorkersAiSpeech } from './streaming-tts'
 import { warnIfSlow } from './voice-timing'
+import { ToolCallLedger } from './tool-call-ledger'
 import { type McpOwner, type McpToolDescriptor, mcpToolKey, proxiedMcpTools } from './subagent-mcp'
 import {
 	type ApprovalNeeded,
@@ -413,6 +417,17 @@ const WORKSPACE_TOOL_NAMES = new Set([
 	'delete',
 	'exec',
 	'publish',
+])
+
+/** Tools that change nothing, so a recovered turn may run them again. */
+const READ_ONLY_TOOL_NAMES = new Set([
+	'read',
+	'ls',
+	'find',
+	'grep',
+	'read_tool_output',
+	'web_search',
+	SEARCH_TOOL_NAMES[0],
 ])
 
 /** The line Think's capability block adds when workspace tools are in the turn's tool set. */
@@ -651,6 +666,8 @@ export class HareChat extends VoiceThink<Env> {
 	#startingCalls = new Set<string>()
 	/** DO SQLite store for turn execution ledger & billing metadata (`hare_turns`). */
 	readonly #turns = new HareTurnStore(this.sql.bind(this))
+	/** DO SQLite record of the model's tool calls, so a recovered turn does not repeat one. */
+	readonly #toolCalls = new ToolCallLedger(this.sql.bind(this))
 	/** DO SQLite + workspace store for user-uploaded thread attachments (`hare_files`). */
 	readonly #attachments = new HareAttachmentStore({
 		sql: this.sql.bind(this),
@@ -3635,6 +3652,8 @@ export class HareChat extends VoiceThink<Env> {
 	): Promise<unknown> {
 		return this.#decideCode(async () => {
 			if (!this.codemode) this.#codeExecution(null, 'user')
+			// Nothing continues the reply that paused, so its record need not be kept.
+			if (options?.autoContinue === false) this.#toolCalls.forget(executionId)
 			return super.rejectExecution(executionId, reason, options)
 		})
 	}
@@ -4429,6 +4448,7 @@ export class HareChat extends VoiceThink<Env> {
 			channel: this.activeTurn?.channel,
 			voiceChannel: VOICE_CHANNEL,
 		})
+		if (turn) this.#toolCalls.begin(turn, ctx.continuation)
 		const loaded = await this.#load()
 		const { def, row } = loaded
 		this.#turnMaxSteps = def.loop.maxSteps
@@ -4737,12 +4757,52 @@ export class HareChat extends VoiceThink<Env> {
 		return formatModelChatError(error)
 	}
 
+	/** Writes the call down before it runs; answers for it when an interrupted turn already made it. */
+	override async beforeToolCall(ctx: ToolCallContext): Promise<ToolCallDecision | void> {
+		// `call_tool` runs a tool found by search: the call is that tool's, however it was reached.
+		const found = ctx.input as { name?: unknown; input?: unknown } | undefined
+		const viaSearch = ctx.toolName === 'call_tool' && typeof found?.name === 'string'
+		const tool = viaSearch ? (found.name as string) : ctx.toolName
+		const mcp = this.#mcpEntries().find((entry) => mcpToolKey(entry) === tool)
+		if (READ_ONLY_TOOL_NAMES.has(tool) || mcp?.annotations?.readOnlyHint === true) return
+		const input = viaSearch ? found.input : ctx.input
+		try {
+			const answer = this.#toolCalls.start({
+				toolCallId: ctx.toolCallId,
+				tool,
+				// `_async` only says how to run it: the same call in the background is still the same call.
+				input:
+					input && typeof input === 'object' && '_async' in input
+						? { ...input, _async: undefined }
+						: input,
+			})
+			if (answer) return { action: 'substitute', output: answer.output }
+		} catch (error) {
+			// Unrecorded, a recovered turn could run it twice, so it does not run at all.
+			console.error('Recording a tool call failed', error)
+			return {
+				action: 'block',
+				reason: 'Not run: the call could not be recorded first. Try again.',
+			}
+		}
+	}
+
+	override async onChatRecovery(ctx: ChatRecoveryContext) {
+		this.#toolCalls.interrupted(ctx.requestId)
+		return super.onChatRecovery(ctx)
+	}
+
 	/**
 	 * Counts the call for the org's activity; an MCP tool is counted under its server and own name. A tool that
 	 * answers an error as its result (an MCP `isError`, a code run that failed) is a failure like one that threw.
 	 */
 	override async afterToolCall(ctx: ToolCallResultContext) {
 		const turn = ctx.requestId ?? this.activeTurn?.requestId
+		const result = ctx.toolOutput as { type: string; output?: unknown; error?: unknown }
+		this.#toolCalls.finish(
+			ctx.toolCallId,
+			result.type === 'tool-error' ? { isError: true, error: String(result.error) } : result.output,
+		)
 		// `call_tool` runs a tool found by search: count the tool it ran.
 		const target = (ctx.input as { name?: unknown } | undefined)?.name
 		const name =
