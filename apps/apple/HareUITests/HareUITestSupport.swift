@@ -95,7 +95,7 @@ func select(_ element: XCUIElement) {
 #if os(macOS)
 	/// Gives the window a usual size: it opens at whatever size it last had on this Mac.
 	@MainActor
-	func resizeWindow(of app: XCUIApplication, to size: CGSize = CGSize(width: 1240, height: 860)) {
+	func resizeWindow(of app: XCUIApplication, to size: CGSize = CGSize(width: 1100, height: 860)) {
 		let window = app.windows.firstMatch
 		guard window.waitForExistence(timeout: 10) else { return }
 		// Up first, so there is room to grow. The list column's title bar has nothing in it to click by mistake.
