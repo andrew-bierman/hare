@@ -33,7 +33,8 @@ final class ArchiveAgentUITests: XCTestCase {
 		app.navigationBars["Archived"].buttons.firstMatch.tap()
 		XCTAssertTrue(row.waitForExistence(timeout: 5), "A restored agent should be back")
 
-		row.swipeLeft()
+		// Across the whole row, as a thumb would; a swipe over the name alone reads as a tap.
+		app.cells.containing(.staticText, identifier: "Notes").firstMatch.swipeLeft()
 		XCTAssertTrue(app.buttons["Archive"].waitForExistence(timeout: 5), "Swiping should offer Archive")
 		let delete = app.buttons["Delete"].firstMatch
 		XCTAssertTrue(delete.exists, "Swiping should offer Delete")
