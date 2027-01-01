@@ -22,6 +22,27 @@ final class WideContentUITests: XCTestCase {
 		}
 	#endif
 
+	/// Send is quiet until there is something to send, then clearly on.
+	@MainActor
+	func testSendTurnsOnWithText() throws {
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareAIDataSharingAcknowledged", "YES", "-HareStubWideThread", "YES", "-HareSelectAgent", "agent_assistant",
+		]
+		app.launch()
+		defer { app.terminate() }
+		let send = element("chatSend", in: app)
+		XCTAssertTrue(send.waitForExistence(timeout: 20))
+		XCTAssertFalse(send.isEnabled, "There is nothing to send yet")
+		let field = app.descendants(matching: .any)
+			.matching(NSPredicate(format: "placeholderValue == %@", "Message")).firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 5))
+		select(field)
+		field.typeText("Post it on Friday morning instead")
+		XCTAssertTrue(send.isEnabled, "Text should turn Send on")
+		attachScreenshot("chat-typing-0", of: app, in: self)
+	}
+
 	@MainActor
 	private func checkThread(named name: String, arguments: [String] = [], pages: Int = 6) throws {
 		continueAfterFailure = true
