@@ -1,3 +1,37 @@
 {
-	"files": {}
+	"files": {
+		"ActivityOrb.swift": {
+			"handMadeSurface": 1
+		},
+		"ActivitySections.swift": {
+			"handMadeSurface": 1
+		},
+		"AgentPersonaView.swift": {
+			"handMadeSurface": 3
+		},
+		"AttachmentPillView.swift": {
+			"handMadeSurface": 1
+		},
+		"AudioPlaybackBar.swift": {
+			"handMadeSurface": 1
+		},
+		"ChatComposerView.swift": {
+			"handMadeSurface": 2
+		},
+		"ChatMessageRow.swift": {
+			"handMadeSurface": 1
+		},
+		"SignInView.swift": {
+			"handMadeSurface": 2
+		},
+		"SkillAutocompleteView.swift": {
+			"handMadeSurface": 2
+		},
+		"WorkflowRunDetailView.swift": {
+			"handMadeSurface": 1
+		},
+		"HareUI/Surfaces.swift": {
+			"handMadeSurface": 2
+		}
+	}
 }

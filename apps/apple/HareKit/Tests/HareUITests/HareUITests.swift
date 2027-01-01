@@ -38,29 +38,16 @@ struct HareUITests {
 
 	@MainActor
 	@Test func coreComponentsInstantiateCleanly() {
-		_ = HareCard { Text("Card") }
 		_ = HareBadge("Active", systemImage: "checkmark", tone: .success)
-		_ = HareSectionHeader("Section", subtitle: "Subtitle")
 		_ = HareListRow(title: "Row", subtitle: "Detail")
 		_ = HareSkeletonPlaceholder(isLoading: true) { Text("Placeholder") }
 		_ = HareInlineErrorView("Failed to load", onRetry: {})
 		_ = HareShimmer("Thinking…")
-		_ = HareGlassContainer { Text("Glass") }
 		_ = HareDismissButton {}
 		_ = HareRefreshButton {}
 		_ = HareMinimizeButton {}
-		_ = Text("Surface").hareSurface(.regular)
-		_ = Text("Thin").hareSurface(.thin)
-		_ = Text("UltraThin").hareSurface(.ultraThin)
-		_ = Text("Elevated").hareSurface(.elevated)
-		_ = Text("Glass Surface").hareGlassSurface()
-		_ = Text("Glass Clear").hareGlassSurface(style: .clear, cornerRadius: HareRadius.md)
-		_ = Text("Glass Capsule").hareGlassCapsule()
-		_ = Text("Glass Capsule Regular").hareGlassCapsule(style: .regular)
 		_ = Text("Haptic").hareSensoryFeedback(.success, trigger: 0)
 		_ = Text("Conditional Haptic").hareSensoryFeedback(.error, trigger: Optional("err")) { _, new in new != nil }
-		_ = Button("Primary") {}.buttonStyle(HarePrimaryButtonStyle())
-		_ = Button("Secondary") {}.buttonStyle(HareSecondaryButtonStyle())
 	}
 
 	@MainActor

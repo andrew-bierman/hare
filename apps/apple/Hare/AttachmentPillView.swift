@@ -171,54 +171,48 @@ struct PendingAttachmentStrip: View, Equatable {
 
 	var body: some View {
 		ScrollView(.horizontal, showsIndicators: false) {
-			HareGlassContainer(spacing: HareSpacing.sm) {
-				HStack(spacing: HareSpacing.sm) {
-					ForEach(attachments) { item in
-						HStack(spacing: HareSpacing.xs) {
-							if item.isImage, let preview = AttachmentImageCache.pendingThumbnail(for: item) {
-								preview
-									.resizable()
-									.scaledToFill()
-									.frame(width: 28, height: 28)
-									.clipShape(RoundedRectangle(cornerRadius: HareRadius.sm, style: .continuous))
-							} else {
-								Image(systemName: AttachmentPlatformHelper.systemImage(for: item.mediaType, filename: item.filename))
-									.font(HareTypography.caption)
-									.foregroundStyle(.secondary)
-									.frame(width: 24, height: 24)
-							}
-
-							VStack(alignment: .leading, spacing: 1) {
-								Text(item.filename)
-									.font(HareTypography.caption.weight(.medium))
-									.lineLimit(1)
-								Text(AttachmentLimits.formatSize(item.size))
-									.font(.caption2)
-									.foregroundStyle(.secondary)
-									.lineLimit(1)
-							}
-							.frame(maxWidth: 140, alignment: .leading)
-
-							Button {
-								onRemove(item.id)
-							} label: {
-								Image(systemName: "xmark.circle.fill")
-									.font(HareTypography.caption)
-									.foregroundStyle(.secondary)
-							}
-							.buttonStyle(.plain)
-							.disabled(disabled)
-							.accessibilityLabel("Remove \(item.filename)")
-							.accessibilityHint("Removes \(item.filename) from the draft")
+			HStack(spacing: HareSpacing.sm) {
+				ForEach(attachments) { item in
+					HStack(spacing: HareSpacing.xs) {
+						if item.isImage, let preview = AttachmentImageCache.pendingThumbnail(for: item) {
+							preview
+								.resizable()
+								.scaledToFill()
+								.frame(width: 28, height: 28)
+								.clipShape(RoundedRectangle(cornerRadius: HareRadius.sm, style: .continuous))
+						} else {
+							Image(systemName: AttachmentPlatformHelper.systemImage(for: item.mediaType, filename: item.filename))
+								.font(HareTypography.caption)
+								.foregroundStyle(.secondary)
+								.frame(width: 24, height: 24)
 						}
-						.padding(.horizontal, HareSpacing.sm)
-						.padding(.vertical, HareSpacing.xs)
-						.hareSurface(.thin, cornerRadius: HareRadius.md)
-						.overlay(
-							RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-								.strokeBorder(HareColors.separator.opacity(0.4))
-						)
+
+						VStack(alignment: .leading, spacing: 1) {
+							Text(item.filename)
+								.font(HareTypography.caption.weight(.medium))
+								.lineLimit(1)
+							Text(AttachmentLimits.formatSize(item.size))
+								.font(.caption2)
+								.foregroundStyle(.secondary)
+								.lineLimit(1)
+						}
+						.frame(maxWidth: 140, alignment: .leading)
+
+						Button {
+							onRemove(item.id)
+						} label: {
+							Image(systemName: "xmark.circle.fill")
+								.font(HareTypography.caption)
+								.foregroundStyle(.secondary)
+						}
+						.buttonStyle(.plain)
+						.disabled(disabled)
+						.accessibilityLabel("Remove \(item.filename)")
+						.accessibilityHint("Removes \(item.filename) from the draft")
 					}
+					.padding(.horizontal, HareSpacing.sm)
+					.padding(.vertical, HareSpacing.xs)
+					.background(.fill.tertiary, in: .rect(cornerRadius: HareRadius.md))
 				}
 			}
 			.padding(.horizontal, HareSpacing.xxs)
@@ -326,7 +320,7 @@ struct AttachmentPillView: View, Equatable {
 						.resizable()
 						.scaledToFit()
 						.frame(maxWidth: 260, maxHeight: 200)
-						.clipped()
+						.clipShape(.rect(cornerRadius: HareRadius.md))
 				} else if imageLoadFailed {
 					Label(label, systemImage: "photo")
 						.font(HareTypography.caption)
@@ -353,15 +347,9 @@ struct AttachmentPillView: View, Equatable {
 							.accessibilityHidden(true)
 					}
 				}
-				.padding(.horizontal, HareSpacing.sm)
 				.padding(.vertical, HareSpacing.xs)
-				.background(.background.secondary)
 			}
-			.clipShape(RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous))
-			.overlay(
-				RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
-					.strokeBorder(HareColors.separator.opacity(0.4))
-			)
+			.frame(maxWidth: 260, alignment: .leading)
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel("\(label), image")
@@ -400,16 +388,10 @@ struct AttachmentPillView: View, Equatable {
 						.accessibilityHidden(true)
 				}
 			}
-			.padding(.horizontal, HareSpacing.sm)
-			.padding(.vertical, HareSpacing.xs)
-			.frame(maxWidth: 280, alignment: .leading)
-			.hareSurface(.regular, cornerRadius: HareRadius.md)
-			.overlay(
-				RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-					.strokeBorder(HareColors.separator.opacity(0.35))
-			)
 		}
-		.buttonStyle(.plain)
+		.buttonStyle(.bordered)
+		.buttonBorderShape(.roundedRectangle)
+		.tint(.primary)
 		.disabled(isOpening)
 		.accessibilityLabel("\(label), \(mediaType)")
 		.accessibilityHint("Opens attachment in Quick Look")

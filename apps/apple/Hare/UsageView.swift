@@ -98,30 +98,13 @@ struct UsageView: View {
 				.frame(maxWidth: .infinity)
 			} else {
 				HareSkeletonPlaceholder(isLoading: true) {
-					VStack(alignment: .leading, spacing: HareSpacing.md) {
-						HareCard {
-							VStack(alignment: .leading, spacing: HareSpacing.sm) {
-								Text("Overview")
-									.font(HareTypography.headline)
-								Text("Balance · Today's Spend · Daily Cap")
-									.font(HareTypography.caption)
-							}
-							.frame(maxWidth: .infinity, alignment: .leading)
-						}
-						HareCard {
-							VStack(alignment: .leading, spacing: HareSpacing.sm) {
-								Text("Provider Keys")
-									.font(HareTypography.headline)
-								Text("OpenAI · Anthropic")
-									.font(HareTypography.caption)
-							}
-							.frame(maxWidth: .infinity, alignment: .leading)
-						}
+					Form {
+						HareListRow(title: "Overview", subtitle: "Balance · Today's Spend · Daily Cap")
+						HareListRow(title: "Provider Keys", subtitle: "OpenAI · Anthropic")
 					}
-					.padding(HareSpacing.lg)
-					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+					.formStyle(.grouped)
+					.readableListWidth()
 				}
-				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 				.accessibilityLabel("Loading usage")
 			}
 		}
@@ -436,10 +419,7 @@ private struct DailySpendChart: View, Equatable {
 								.font(HareTypography.caption2.monospacedDigit())
 								.foregroundStyle(HareColors.secondaryLabel)
 						}
-						.padding(.horizontal, HareSpacing.sm)
-						.padding(.vertical, HareSpacing.xs)
-						.hareGlassSurface(cornerRadius: HareRadius.sm)
-						.accessibilityHidden(true)
+						.chartCallout()
 					}
 			}
 		}

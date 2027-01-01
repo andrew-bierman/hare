@@ -76,8 +76,7 @@ struct ActivitySections: View {
 					topAgents: activity.topAgents
 				)
 				.equatable()
-				.listRowInsets(EdgeInsets())
-				.listRowBackground(Color.clear)
+				.groupBoxStyle(.row)
 				.accessibilityIdentifier("homeTokenUsageCard")
 			}
 		}
@@ -335,10 +334,7 @@ private struct TokensChart: View, Equatable {
 							.font(HareTypography.caption2.monospacedDigit())
 							.foregroundStyle(HareColors.secondaryLabel)
 						}
-						.padding(.horizontal, HareSpacing.sm)
-						.padding(.vertical, HareSpacing.xs)
-						.hareGlassSurface(cornerRadius: HareRadius.sm)
-						.accessibilityHidden(true)
+						.chartCallout()
 					}
 			}
 		}
@@ -373,5 +369,15 @@ extension RunStatus {
 		case .interrupted: HareColors.warning
 		case .aborted, .unknown: HareColors.secondaryLabel
 		}
+	}
+}
+
+extension View {
+	/// The value shown above a selected bar. It covers the chart's grid, so it needs a solid background.
+	func chartCallout() -> some View {
+		padding(.horizontal, HareSpacing.sm)
+			.padding(.vertical, HareSpacing.xs)
+			.background(.background.secondary, in: .rect(cornerRadius: HareRadius.sm))
+			.accessibilityHidden(true)
 	}
 }

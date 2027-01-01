@@ -258,57 +258,55 @@ struct CallSheet: View {
 	}
 
 	private var controls: some View {
-		HareGlassContainer(spacing: HareSpacing.md) {
-			HStack(spacing: HareSpacing.md) {
-				if voice.phase == .inCall {
+		HStack(spacing: HareSpacing.md) {
+			if voice.phase == .inCall {
+				Button {
+					voice.toggleMute()
+				} label: {
+					Label(voice.isMuted ? "Unmute" : "Mute", systemImage: voice.isMuted ? "mic.slash.fill" : "mic.fill")
+						.frame(maxWidth: .infinity)
+				}
+				.buttonStyle(.bordered)
+				.controlSize(.large)
+				.tint(voice.isMuted ? .orange : .primary)
+				.accessibilityHint("Toggles your microphone during the call.")
+				.accessibilityIdentifier("callMuteButton")
+
+				if voice.isAgentSpeaking {
 					Button {
-						voice.toggleMute()
+						voice.interrupt()
 					} label: {
-						Label(voice.isMuted ? "Unmute" : "Mute", systemImage: voice.isMuted ? "mic.slash.fill" : "mic.fill")
+						Label("Interrupt", systemImage: "hand.raised.fill")
 							.frame(maxWidth: .infinity)
 					}
 					.buttonStyle(.bordered)
 					.controlSize(.large)
-					.tint(voice.isMuted ? .orange : .primary)
-					.accessibilityHint("Toggles your microphone during the call.")
-					.accessibilityIdentifier("callMuteButton")
-
-					if voice.isAgentSpeaking {
-						Button {
-							voice.interrupt()
-						} label: {
-							Label("Interrupt", systemImage: "hand.raised.fill")
-								.frame(maxWidth: .infinity)
-						}
-						.buttonStyle(.bordered)
-						.controlSize(.large)
-						.accessibilityHint("Stops the agent from speaking so you can talk.")
-						.accessibilityIdentifier("callInterruptButton")
-					}
+					.accessibilityHint("Stops the agent from speaking so you can talk.")
+					.accessibilityIdentifier("callInterruptButton")
 				}
+			}
 
-				if voice.phase == .idle {
-					Button {
-						dismiss()
-					} label: {
-						Label("Close", systemImage: "xmark")
-							.frame(maxWidth: .infinity)
-					}
-					.buttonStyle(.borderedProminent)
-					.controlSize(.large)
-				} else {
-					Button(role: .destructive) {
-						voice.hangUp()
-					} label: {
-						Label("End Call", systemImage: "phone.down.fill")
-							.frame(maxWidth: .infinity)
-					}
-					.buttonStyle(.borderedProminent)
-					.controlSize(.large)
-					.tint(.red)
-					.accessibilityHint("Ends the active voice call.")
-					.accessibilityIdentifier("callEndButton")
+			if voice.phase == .idle {
+				Button {
+					dismiss()
+				} label: {
+					Label("Close", systemImage: "xmark")
+						.frame(maxWidth: .infinity)
 				}
+				.buttonStyle(.borderedProminent)
+				.controlSize(.large)
+			} else {
+				Button(role: .destructive) {
+					voice.hangUp()
+				} label: {
+					Label("End Call", systemImage: "phone.down.fill")
+						.frame(maxWidth: .infinity)
+				}
+				.buttonStyle(.borderedProminent)
+				.controlSize(.large)
+				.tint(.red)
+				.accessibilityHint("Ends the active voice call.")
+				.accessibilityIdentifier("callEndButton")
 			}
 		}
 		.labelStyle(CallControlLabelStyle())
@@ -381,7 +379,5 @@ private struct CallTranscriptRow: View, Equatable {
 				.textSelection(.enabled)
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
-		.padding(HareSpacing.md)
-		.hareSurface(.regular, cornerRadius: HareRadius.md)
 	}
 }

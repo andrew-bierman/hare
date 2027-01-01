@@ -19,12 +19,9 @@ struct SkillAutocompleteMenu: View {
 	let skills: [AgentSkill]
 	let activeIndex: Int
 	let onSelect: (AgentSkill) -> Void
-	@ScaledMetric(relativeTo: .caption) private var rowHeight: CGFloat = 46
+	@ScaledMetric(relativeTo: .caption) private var maxHeight: CGFloat = 200
+	@State private var rowsHeight: CGFloat = 0
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-	private var menuHeight: CGFloat {
-		min(CGFloat(min(skills.count, 4)) * rowHeight + 8, 220)
-	}
 
 	var body: some View {
 		ScrollViewReader { proxy in
@@ -36,8 +33,7 @@ struct SkillAutocompleteMenu: View {
 						} label: {
 							SkillAutocompleteRow(
 								skill: skill,
-								isActive: index == activeIndex,
-								rowHeight: rowHeight
+								isActive: index == activeIndex
 							)
 							.equatable()
 						}
@@ -51,6 +47,7 @@ struct SkillAutocompleteMenu: View {
 					}
 				}
 				.padding(HareSpacing.xs)
+				.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
 			}
 			.onChange(of: activeIndex) { _, index in
 				guard skills.indices.contains(index) else { return }
@@ -59,9 +56,10 @@ struct SkillAutocompleteMenu: View {
 				}
 			}
 		}
-		.frame(maxWidth: .infinity)
-		.frame(height: menuHeight)
-		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.lg)
+		.scrollBounceBehavior(.basedOnSize)
+		// As tall as its rows, up to about four of them; then it scrolls.
+		.frame(height: min(rowsHeight, maxHeight, 320))
+		.hareGlassSurface(cornerRadius: HareRadius.lg)
 		.hareSensoryFeedback(.selection, trigger: activeIndex)
 		.accessibilityElement(children: .contain)
 		.accessibilityLabel("Saved skills")
@@ -71,38 +69,27 @@ struct SkillAutocompleteMenu: View {
 private struct SkillAutocompleteRow: View, Equatable {
 	let skill: AgentSkill
 	let isActive: Bool
-	let rowHeight: CGFloat
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
 		lhs.skill == rhs.skill
 			&& lhs.isActive == rhs.isActive
-			&& lhs.rowHeight == rhs.rowHeight
 	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-			HStack(alignment: .firstTextBaseline, spacing: HareSpacing.sm) {
-				Text(skill.command)
-					.font(HareTypography.caption.monospaced().weight(.semibold))
-				Text(skill.title)
-					.font(HareTypography.caption.weight(.medium))
-					.lineLimit(1)
-				Spacer(minLength: 0)
-			}
+			Text("\(Text(skill.command).font(HareTypography.subheadline.monospaced().weight(.semibold)))  \(skill.title)")
+				.font(HareTypography.subheadline)
 			if !skill.description.isEmpty {
 				Text(skill.description)
-					.font(.caption2)
+					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
-					.lineLimit(1)
+					.lineLimit(2)
 			}
 		}
 		.padding(.horizontal, HareSpacing.sm)
 		.padding(.vertical, HareSpacing.xs)
-		.frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
-		.background(
-			isActive ? HareColors.accent.opacity(0.15) : Color.clear,
-			in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-		)
+		.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+		.background(isActive ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: HareRadius.md))
 		.contentShape(Rectangle())
 	}
 }

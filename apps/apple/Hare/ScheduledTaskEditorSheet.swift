@@ -174,35 +174,21 @@ struct ScheduledTaskEditorSheet: View {
 						.disabled(isSaving)
 						.accessibilityIdentifier("scheduleExpression")
 					ScrollView(.horizontal, showsIndicators: false) {
-						HareGlassContainer(spacing: HareSpacing.xs) {
-							HStack(spacing: HareSpacing.xs) {
-								ForEach(availablePresets) { preset in
-									let isSelected = trimmedSchedule.caseInsensitiveCompare(preset.expression) == .orderedSame
-									Button(preset.label) {
-										schedule = preset.expression
-										presetSelectionCount += 1
-									}
-									.buttonStyle(.plain)
-									.font(HareTypography.caption.weight(.medium))
-									.foregroundStyle(isSelected ? HareColors.accent : HareColors.label)
-									.padding(.horizontal, HareSpacing.sm)
-									.padding(.vertical, HareSpacing.xs)
-									.hareGlassCapsule(style: .interactive)
-									.overlay(
-										Capsule()
-											.strokeBorder(
-												isSelected
-													? HareColors.accent.opacity(0.65)
-													: HareColors.separator.opacity(0.3)
-											)
-									)
-									.disabled(isSaving)
-									.accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-									.accessibilityHint("Sets schedule to \(preset.expression)")
+						HStack(spacing: HareSpacing.sm) {
+							ForEach(availablePresets) { preset in
+								let isSelected = trimmedSchedule.caseInsensitiveCompare(preset.expression) == .orderedSame
+								Button(preset.label) {
+									schedule = preset.expression
+									presetSelectionCount += 1
 								}
+								.tint(isSelected ? .accentColor : .secondary)
+								.disabled(isSaving)
+								.accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+								.accessibilityHint("Sets schedule to \(preset.expression)")
 							}
-							.padding(.vertical, HareSpacing.xxs)
 						}
+						.buttonStyle(.bordered)
+						.controlSize(.small)
 					}
 				} header: {
 					Text("Schedule")

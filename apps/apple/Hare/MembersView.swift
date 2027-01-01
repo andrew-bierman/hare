@@ -158,30 +158,13 @@ struct MembersView: View {
 				.frame(maxWidth: .infinity)
 			} else {
 				HareSkeletonPlaceholder(isLoading: true) {
-					VStack(alignment: .leading, spacing: HareSpacing.md) {
-						HareCard {
-							VStack(alignment: .leading, spacing: HareSpacing.sm) {
-								Text("Organization Owner")
-									.font(HareTypography.headline)
-								Text("owner@example.com")
-									.font(HareTypography.caption)
-							}
-							.frame(maxWidth: .infinity, alignment: .leading)
-						}
-						HareCard {
-							VStack(alignment: .leading, spacing: HareSpacing.sm) {
-								Text("Team Member")
-									.font(HareTypography.headline)
-								Text("member@example.com")
-									.font(HareTypography.caption)
-							}
-							.frame(maxWidth: .infinity, alignment: .leading)
-						}
+					Form {
+						HareListRow(title: "Organization Owner", subtitle: "owner@example.com")
+						HareListRow(title: "Team Member", subtitle: "member@example.com")
 					}
-					.padding(HareSpacing.lg)
-					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+					.formStyle(.grouped)
+					.readableListWidth()
 				}
-				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 				.accessibilityLabel("Loading members")
 			}
 		}

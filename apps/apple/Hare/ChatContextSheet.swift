@@ -140,8 +140,5 @@ private struct ChatContextWindowBar: View, Equatable {
 		}
 		.padding(.horizontal, HareSpacing.lg)
 		.padding(.vertical, HareSpacing.sm)
-		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.md)
-		.padding(.horizontal, HareSpacing.lg)
-		.padding(.top, HareSpacing.sm)
 	}
 }

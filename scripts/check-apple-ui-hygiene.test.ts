@@ -29,6 +29,24 @@ describe('check-apple-ui-hygiene', () => {
 		})
 	})
 
+	it('counts hand-made backgrounds, borders, shadows and glass, and allows system bars', () => {
+		const source = `
+			Text("Card")
+				.background(.fill.tertiary, in: .rect(cornerRadius: 8))
+				.overlay(Capsule().strokeBorder(.red))
+				.shadow(radius: 4)
+				.glassEffect(.regular)
+				.foregroundStyle(Color(hex: 0xff0000))
+				.listRowBackground(
+					Color.clear
+				)
+			Text("Bar")
+				.background(.bar)
+				.background(.background, ignoresSafeAreaEdges: .all)
+		`
+		expect(scanSwiftSource(source)).toEqual({ handMadeSurface: 6 })
+	})
+
 	it('allows non-text icon frames and semantic HareColors', () => {
 		const source = `
 			import SwiftUI
