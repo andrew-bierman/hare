@@ -174,6 +174,8 @@ struct ChatComposer: View {
 						}
 					}
 					.buttonStyle(.borderedProminent)
+					// A disabled prominent button stays pale blue on the Mac, which reads as ready to send.
+					.tint(canSend ? nil : Color.secondary)
 					.keyboardShortcut(.return, modifiers: .command)
 					.disabled(!canSend)
 					.accessibilityLabel(
