@@ -66,15 +66,17 @@ export function sandboxTool(options: {
 	return {
 		...tool,
 		needsApproval,
-		execute: async (input: unknown) => {
+		execute: async (input: unknown, callOptions?: { abortSignal?: AbortSignal }) => {
 			let failed = true
 			try {
 				await beforeCall?.()
 				const output: unknown = await execute(
 					input as never,
-					{ toolCallId: `codemode:${crypto.randomUUID()}`, messages: [] } as unknown as Parameters<
-						typeof execute
-					>[1],
+					{
+						toolCallId: `codemode:${crypto.randomUUID()}`,
+						messages: [],
+						abortSignal: callOptions?.abortSignal,
+					} as unknown as Parameters<typeof execute>[1],
 				)
 				failed = isToolErrorResult(output)
 				return redactToolResult(output, secrets())
@@ -135,6 +137,25 @@ export function approvalProblem(pending: readonly PendingAction[], seq: number |
 	return null
 }
 
+/** The tools code calls, each told when a running `execute` call is stopped. */
+function stoppable(tools: ToolSet, running: ReadonlySet<AbortSignal>): ToolSet {
+	const out: ToolSet = {}
+	for (const [name, tool] of Object.entries(tools)) {
+		const execute = tool.execute
+		out[name] = execute
+			? ({
+					...tool,
+					execute: (input: unknown, options: object) =>
+						execute(input as never, {
+							...(options as Parameters<typeof execute>[1]),
+							abortSignal: running.size ? AbortSignal.any([...running]) : undefined,
+						}),
+				} as Tool)
+			: tool
+	}
+	return out
+}
+
 /** The codemode runtime over a set of tools, and the `execute` tool the model calls. */
 export function createCodeExecution(options: {
 	ctx: DurableObjectState
@@ -148,6 +169,8 @@ export function createCodeExecution(options: {
 	const { ctx, loader, tools, maxChars, secrets, persistOutput } = options
 	const shape = (output: ProxyToolOutput, toolCallId?: string) =>
 		executionOutput({ output, maxChars, secrets: secrets(), persistOutput, toolCallId })
+	/** The signals of the `execute` calls running: codemode hands the tools the code calls none. */
+	const running = new Set<AbortSignal>()
 	const runtime = createCodemodeRuntime({
 		ctx,
 		name: RUNTIME_NAME,
@@ -156,7 +179,7 @@ export function createCodeExecution(options: {
 			timeout: PASS_TIMEOUT_MS,
 			globalOutbound: null,
 		}),
-		connectors: [new ToolSetConnector(ctx, { tools })],
+		connectors: [new ToolSetConnector(ctx, { tools: stoppable(tools, running) })],
 	})
 	// Think writes what `approve` returns straight into the thread, so shape it here too.
 	const approve = runtime.approve.bind(runtime)
@@ -179,7 +202,13 @@ export function createCodeExecution(options: {
 					typeof (callOptions as { toolCallId?: unknown } | undefined)?.toolCallId === 'string'
 						? (callOptions as { toolCallId: string }).toolCallId
 						: undefined
-				return shape(await base.execute(input, callOptions), toolCallId)
+				const signal = (callOptions as { abortSignal?: AbortSignal } | undefined)?.abortSignal
+				if (signal) running.add(signal)
+				try {
+					return shape(await base.execute(input, callOptions), toolCallId)
+				} finally {
+					if (signal) running.delete(signal)
+				}
 			},
 		} as unknown as Tool,
 	}

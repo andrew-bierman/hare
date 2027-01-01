@@ -419,6 +419,8 @@ interface McpCallContext {
 	promptTo: string | null
 	/** Set once the server asks for input during a call that cannot prompt. */
 	refused?: boolean
+	/** Over, answered or stopped: anything its server still asks is cancelled. */
+	ended?: boolean
 }
 
 /** The live chat another member instance asks to show a proxied call's prompt. */
@@ -2833,22 +2835,25 @@ export class HareChat extends VoiceThink<Env> {
 			(kind: 'form' | 'url') =>
 			async (request: { params: unknown }, serverId: string, signal?: AbortSignal) => {
 				const call = this.#mcpCall.getStore() ?? this.#activeMcpCall(serverId)
-				if (call?.promptTo === null) {
+				// Nobody waits on a request whose call is over: a server may ask after being told to stop.
+				if (!call || call.ended) return { action: 'cancel' as const }
+				if (call.promptTo === null) {
 					call.refused = true
 					return { action: 'decline' as const }
 				}
 				const mode = this.#elicitationModes.get(serverId) ?? 'off'
 				const parsed = elicitationAllows(mode, kind) ? parseElicitation(request.params) : null
 				if (!parsed) return { action: 'decline' as const }
-				if (call?.promptTo && call.promptTo !== this.name) {
+				if (call.promptTo !== this.name) {
 					const chat = await this.#memberChat(call.promptTo)
+					if (call.ended) return { action: 'cancel' as const }
 					return chat.askProxiedElicitation(call.orgId, serverId, parsed, call.id)
 				}
 				return this.#elicitations.ask({
 					server: serverId,
 					request: parsed,
 					signal,
-					owner: call?.id,
+					owner: call.id,
 				})
 			}
 		this.mcp.configureElicitationHandlers({ form: handler('form'), url: handler('url') })
@@ -2893,6 +2898,7 @@ export class HareChat extends VoiceThink<Env> {
 		active.add(call)
 		return this.#mcpCall.run(call, async () => {
 			const cancel = () => {
+				call.ended = true
 				if (!call.promptTo) return
 				if (call.promptTo === this.name) return this.#elicitations.cancel(call.id)
 				void this.#memberChat(call.promptTo)
@@ -2916,6 +2922,7 @@ export class HareChat extends VoiceThink<Env> {
 				throw error
 			} finally {
 				signal?.removeEventListener('abort', cancel)
+				call.ended = true
 				active.delete(call)
 				if (active.size === 0) this.#activeMcpCalls.delete(serverId)
 			}

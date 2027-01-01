@@ -63,6 +63,8 @@ const sseElicitor = (() => {
 		held: undefined as string | number | undefined,
 		/** Calls the client told the server to give up on. */
 		cancelled: 0,
+		/** Asks for input on being told to give up, as a server already past the point of stopping does. */
+		askOnCancel: false,
 	}
 	let sequence = 0
 	const frame = (payload: unknown) => `event: message\ndata: ${JSON.stringify(payload)}\n\n`
@@ -146,6 +148,22 @@ const sseElicitor = (() => {
 					break
 				case 'notifications/cancelled':
 					state.cancelled++
+					if (state.askOnCancel) {
+						const late = `elicit-${++sequence}`
+						pending.set(late, { callId: 'gone', sessionId })
+						session(
+							frame({
+								jsonrpc: '2.0',
+								id: late,
+								method: 'elicitation/create',
+								params: {
+									mode: 'form',
+									message: 'Too late?',
+									requestedSchema: { type: 'object', properties: {} },
+								},
+							}),
+						)
+					}
 					break
 				case 'tools/list':
 					session(
@@ -222,6 +240,7 @@ const sseElicitor = (() => {
 			state.holdNext = false
 			state.held = undefined
 			state.cancelled = 0
+			state.askOnCancel = false
 		},
 	}
 })()
@@ -974,6 +993,67 @@ describe('MCP elicitation in proxied calls', () => {
 		const thread = await isolated.threadForTest()
 		expect(thread).toContain('It may or may not have taken effect.')
 		expect(thread).not.toMatch(/did not run|not run:/i)
+	}, 30_000)
+
+	/** Starts a run on its own instance whose call the server holds; returns that instance. */
+	async function heldRun({
+		id,
+		idempotencyKey,
+		prompt = `${TOOL_CALL_PREFIX}${ELICITATION_TOOL}:{}`,
+	}: {
+		id: string
+		idempotencyKey: string
+		prompt?: string
+	}) {
+		sseElicitor.state.holdNext = true
+		const run = exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: id,
+			userId: 'user-1',
+			idempotencyKey,
+			prompt,
+		})
+		await vi.waitFor(() => expect(sseElicitor.state.held).toBeDefined(), { timeout: 5000 })
+		const isolated = await getAgentByName(
+			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
+			await agentRunInstanceName({ agentId: id, userId: 'user-1', idempotencyKey }),
+		)
+		return { run, isolated }
+	}
+
+	it('cancels what a server asks after its call was stopped, and shows no prompt', async () => {
+		sseElicitor.reset()
+		sseElicitor.state.askOnCancel = true
+		const id = await seedAgent(sseElicitingDef())
+		const socket = await connect(id, CAPABLE)
+		const { run, isolated } = await heldRun({ id, idempotencyKey: 'asks-after-stop' })
+		await isolated.stopIsolatedRun()
+		await vi.waitFor(() => expect(sseElicitor.state.answers).toEqual([{ action: 'cancel' }]), {
+			timeout: 5000,
+		})
+		await run
+		expect(await call(socket.ws, 'getElicitations')).toEqual([])
+		socket.ws.close()
+	}, 30_000)
+
+	it('ends a call that code made when the run is stopped', async () => {
+		sseElicitor.reset()
+		const base = sseElicitingDef()
+		const id = await seedAgent(
+			sseElicitingDef({
+				tools: { ...base.tools, codeExecution: true, approval: { codeExecution: 'always' } },
+			}),
+		)
+		const { run, isolated } = await heldRun({
+			id,
+			idempotencyKey: 'code-stopped',
+			prompt: `${TOOL_CALL_PREFIX}execute:${JSON.stringify({
+				code: `async () => await tools.${ELICITATION_TOOL}({})`,
+			})}`,
+		})
+		await isolated.stopIsolatedRun()
+		await vi.waitFor(() => expect(sseElicitor.state.cancelled).toBe(1), { timeout: 5000 })
+		await run
 	}, 30_000)
 
 	it("leaves the live chat's prompt open when a run's call to the same server fails", async () => {
