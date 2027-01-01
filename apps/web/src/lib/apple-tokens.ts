@@ -12,6 +12,8 @@ export type AppleTokenEnv = AppleConfigEnv & { APPLE_APP_BUNDLE_IDENTIFIER?: str
 const APPLE_ORIGIN = 'https://appleid.apple.com'
 const TIMEOUT_MS = 5_000
 const REVOKE_ATTEMPTS = 3
+/** Before the second attempt; twice that before the third. */
+const RETRY_DELAY_MS = 500
 
 /** The credentials of one of Hare's two Apple clients, or undefined when this deployment lacks them. */
 function clientCredentials(env: AppleTokenEnv, client: AppleToken['client']) {
@@ -73,6 +75,8 @@ async function revokeAppleToken(env: AppleTokenEnv, token: AppleToken): Promise<
 		return false
 	}
 	for (let attempt = 1; attempt <= REVOKE_ATTEMPTS; attempt++) {
+		if (attempt > 1)
+			await new Promise((resolve) => setTimeout(resolve, (attempt - 1) * RETRY_DELAY_MS))
 		try {
 			// Apple also answers 200 for a token that was already revoked.
 			const response = await post('/auth/revoke', {

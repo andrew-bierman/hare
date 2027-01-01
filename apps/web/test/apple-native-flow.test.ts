@@ -1,10 +1,10 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDb } from '@hare/data'
 import { account } from '@hare/data/auth-schema'
-import { appleAppTokens } from '@hare/data/schema'
+import { appleTokens } from '@hare/data/schema'
 import { and, eq } from 'drizzle-orm'
 import { createAuth, NATIVE_CLIENT } from '../src/lib/auth'
 import { revokeAppleTokens } from '../src/lib/apple-tokens'
@@ -337,7 +337,7 @@ describe('Apple tokens for account deletion', () => {
 			)
 			expect(response.status).toBe(200)
 			const { user } = await response.json<{ user: { id: string } }>()
-			const kept = await db.select().from(appleAppTokens).where(eq(appleAppTokens.userId, user.id))
+			const kept = await db.select().from(appleTokens).where(eq(appleTokens.userId, user.id))
 			return { userId: user.id, cookie: cookieHeader(response), kept, calls: apple.calls }
 		} finally {
 			apple.restore()
@@ -349,7 +349,7 @@ describe('Apple tokens for account deletion', () => {
 
 	it('trades the app code for a refresh token with the bundle id, and keeps it', async () => {
 		const { kept, calls } = await appSignIn({ testEnv: await keyedEnv(), code: 'good-code' })
-		expect(kept.map((row) => row.refreshToken)).toEqual(['app-refresh'])
+		expect(kept).toMatchObject([{ client: 'app', refreshToken: 'app-refresh' }])
 		expect(calls).toHaveLength(1)
 		expect(calls[0]).toMatchObject({
 			path: '/auth/token',
@@ -363,11 +363,14 @@ describe('Apple tokens for account deletion', () => {
 		['the code is another person', { code: 'good-code', tokenSub: 'someone-else' }, {}, 1],
 		['the app sent no code', {}, {}, 0],
 		['there is no key', { code: 'good-code' }, { APPLE_PRIVATE_KEY: undefined }, 0],
-	])('still signs in, and keeps nothing, when %s', async (_, options, overrides, asked) => {
-		const { kept, calls } = await appSignIn({ testEnv: await keyedEnv(overrides), ...options })
-		expect(kept).toEqual([])
-		expect(calls).toHaveLength(asked)
-	})
+	])(
+		'still signs in, and records access without a token, when %s',
+		async (_, options, overrides, asked) => {
+			const { kept, calls } = await appSignIn({ testEnv: await keyedEnv(overrides), ...options })
+			expect(kept).toMatchObject([{ client: 'app', refreshToken: null }])
+			expect(calls).toHaveLength(asked)
+		},
+	)
 
 	it('revokes each token with the client id it was issued to', async () => {
 		const { jwk } = await makeAppleIdToken({ sub: 's', email: 'e', auditor: 'a', hashedNonce: 'n' })
@@ -428,47 +431,61 @@ describe('Apple tokens for account deletion', () => {
 		expect(response.status).toBe(200)
 		expect(await response.json()).toMatchObject({ ok: true, appleAccessRemains: true })
 		expect(await db.select().from(account).where(eq(account.userId, userId))).toEqual([])
-		expect(await db.select().from(appleAppTokens).where(eq(appleAppTokens.userId, userId))).toEqual(
-			[],
-		)
+		expect(await db.select().from(appleTokens).where(eq(appleTokens.userId, userId))).toEqual([])
 	})
 
-	it('revokes when Apple is unlinked, and keeps the token for later if that fails', async () => {
+	it.each([
+		['both end', [200, 200], []],
+		['Apple refuses both', [400, 400], ['app', 'web']],
+		['Apple refuses one', [200, 400], ['web']],
+	])('keeps for account deletion what unlinking could not revoke: %s', async (_, revoke, left) => {
 		const testEnv = await keyedEnv()
-		for (const [revoke, left] of [
-			[[200], 0],
-			[[400], 1],
-		] as const) {
-			const { userId, cookie } = await appSignIn({ testEnv, code: 'good-code' })
-			await db.insert(account).values({
-				id: crypto.randomUUID(),
-				accountId: crypto.randomUUID(),
-				providerId: 'github',
-				userId,
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			})
-			const [linked] = await db
-				.select()
-				.from(account)
-				.where(and(eq(account.userId, userId), eq(account.providerId, 'apple')))
-			const apple = await fakeApple({ jwk: {}, idToken: '', revoke: [...revoke] })
-			try {
-				const response = await createAuth(testEnv).handler(
-					new Request(`${BASE}/api/auth/unlink-account`, {
-						method: 'POST',
-						headers: { 'content-type': 'application/json', cookie, origin: BASE },
-						body: JSON.stringify({ accountId: linked!.id }),
-					}),
-				)
-				expect(response.status).toBe(200)
-				expect(apple.calls.map((call) => call.form.token)).toEqual(['app-refresh'])
-			} finally {
-				apple.restore()
-			}
-			expect(
-				await db.select().from(appleAppTokens).where(eq(appleAppTokens.userId, userId)),
-			).toHaveLength(left)
+		const { userId, cookie } = await appSignIn({ testEnv, code: 'good-code' })
+		await db.insert(account).values({
+			id: crypto.randomUUID(),
+			accountId: crypto.randomUUID(),
+			providerId: 'github',
+			userId,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		})
+		const ofApple = and(eq(account.userId, userId), eq(account.providerId, 'apple'))
+		const [linked] = await db
+			.update(account)
+			.set({ refreshToken: 'web-refresh' })
+			.where(ofApple)
+			.returning()
+		const apple = await fakeApple({ jwk: {}, idToken: '', revoke: [...revoke] })
+		try {
+			const response = await createAuth(testEnv).handler(
+				new Request(`${BASE}/api/auth/unlink-account`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json', cookie, origin: BASE },
+					body: JSON.stringify({ accountId: linked!.id }),
+				}),
+			)
+			expect(response.status).toBe(200)
+			expect(apple.calls.map((call) => call.form.token)).toEqual(['app-refresh', 'web-refresh'])
+		} finally {
+			apple.restore()
+		}
+		const rows = await db.select().from(appleTokens).where(eq(appleTokens.userId, userId))
+		expect(rows.map((row) => row.client).sort()).toEqual(left)
+	})
+
+	it('never logs a token when the database refuses it', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+		await env.DB.exec(
+			"create trigger refuse_apple_token before update on apple_tokens begin select raise(abort, 'no'); end",
+		)
+		try {
+			await appSignIn({ testEnv: await keyedEnv(), code: 'good-code' })
+			const lines = logged.mock.calls.flat().map(String).join(' ')
+			expect(lines).toContain('Could not keep the Apple token')
+			expect(lines).not.toContain('app-refresh')
+		} finally {
+			await env.DB.exec('drop trigger refuse_apple_token')
+			logged.mockRestore()
 		}
 	})
 })

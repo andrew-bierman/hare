@@ -22,7 +22,7 @@ import {
 	agentSkills,
 	agentVersions,
 	agentWebhookEndpoints,
-	appleAppTokens,
+	appleTokens,
 	contentReports,
 	ledgerEntries,
 	notificationPreferences,
@@ -745,19 +745,22 @@ describe('what deleting an account leaves', () => {
 	})
 
 	describe('Sign in with Apple', () => {
-		const appleUser = async (tokens: { web?: string; app?: string }) => {
+		const appleUser = async (tokens: { web?: string; app?: string | null }) => {
 			const u = await seedUser('Apple User')
+			const appleId = `sub-${tag()}`
 			await db.insert(account).values({
 				id: `account-${tag()}`,
-				accountId: `sub-${tag()}`,
+				accountId: appleId,
 				providerId: 'apple',
 				userId: u.id,
 				refreshToken: tokens.web ?? null,
 				createdAt: NOW(),
 				updatedAt: NOW(),
 			})
-			if (tokens.app)
-				await db.insert(appleAppTokens).values({ userId: u.id, refreshToken: tokens.app })
+			if (tokens.app !== undefined)
+				await db
+					.insert(appleTokens)
+					.values({ userId: u.id, appleId, client: 'app', refreshToken: tokens.app })
 			return u
 		}
 
@@ -779,12 +782,12 @@ describe('what deleting an account leaves', () => {
 				undefined,
 			)
 			expect(asked).toEqual([
-				{ client: 'web', refreshToken: 'web-token' },
 				{ client: 'app', refreshToken: 'app-token' },
+				{ client: 'web', refreshToken: 'web-token' },
 			])
 			expect(usersLeft).toBe(0)
 			expect(result.appleAccessRemains).toBe(false)
-			expect(await countFor(appleAppTokens, eq(appleAppTokens.userId, u.id))).toBe(0)
+			expect(await countFor(appleTokens, eq(appleTokens.userId, u.id))).toBe(0)
 		})
 
 		it.each([
@@ -797,6 +800,11 @@ describe('what deleting an account leaves', () => {
 				},
 			],
 			['no token was stored', {}, async (): Promise<boolean> => true],
+			[
+				'one of two is missing',
+				{ web: 'web-token', app: null },
+				async (): Promise<boolean> => true,
+			],
 		])('deletes the account and says so when %s', async (_, tokens, revokeAppleTokens) => {
 			const u = await appleUser(tokens)
 			const result = await invoke(
@@ -807,6 +815,18 @@ describe('what deleting an account leaves', () => {
 			)
 			expect(result).toMatchObject({ ok: true, appleAccessRemains: true })
 			expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		})
+
+		it('still knows of access that unlinking could not end', async () => {
+			const u = await appleUser({ app: 'app-token' })
+			await db.delete(account).where(eq(account.userId, u.id))
+			const result = await invoke(
+				deleteAccountOp,
+				{ ...deps, revokeAppleTokens: async () => false },
+				principalOf(u),
+				undefined,
+			)
+			expect(result.appleAccessRemains).toBe(true)
 		})
 
 		it('does not revoke when the deletion itself fails', async () => {
@@ -826,7 +846,7 @@ describe('what deleting an account leaves', () => {
 				),
 			).rejects.toMatchObject({ httpStatus: 409 })
 			expect(revokeAppleTokens).not.toHaveBeenCalled()
-			expect(await countFor(appleAppTokens, eq(appleAppTokens.userId, u.id))).toBe(1)
+			expect(await countFor(appleTokens, eq(appleTokens.userId, u.id))).toBe(1)
 		})
 
 		it('says nothing about Apple to someone who never used it', async () => {

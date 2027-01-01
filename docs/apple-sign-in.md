@@ -50,7 +50,7 @@ page offers Apple only when the client ID and secret are set too.
 **Account deletion.** Apple asks apps to revoke the user's tokens when an account is deleted. That needs
 `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` even when sign-in is native only: a static `APPLE_CLIENT_SECRET`
 works for the Services ID alone. The app sends Apple's authorization code with each sign-in, `hare-web`
-trades it for a refresh token (`apple_app_tokens`), and deleting the account revokes that and the website's
+trades it for a refresh token (`apple_tokens`), and deleting the account revokes that and the website's
 token. Revoking comes last and never stops a deletion. When Apple does not confirm it, or there is no token
 (no key yet, or the last app sign-in was before the key was set), the person is told how to remove Hare from
 their Apple Account.

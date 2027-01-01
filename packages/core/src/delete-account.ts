@@ -38,7 +38,7 @@ import {
 	agentMcpServerSecrets,
 	agents,
 	agentWebhookEndpoints,
-	appleAppTokens,
+	appleTokens,
 	contentReports,
 	ledgerEntries,
 	orgBilling,
@@ -233,35 +233,51 @@ function closeOrganization(db: Db, organizationId: string) {
 	]
 }
 
-/** The person's Apple tokens, read before their rows go. Null when they never used Sign in with Apple. */
-async function appleTokensOf(db: Db, userId: string): Promise<AppleToken[] | null> {
-	const [web, app] = await Promise.all([
+/**
+ * Each way this person let Hare into an Apple Account, read before the rows go. Without a token only they can
+ * end it. Empty when they never used Sign in with Apple.
+ */
+async function appleAccessOf(db: Db, userId: string) {
+	const [linked, rows] = await Promise.all([
 		db
-			.select({ refreshToken: account.refreshToken })
+			.select({ appleId: account.accountId, refreshToken: account.refreshToken })
 			.from(account)
 			.where(and(eq(account.userId, userId), eq(account.providerId, 'apple'))),
 		db
-			.select({ refreshToken: appleAppTokens.refreshToken })
-			.from(appleAppTokens)
-			.where(eq(appleAppTokens.userId, userId)),
+			.select({
+				appleId: appleTokens.appleId,
+				client: appleTokens.client,
+				refreshToken: appleTokens.refreshToken,
+			})
+			.from(appleTokens)
+			.where(eq(appleTokens.userId, userId)),
 	])
-	if (web.length + app.length === 0) return null
 	return [
-		...web.flatMap(({ refreshToken }) =>
-			refreshToken ? [{ client: 'web' as const, refreshToken }] : [],
+		...rows,
+		...linked.flatMap(({ appleId, refreshToken }) =>
+			// A sign-in that left nothing at all is one from before the app's were recorded.
+			refreshToken || !rows.some((row) => row.appleId === appleId)
+				? [{ client: 'web' as const, refreshToken }]
+				: [],
 		),
-		...app.map(({ refreshToken }) => ({ client: 'app' as const, refreshToken })),
-	]
+	].map(({ client, refreshToken }) => ({ client, refreshToken }))
 }
 
-/** Step 5. */
-async function revokeApple(ctx: OperationContext, tokens: AppleToken[]): Promise<boolean> {
-	if (tokens.length === 0 || !ctx.revokeAppleTokens) return false
+/** Step 5. True when Apple confirmed that all of it has ended. */
+async function endAppleAccess(
+	ctx: OperationContext,
+	access: Awaited<ReturnType<typeof appleAccessOf>>,
+): Promise<boolean> {
+	const tokens: AppleToken[] = access.flatMap(({ client, refreshToken }) =>
+		refreshToken ? [{ client, refreshToken }] : [],
+	)
+	if (tokens.length === 0) return access.length === 0
+	if (!ctx.revokeAppleTokens) return false
 	try {
 		const revoking = ctx.revokeAppleTokens(tokens)
 		// The tokens are gone from the database by now: finish even if the person closes the page.
 		ctx.background?.(revoking)
-		return await revoking
+		return (await revoking) && tokens.length === access.length
 	} catch (error) {
 		console.error('Revoking Apple tokens failed', error)
 		return false
@@ -306,7 +322,7 @@ export const deleteAccountOp = defineOperation({
 
 		// Pending sign-in links and OAuth codes hold the email or user id in a JSON value.
 		const mentions = (text: string) => sql`instr(lower(${verification.value}), ${`"${text}"`}) > 0`
-		const appleTokens = await appleTokensOf(db, userId)
+		let appleAccess: Awaited<ReturnType<typeof appleAccessOf>> = []
 		const organizationIds = new Set<string>()
 		for (let round = 1, deleted = false; !deleted; round++) {
 			if (round > MAX_ROUNDS) throw new OperationError('CONFLICT', INCOMPLETE)
@@ -314,6 +330,7 @@ export const deleteAccountOp = defineOperation({
 			const closing = await organizationsOf(db, userId)
 			for (const organizationId of closing) await deleteAgents(db, { organizationId, userId })
 			await destroyListed(ctx, { userId, organizationIds: [...organizationIds, ...closing] })
+			appleAccess = await appleAccessOf(db, userId)
 			await db.batch([
 				db
 					.delete(verification)
@@ -352,7 +369,7 @@ export const deleteAccountOp = defineOperation({
 			ok: true as const,
 			deletedOrganizations: ids.filter((id) => !kept.has(id)),
 			retainedOrganizations: ids.filter((id) => kept.has(id)),
-			appleAccessRemains: appleTokens !== null && !(await revokeApple(ctx, appleTokens)),
+			appleAccessRemains: !(await endAppleAccess(ctx, appleAccess)),
 		}
 	},
 })
