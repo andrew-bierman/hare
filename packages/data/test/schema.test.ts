@@ -43,7 +43,7 @@ describe('migrations', () => {
 			'agent_versions',
 			'agent_webhook_endpoints',
 			'agents',
-			'apple_app_tokens',
+			'apple_tokens',
 			'content_reports',
 			'invitation',
 			'jwks',

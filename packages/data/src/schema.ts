@@ -237,17 +237,26 @@ export const agentInstances = sqliteTable(
 )
 
 /**
- * The refresh token Apple issued to the native app for a person, which Apple needs to end Hare's access when
- * the account goes. The website's is in `account`; the two have different client ids, and Apple revokes a
- * token only for the client it was issued to. Not a column of `account`, which Better Auth reads whole.
+ * Hare's access to people's Apple Accounts that deleting their account has to end at Apple: a row per Apple ID
+ * and client (`app` or `web`, which have different client ids; Apple revokes a token only for its own). The
+ * website's token stays in `account` while it is linked, and moves here if unlinking could not revoke it.
+ * Without a `refresh_token` the access exists but only the person can end it. Not columns of `account`, which
+ * Better Auth reads whole.
  */
-export const appleAppTokens = sqliteTable('apple_app_tokens', {
-	userId: text('user_id')
-		.primaryKey()
-		.references(() => user.id, { onDelete: 'cascade' }),
-	refreshToken: text('refresh_token').notNull(),
-	updatedAt: updatedAt(),
-})
+export const appleTokens = sqliteTable(
+	'apple_tokens',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		/** Apple's id for the person (`sub`), as in `account.account_id`. */
+		appleId: text('apple_id').notNull(),
+		client: text('client', { enum: ['app', 'web'] }).notNull(),
+		refreshToken: text('refresh_token'),
+		updatedAt: updatedAt(),
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.appleId, t.client] })],
+)
 
 export const webhookDeliveryStatuses = ['accepted', 'duplicate', 'rejected'] as const
 

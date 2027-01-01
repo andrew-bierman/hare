@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "3bfe1259-04d5-4dd5-88b0-abdae1adc25f",
+  "id": "7a8fc7ca-ad82-4929-a4bd-47e15a5915a6",
   "prevId": "57c6cb97-16ca-4788-9965-196447b5e0d1",
   "tables": {
     "account": {
@@ -2744,13 +2744,27 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "apple_app_tokens": {
-      "name": "apple_app_tokens",
+    "apple_tokens": {
+      "name": "apple_tokens",
       "columns": {
         "user_id": {
           "name": "user_id",
           "type": "text",
-          "primaryKey": true,
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "apple_id": {
+          "name": "apple_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "client": {
+          "name": "client",
+          "type": "text",
+          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
@@ -2758,7 +2772,7 @@
           "name": "refresh_token",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "updated_at": {
@@ -2772,9 +2786,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "apple_app_tokens_user_id_user_id_fk": {
-          "name": "apple_app_tokens_user_id_user_id_fk",
-          "tableFrom": "apple_app_tokens",
+        "apple_tokens_user_id_user_id_fk": {
+          "name": "apple_tokens_user_id_user_id_fk",
+          "tableFrom": "apple_tokens",
           "tableTo": "user",
           "columnsFrom": [
             "user_id"
@@ -2786,7 +2800,16 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "apple_tokens_user_id_apple_id_client_pk": {
+          "columns": [
+            "user_id",
+            "apple_id",
+            "client"
+          ],
+          "name": "apple_tokens_user_id_apple_id_client_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
