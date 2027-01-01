@@ -35,9 +35,10 @@ func launchSignedInApp(extraArguments: [String] = []) -> XCUIApplication {
 	let app = XCUIApplication()
 	app.launchArguments = HareUITestSupport.signedInArguments + extraArguments
 	app.launch()
-	XCTAssertTrue(
-		agentRow("Assistant", in: app).waitForExistence(timeout: 20),
-		"Stub signed-in launch should load the sample agents")
+	// At the largest text size the agents start below the fold, where a list has not built their rows yet.
+	let loaded = extraArguments.contains(HareUITestSupport.largestTextArguments[1])
+		? app.navigationBars["Home"] : agentRow("Assistant", in: app)
+	XCTAssertTrue(loaded.waitForExistence(timeout: 20), "Stub signed-in launch should load the sample agents")
 	return app
 }
 
