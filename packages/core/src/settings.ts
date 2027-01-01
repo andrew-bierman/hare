@@ -1,6 +1,7 @@
 // Agent settings and versions operations: read active definition, settings screen data, native
 // settings-spec, and save a validated new immutable version.
 import {
+	agentRefusal,
 	catalogEfforts,
 	type Db,
 	type offeredModels,
@@ -221,8 +222,8 @@ function agentReferences(def: AgentDefinition, ownAgentId: string) {
 const AGENT_LOOKUP_CHUNK = 90
 
 /**
- * The first reference to an agent that is outside the organization or newly refers to a paused one, described
- * for the member. An agent that already uses a paused one can still be saved.
+ * The first reference to an agent that is outside the organization or newly refers to a paused or archived
+ * one, described for the member. An agent that already uses such a one can still be saved.
  */
 async function orgAgentProblem(options: {
 	db: Db
@@ -231,10 +232,15 @@ async function orgAgentProblem(options: {
 	alreadyUsed: Set<string>
 }): Promise<string | null> {
 	const ids = [...new Set(options.references.map((reference) => reference.agentId))]
-	const byId = new Map<string, { name: string; status: string }>()
+	const byId = new Map<string, { name: string; status: string; archivedAt: Date | null }>()
 	for (let i = 0; i < ids.length; i += AGENT_LOOKUP_CHUNK) {
 		const found = await options.db
-			.select({ id: agents.id, name: agents.name, status: agents.status })
+			.select({
+				id: agents.id,
+				name: agents.name,
+				status: agents.status,
+				archivedAt: agents.archivedAt,
+			})
 			.from(agents)
 			.where(
 				and(
@@ -247,8 +253,9 @@ async function orgAgentProblem(options: {
 	for (const { agentId, label } of options.references) {
 		const row = byId.get(agentId)
 		if (!row) return `${label} "${agentId}" is not an agent in this organization.`
-		if (row.status === 'suspended' && !options.alreadyUsed.has(agentId))
-			return `${label} "${row.name}" is paused.`
+		const refusal = agentRefusal(row)
+		if (refusal && !options.alreadyUsed.has(agentId))
+			return `${label} "${row.name}" is ${refusal === 'agent_archived' ? 'archived' : 'paused'}.`
 	}
 	return null
 }

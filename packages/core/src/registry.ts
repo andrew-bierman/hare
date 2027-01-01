@@ -6,7 +6,9 @@ import {
 	deleteAgentOp,
 	duplicateAgentOp,
 	listAgentsOp,
+	listArchivedAgentsOp,
 	newAgentOptionsOp,
+	setAgentArchivedOp,
 	setAgentPausedOp,
 } from './agents'
 import {
@@ -109,10 +111,12 @@ export const operations: readonly Operation[] = [
 	searchOpenApiOp,
 	// Agents
 	listAgentsOp,
+	listArchivedAgentsOp,
 	newAgentOptionsOp,
 	createAgentOp,
 	duplicateAgentOp,
 	setAgentPausedOp,
+	setAgentArchivedOp,
 	deleteAgentOp,
 	runAgentOp,
 	// Chat file attachments

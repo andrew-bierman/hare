@@ -22,7 +22,10 @@ import {
 	DuplicateAgentBody,
 	duplicateAgentOp,
 	listAgentsOp,
+	listArchivedAgentsOp,
 	newAgentOptionsOp,
+	SetAgentArchivedBody,
+	setAgentArchivedOp,
 	SetAgentPausedBody,
 	setAgentPausedOp,
 } from './agents'
@@ -263,6 +266,15 @@ export function createApi(deps: ApiDeps) {
 		}),
 	})
 	const list = opRoute(deps, listAgentsOp, { hasBody: false })
+	const listArchived = opRoute(deps, listArchivedAgentsOp, { hasBody: false })
+	const setArchived = opRoute(deps, setAgentArchivedOp, {
+		hasBody: true,
+		bodySchema: SetAgentArchivedBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
+		}),
+	})
 	const options = opRoute(deps, newAgentOptionsOp, { hasBody: false })
 	const create = opRoute(deps, createAgentOp, { hasBody: true })
 	const duplicate = opRoute(deps, duplicateAgentOp, {
@@ -709,10 +721,12 @@ export function createApi(deps: ApiDeps) {
 		.post('/agents/:agentId/connect-token', connectToken.handler, connectToken.hook)
 		.post('/agents/:agentId/live/session', createLiveSession.handler, createLiveSession.hook)
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
+		.get('/orgs/:orgId/agents/archived', listArchived.handler, listArchived.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
 		.post('/orgs/:orgId/agents', create.handler, create.hook)
 		.post('/orgs/:orgId/agents/:agentId/duplicate', duplicate.handler, duplicate.hook)
 		.put('/orgs/:orgId/agents/:agentId/paused', setPaused.handler, setPaused.hook)
+		.put('/orgs/:orgId/agents/:agentId/archived', setArchived.handler, setArchived.hook)
 		.delete('/orgs/:orgId/agents/:agentId', deleteAgent.handler, deleteAgent.hook)
 		.get('/orgs/:orgId/agents/:agentId/settings', agentSettings.handler, agentSettings.hook)
 		.get('/orgs/:orgId/agents/:agentId/definition', agentDefinition.handler, agentDefinition.hook)

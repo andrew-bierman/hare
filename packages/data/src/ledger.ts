@@ -10,6 +10,7 @@ import {
 	type TurnOrigin,
 } from '@hare/kit'
 import { and, eq, exists, gte, inArray, lt, or, sql, sum } from 'drizzle-orm'
+import { agentRefusal } from './agents'
 import type { Db } from './index'
 import { REFUSALS, type Refusal, type RefusalCode } from './refusals'
 import {
@@ -318,14 +319,19 @@ export async function evaluateSpendGate(
 	const pending = assertMicro(input.pendingMicroUsd ?? 0, 'pending cost')
 	const [[org], [agent]] = await db.batch([
 		db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)).limit(1),
-		db.select({ status: agents.status }).from(agents).where(eq(agents.id, agentId)).limit(1),
+		db
+			.select({ status: agents.status, archivedAt: agents.archivedAt })
+			.from(agents)
+			.where(eq(agents.id, agentId))
+			.limit(1),
 	])
 	const refuse = (code: RefusalCode): SpendGateDecision => ({
 		action: 'refuse',
 		refusal: { code, message: REFUSALS[code] },
 	})
 	if (org?.status === 'suspended') return refuse('org_suspended')
-	if (agent?.status === 'suspended') return refuse('agent_suspended')
+	const refusal = agent && agentRefusal(agent)
+	if (refusal) return refuse(refusal)
 	if (input.unbilled) return { action: 'allow', downgraded: false }
 	if (mode !== 'self' && (!org || org.balanceMicroUsd - pending <= 0)) return refuse('no_balance')
 	const needOrgSpent = Boolean(org && org.dailyCapMicroUsd !== null)
