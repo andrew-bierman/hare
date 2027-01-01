@@ -186,6 +186,26 @@ describe('Web offline cache (IndexedDB / TanStack DB persistence)', () => {
 		expect(await store.get('query:user-1:["members","org-corrupt"]')).toBeUndefined()
 	})
 
+	it('drops activity saved by a build that did not know about failures', async () => {
+		const store = createMemoryOfflineStore()
+		const now = 1_700_000_000_000
+		const save = (days: number, data: unknown) =>
+			store.set(`query:user-1:["activity","org-1",${days}]`, {
+				schemaVersion: OFFLINE_CACHE_SCHEMA_VERSION,
+				savedAt: now,
+				value: { queryKey: ['activity', 'org-1', days], data },
+			})
+		await store.set('meta:owner', 'user-1')
+		await save(7, { live: [], recent: [] })
+		await save(30, { live: [], recent: [], failures: [] })
+
+		const qc = makeQueryClient()
+		expect(await hydrateOfflineQueries(qc, { userId: 'user-1', store, now: () => now })).toBe(1)
+		expect(qc.getQueryData(['activity', 'org-1', 7])).toBeUndefined()
+		expect(await store.get('query:user-1:["activity","org-1",7]')).toBeUndefined()
+		expect(qc.getQueryData(['activity', 'org-1', 30])).toBeDefined()
+	})
+
 	it('clears persisted data when signing out or switching users on a shared browser', async () => {
 		const store = createMemoryOfflineStore()
 		const qc = makeQueryClient()

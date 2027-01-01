@@ -37,6 +37,14 @@ test('home leads with live runs and activity, and ends with spend', async ({ pag
 	)
 })
 
+test('the Failed filter lists only the failures', async ({ page, context }) => {
+	await openBusyHome(page, context)
+	const recent = section(page, 'Recent runs')
+	await recent.getByRole('button', { name: 'Failed (1)' }).click()
+	await expect(recent).toContainText('Failed · Webhook')
+	await expect(recent.getByRole('listitem')).toHaveCount(1)
+})
+
 test('the time range changes the activity figures', async ({ page, context }) => {
 	await openBusyHome(page, context)
 	const range = page.getByRole('radiogroup', { name: 'Time range' })

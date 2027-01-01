@@ -224,9 +224,9 @@ describe('activity cards SSR and memoization', () => {
 	})
 
 	it('renders empty states for finished activity sections', () => {
-		expect(renderToStaticMarkup(createElement(RecentRuns, { runs: [] }))).toContain(
-			'No finished runs yet.',
-		)
+		expect(
+			renderToStaticMarkup(createElement(RecentRuns, { runs: [], failures: [], failedTotal: 0 })),
+		).toContain('No finished runs yet.')
 		expect(renderToStaticMarkup(createElement(TopAgents, { agents: [] }))).toContain(
 			'No runs in this period.',
 		)
@@ -236,6 +236,19 @@ describe('activity cards SSR and memoization', () => {
 		expect(renderToStaticMarkup(createElement(Triggers, { triggers: [] }))).toContain(
 			'No webhooks, and no schedule has run in this period.',
 		)
+	})
+
+	it('offers the Failed filter with the window total when every latest run succeeded', () => {
+		const html = renderToStaticMarkup(
+			createElement(RecentRuns, {
+				runs: [sampleRun()],
+				failures: [sampleRun({ id: 'buried', status: 'error', trigger: 'schedule' })],
+				failedTotal: 14,
+			}),
+		)
+		expect(html).toContain('Latest (1)')
+		expect(html).toContain('Failed (14)')
+		expect(html).toContain('Schedule')
 	})
 
 	it('renders populated activity sections with deterministic UTC timestamps', () => {
@@ -253,6 +266,8 @@ describe('activity cards SSR and memoization', () => {
 						toolCalls: 0,
 					}),
 				],
+				failures: [],
+				failedTotal: 0,
 			}),
 		)
 		expect(recentHtml).toContain('Completed · Chat · 6 tool calls')

@@ -15,6 +15,7 @@ import { ActivityInput } from './schemas'
 
 const LIVE_LIMIT = 20
 const RECENT_LIMIT = 10
+const FAILURES_LIMIT = 20
 const TOP_AGENTS = 5
 const TOP_TOOLS = 8
 /** 15-minute buckets align with every timezone's midnight and keep row counts bounded. */
@@ -57,7 +58,7 @@ function toRun({ inputTokens, outputTokens, startedAt, endedAt, ...row }: RunRow
 
 export const getActivityOp = defineOperation({
 	name: 'getActivity',
-	summary: 'Get live runs, recent outcomes, busiest agents, tool use, and triggers',
+	summary: 'Get live runs, recent outcomes, failed runs, busiest agents, tool use, and triggers',
 	permission: { kind: 'org' },
 	mutates: false,
 	http: { method: 'GET', path: '/orgs/:orgId/activity' },
@@ -126,7 +127,7 @@ export const getActivityOp = defineOperation({
 				.where(and(inWindow, eq(agentRuns.status, 'completed'))),
 		)
 
-		const [byAgent, buckets, byTrigger, tools, [middle]] = await db.batch([
+		const [byAgent, buckets, byTrigger, tools, [middle], failures] = await db.batch([
 			db
 				.select({
 					agentId: agentRuns.agentId,
@@ -180,6 +181,13 @@ export const getActivityOp = defineOperation({
 				.from(completedRanked)
 				.where(sql`${completedRanked.rn} = (${completedRanked.cnt} + 1) / 2`)
 				.limit(1),
+			db
+				.select(runFields)
+				.from(agentRuns)
+				.innerJoin(agents, eq(agents.id, agentRuns.agentId))
+				.where(and(inWindow, inArray(agentRuns.status, [...FAILED])))
+				.orderBy(desc(agentRuns.startedAt))
+				.limit(FAILURES_LIMIT),
 		])
 
 		const totals: Activity['totals'] = {
@@ -319,6 +327,7 @@ export const getActivityOp = defineOperation({
 			days: days.length,
 			live: live.map(toRun),
 			recent: recent.map(toRun),
+			failures: failures.map(toRun),
 			totals,
 			topAgents: [...topAgents.values()]
 				.sort((a, b) => b.runs - a.runs || b.lastRunAt - a.lastRunAt)

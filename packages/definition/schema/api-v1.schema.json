@@ -3980,6 +3980,93 @@
 						"additionalProperties": false
 					}
 				},
+				"failures": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"agentId": {
+								"type": "string"
+							},
+							"agentName": {
+								"type": "string"
+							},
+							"trigger": {
+								"type": "string",
+								"enum": ["chat", "voice", "api", "schedule", "webhook", "sub_agent"]
+							},
+							"status": {
+								"type": "string",
+								"enum": ["running", "completed", "error", "aborted", "interrupted"]
+							},
+							"model": {
+								"type": "string"
+							},
+							"startedAt": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"endedAt": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"durationMs": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"tokens": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"toolCalls": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"toolFailures": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": [
+							"id",
+							"agentId",
+							"agentName",
+							"trigger",
+							"status",
+							"model",
+							"startedAt",
+							"endedAt",
+							"durationMs",
+							"tokens",
+							"toolCalls",
+							"toolFailures"
+						],
+						"additionalProperties": false
+					}
+				},
 				"totals": {
 					"type": "object",
 					"properties": {
@@ -4210,6 +4297,7 @@
 				"days",
 				"live",
 				"recent",
+				"failures",
 				"totals",
 				"topAgents",
 				"tools",

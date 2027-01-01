@@ -88,6 +88,7 @@ const sampleActivity = (): Activity => ({
 		toolCalls: 3,
 		toolFailures: 0,
 	},
+	failures: [],
 	topAgents: [],
 	tools: [],
 	triggers: [],

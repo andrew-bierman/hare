@@ -117,6 +117,11 @@ export function isPersistableQueryKey(queryKey: readonly unknown[]): boolean {
 	return false
 }
 
+/** Whether a persisted payload has the fields its screen reads; one saved by an older build may not. */
+function isCurrentQueryData(queryKey: readonly unknown[], data: unknown): boolean {
+	return queryKey[0] !== 'activity' || (isRecord(data) && Array.isArray(data.failures))
+}
+
 function queryStorageKey(userId: string, queryKey: readonly unknown[]): string {
 	return `${QUERY_PREFIX}${userId}:${JSON.stringify(queryKey)}`
 }
@@ -215,7 +220,8 @@ export async function hydrateOfflineQueries(
 		if (
 			!isRecord(payload) ||
 			!Array.isArray(payload.queryKey) ||
-			!isPersistableQueryKey(payload.queryKey)
+			!isPersistableQueryKey(payload.queryKey) ||
+			!isCurrentQueryData(payload.queryKey, payload.data)
 		) {
 			staleKeys.push(key)
 			continue

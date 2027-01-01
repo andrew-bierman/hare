@@ -195,7 +195,7 @@ const ActivityOverview = memo(function ActivityOverview({ orgId }: { orgId: stri
 			</div>
 			<ActivityStats totals={data.totals} />
 			<div className="grid items-start gap-4 lg:gap-6 @4xl/main:grid-cols-2">
-				<RecentRuns runs={data.recent} />
+				<RecentRuns runs={data.recent} failures={data.failures} failedTotal={data.totals.failed} />
 				<div className="grid gap-4 lg:gap-6">
 					<TopAgents agents={data.topAgents} />
 					<Triggers triggers={data.triggers} />

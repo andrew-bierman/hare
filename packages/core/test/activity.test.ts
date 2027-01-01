@@ -80,6 +80,7 @@ describe('getActivity', () => {
 			days: 7,
 			live: [],
 			recent: [],
+			failures: [],
 			topAgents: [],
 			tools: [],
 			triggers: [],
@@ -152,6 +153,38 @@ describe('getActivity', () => {
 		])
 	})
 
+	it('lists failures that newer runs pushed out of the latest ones, within the window', async () => {
+		const org = await seedOrg()
+		const agentId = await seedAgent(org.orgId, 'Scout')
+		const at = { orgId: org.orgId, agentId, ms: 1_000 }
+		const errored = await seedRun({ ...at, startedAt: NOW - 2 * DAY, status: 'error' })
+		const interrupted = await seedRun({ ...at, startedAt: NOW - DAY, status: 'interrupted' })
+		await seedRun({ ...at, startedAt: NOW - DAY, status: 'aborted' })
+		const old = await seedRun({ ...at, startedAt: NOW - 8 * DAY, status: 'error' })
+		for (let i = 1; i <= 10; i += 1) await seedRun({ ...at, startedAt: NOW - i * MINUTE })
+
+		const week = await read(org)
+		expect(week.recent.every((run) => run.status === 'completed')).toBe(true)
+		expect(week.failures.map((run) => run.id)).toEqual([interrupted, errored])
+		expect((await read(org, { days: 30 })).failures.map((run) => run.id)).toEqual([
+			interrupted,
+			errored,
+			old,
+		])
+	})
+
+	it('caps the listed failures but counts them all', async () => {
+		const org = await seedOrg()
+		const agentId = await seedAgent(org.orgId, 'Scout')
+		for (let i = 1; i <= 22; i += 1) {
+			const startedAt = NOW - i * MINUTE
+			await seedRun({ orgId: org.orgId, agentId, startedAt, ms: 1_000, status: 'error' })
+		}
+		const activity = await read(org)
+		expect(activity.failures).toHaveLength(20)
+		expect(activity.totals.failed).toBe(22)
+	})
+
 	it('counts days in the org timezone and leaves out runs before the window', async () => {
 		const org = await seedOrg()
 		const agentId = await seedAgent(org.orgId, 'Scout')
@@ -211,7 +244,14 @@ describe('getActivity', () => {
 		const [mine, theirs] = [await seedOrg(), await seedOrg()]
 		const agentId = await seedAgent(theirs.orgId, 'Secret')
 		await seedRun({ orgId: theirs.orgId, agentId, startedAt: NOW - MINUTE })
-		expect((await read(mine)).live).toEqual([])
+		await seedRun({
+			orgId: theirs.orgId,
+			agentId,
+			startedAt: NOW - MINUTE,
+			ms: 1_000,
+			status: 'error',
+		})
+		expect(await read(mine)).toMatchObject({ live: [], failures: [] })
 		await expect(read({ orgId: theirs.orgId, principal: mine.principal })).rejects.toMatchObject({
 			httpStatus: 403,
 		})
