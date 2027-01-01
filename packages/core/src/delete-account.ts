@@ -11,8 +11,8 @@
 //   1. List the leaver's threads in `agent_instances`, then leave the organizations others belong to.
 //   2. List every thread of the remaining organizations' agents, then delete those agents. From here nothing
 //      can open, resume or start one.
-//   3. Destroy every listed instance. A failure stops here; the list still holds what is left, for a retry or,
-//      failing that, the hourly cron.
+//   3. Destroy every listed instance. A failure stops here; the list still holds what is left for a retry, and
+//      the hourly cron destroys those whose agent is gone.
 //   4. In one transaction, delete the user if all of that still holds, and then, if the user is gone, delete
 //      their organizations or reduce them to their ledger. If it no longer holds, because another tab made an
 //      agent or someone joined meanwhile, start again.

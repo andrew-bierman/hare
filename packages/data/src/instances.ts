@@ -104,6 +104,8 @@ export async function orphanedInstances(db: Db, limit: number): Promise<string[]
 		.select({ name: agentInstances.name })
 		.from(agentInstances)
 		.where(isOrphan(db))
+		// Any order but a fixed one, so a few that keep failing cannot hold up the rest.
+		.orderBy(sql`random()`)
 		.limit(limit)
 	return rows.map((row) => row.name)
 }

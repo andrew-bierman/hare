@@ -204,10 +204,11 @@ function PrivacyPage() {
 							you wrote, and the organization&apos;s own name is removed.
 						</p>
 						<p>
-							One exception: runs started through the API before January 2, 2027 were stored without
-							a record that links them to an account, so deleting your account does not delete their
-							prompts and replies. Later runs are deleted. If you used the API before then, contact
-							us through the Support page about those runs.
+							Before January 2, 2027 we kept no list of some stored data, so deleting your account
+							does not delete it: prompts and replies of runs started through the API or by older
+							workflows, and files and connections of people who were removed from an organization
+							before they had any usage there. Newer data is deleted. If this affects you, contact
+							us through the Support page.
 						</p>
 						<p>
 							Our hosting provider, Cloudflare, keeps recovery copies of databases, workflow run
