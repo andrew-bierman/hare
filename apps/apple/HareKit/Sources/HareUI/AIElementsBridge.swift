@@ -179,7 +179,7 @@ public struct HareAIToolCard: View {
 
 	public var body: some View {
 		AITool(
-			title: UIPart.toolTitle(part.name),
+			title: UIPart.toolHeading(part.name),
 			state: hareToolState(for: part.effectiveState),
 			input: inputText,
 			output: outputText,

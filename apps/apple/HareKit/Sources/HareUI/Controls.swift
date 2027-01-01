@@ -252,6 +252,20 @@ public extension View {
 		dynamicTypeSize(...limit)
 	}
 
+	/// Fades the content that scrolls under controls floating over its end.
+	@ViewBuilder
+	func hareFadedBottomEdge() -> some View {
+		#if compiler(>=6.2)
+			if #available(iOS 26.0, macOS 26.0, watchOS 26.0, tvOS 26.0, *) {
+				scrollEdgeEffectStyle(.soft, for: .bottom)
+			} else {
+				self
+			}
+		#else
+			self
+		#endif
+	}
+
 	/// Attaches controls that float over the end of a scroll view. On iOS 26 and macOS 26 the system fades the
 	/// content scrolling under them.
 	@ViewBuilder

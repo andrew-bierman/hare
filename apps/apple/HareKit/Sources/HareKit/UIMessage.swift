@@ -260,4 +260,10 @@ public enum UIPart: Hashable, Sendable {
 	public static func toolTitle(_ name: String) -> String {
 		stripToolPrefix(name).replacingOccurrences(of: "_", with: " ")
 	}
+
+	/// `toolTitle` with a capital, for where it starts a line.
+	public static func toolHeading(_ name: String) -> String {
+		let title = toolTitle(name)
+		return title.prefix(1).uppercased() + title.dropFirst()
+	}
 }

@@ -68,7 +68,7 @@ struct ChatToolRow: View, Equatable {
 			}
 
 			if tool.needsApproval {
-				Text("\(UIPart.toolTitle(tool.name)) needs your approval to run.")
+				Text("\(UIPart.toolHeading(tool.name)) needs your approval to run.")
 					.font(HareTypography.callout)
 				ApprovalButtons(subject: "this tool call", decide: answer)
 					.disabled(answered || session?.status != .connected)
@@ -91,7 +91,7 @@ struct ChatToolRow: View, Equatable {
 			guard needsAttention else { return }
 			answered = false
 			if !before {
-				AccessibilityNotification.Announcement("\(UIPart.toolTitle(tool.name)) needs your approval to run.").post()
+				AccessibilityNotification.Announcement("\(UIPart.toolHeading(tool.name)) needs your approval to run.").post()
 			}
 		}
 	}

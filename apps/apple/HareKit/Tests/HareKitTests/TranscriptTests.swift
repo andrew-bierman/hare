@@ -73,6 +73,8 @@ struct TranscriptEntryTests {
 		#expect(UIPart.toolTitle("tool_abc") == "tool abc")
 		#expect(UIPart.toolTitle("tool_a_") == "")
 		#expect(UIPart.toolTitle("web_search") == "web search")
+		#expect(UIPart.toolHeading("web_search") == "Web search")
+		#expect(UIPart.toolHeading("tool_a_") == "")
 	}
 
 	@Test func uiMessageDirectJSONInitMatchesCodableParity() {
