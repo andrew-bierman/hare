@@ -40,9 +40,12 @@ struct SettingsArrangementTests {
 		#expect(sections.compactMap { title($0, in: spec) } == ["Identity", "Instructions", "Model", "Advanced"])
 		#expect(children(sections[0], in: spec) == [
 			"name", "description", "persona.style", "persona.mascot", "persona.finish", "persona.color",
-			"persona.mascotColor", "persona.eyeColor", "persona.mood", "persona.expression", "persona.depth",
-			"persona.followPointer", "timezone",
+			"persona.mascotColor", "more-0", "timezone",
 		])
+		#expect(children("more-0", in: spec) == [
+			"persona.eyeColor", "persona.mood", "persona.expression", "persona.depth", "persona.followPointer",
+		])
+		#expect(spec["elements"]?["more-0"]?["visible"] == spec["elements"]?["persona.mood"]?["visible"])
 		#expect(children(sections[1], in: spec) == ["instructions"])
 		#expect(children(sections[2], in: spec).first == "model.id")
 	}

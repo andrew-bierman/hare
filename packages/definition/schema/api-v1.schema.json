@@ -2049,6 +2049,22 @@
 										"items": {
 											"type": "string"
 										}
+									},
+									"visible": {
+										"type": "object",
+										"properties": {
+											"$state": {
+												"type": "string"
+											},
+											"eq": {
+												"type": "string"
+											},
+											"neq": {
+												"type": "string"
+											}
+										},
+										"required": ["$state"],
+										"additionalProperties": false
 									}
 								},
 								"required": ["type", "props"],

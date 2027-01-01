@@ -33,6 +33,11 @@ public enum SettingsArrangement {
 		"instructions": (1, 0),
 	]
 
+	/// Identity fields folded into a "More" group where the first of them stands, so the avatar stays short.
+	private static let foldedFields: Set<String> = [
+		"persona.eyeColor", "persona.mood", "persona.expression", "persona.depth", "persona.followPointer",
+	]
+
 	/// O(1) lookup from exact field id to its advanced disclosure group title.
 	private static let advancedExactField: [String: String] = [
 		"model.requestTimeoutMs": "Timeout and Caching",
@@ -157,6 +162,15 @@ public enum SettingsArrangement {
 		for (index, block) in leading.enumerated() where !block.fields.isEmpty {
 			var block = block
 			block.fields.sort { (leadingFieldIndex[$0]?.order ?? 0) < (leadingFieldIndex[$1]?.order ?? 0) }
+			let folded = block.fields.filter { foldedFields.contains($0) }
+			if let at = block.fields.firstIndex(where: { foldedFields.contains($0) }) {
+				var more = element("Disclosure", Block(title: "More", fields: folded))
+				// The group goes when its fields do: only a mascot has them.
+				if let visible = elements[folded[0]]?["visible"] { more["visible"] = visible }
+				elements["more-\(index)"] = more
+				block.fields.removeAll { foldedFields.contains($0) }
+				block.fields.insert("more-\(index)", at: at)
+			}
 			let id = "leading-\(index)"
 			elements[id] = element("Section", block)
 			top.append(id)

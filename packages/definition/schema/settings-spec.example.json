@@ -384,7 +384,7 @@
 				"type": "Picker",
 				"props": {
 					"label": "Mascot",
-					"hint": "Shown when the avatar is Mascot.",
+					"hint": null,
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/persona/mascot"
@@ -1012,6 +1012,10 @@
 							"detail": null
 						}
 					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
 				}
 			},
 			"persona.color": {
@@ -1060,6 +1064,10 @@
 							"detail": null
 						}
 					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"neq": "mascot"
 				}
 			},
 			"persona.finish": {
@@ -1108,6 +1116,10 @@
 							"detail": null
 						}
 					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
 				}
 			},
 			"persona.mascotColor": {
@@ -1123,7 +1135,7 @@
 					"options": [
 						{
 							"value": "persona",
-							"label": "Persona colour",
+							"label": "Agent colour",
 							"detail": null
 						},
 						{
@@ -1187,6 +1199,10 @@
 							"detail": null
 						}
 					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
 				}
 			},
 			"persona.eyeColor": {
@@ -1261,6 +1277,10 @@
 							"detail": null
 						}
 					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
 				}
 			},
 			"persona.mood": {
@@ -1284,6 +1304,10 @@
 							"detail": null
 						}
 					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
 				}
 			},
 			"persona.expression": {
@@ -1618,6 +1642,10 @@
 							"detail": null
 						}
 					]
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
 				}
 			},
 			"persona.depth": {
@@ -1634,6 +1662,10 @@
 					"step": 1,
 					"scale": 1,
 					"integer": true
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
 				}
 			},
 			"persona.followPointer": {
@@ -1645,6 +1677,10 @@
 					"value": {
 						"$bindState": "/definition/persona/followPointer"
 					}
+				},
+				"visible": {
+					"$state": "/definition/persona/style",
+					"eq": "mascot"
 				}
 			},
 			"limits.dailyCapUsd": {

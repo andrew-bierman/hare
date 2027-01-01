@@ -699,6 +699,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Picker",
+      "visible": {
+        "$state": "/definition/persona/style",
+        "neq": "mascot",
+      },
     },
     "persona.depth": {
       "props": {
@@ -715,6 +719,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Stepper",
+      "visible": {
+        "$state": "/definition/persona/style",
+        "eq": "mascot",
+      },
     },
     "persona.expression": {
       "props": {
@@ -1049,6 +1057,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Picker",
+      "visible": {
+        "$state": "/definition/persona/style",
+        "eq": "mascot",
+      },
     },
     "persona.eyeColor": {
       "props": {
@@ -1123,6 +1135,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Picker",
+      "visible": {
+        "$state": "/definition/persona/style",
+        "eq": "mascot",
+      },
     },
     "persona.finish": {
       "props": {
@@ -1171,6 +1187,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Picker",
+      "visible": {
+        "$state": "/definition/persona/style",
+        "eq": "mascot",
+      },
     },
     "persona.followPointer": {
       "props": {
@@ -1182,11 +1202,15 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Toggle",
+      "visible": {
+        "$state": "/definition/persona/style",
+        "eq": "mascot",
+      },
     },
     "persona.mascot": {
       "props": {
         "disabled": false,
-        "hint": "Shown when the avatar is Mascot.",
+        "hint": null,
         "label": "Mascot",
         "options": [
           {
@@ -1816,6 +1840,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Picker",
+      "visible": {
+        "$state": "/definition/persona/style",
+        "eq": "mascot",
+      },
     },
     "persona.mascotColor": {
       "props": {
@@ -1826,7 +1854,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [
           {
             "detail": null,
-            "label": "Persona colour",
+            "label": "Agent colour",
             "value": "persona",
           },
           {
@@ -1895,6 +1923,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Picker",
+      "visible": {
+        "$state": "/definition/persona/style",
+        "eq": "mascot",
+      },
     },
     "persona.mood": {
       "props": {
@@ -1918,6 +1950,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Picker",
+      "visible": {
+        "$state": "/definition/persona/style",
+        "eq": "mascot",
+      },
     },
     "persona.style": {
       "props": {

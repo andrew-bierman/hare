@@ -87,7 +87,7 @@ export const PERSONA_SWATCHES: Record<`#${string}`, string> = {
 
 /** A mascot's body colour: the persona colour, the shape's own, or a hex value. */
 export const PERSONA_MASCOT_COLOR_LABELS = {
-	persona: 'Persona colour',
+	persona: 'Agent colour',
 	own: 'The shape’s own',
 	...PERSONA_SWATCHES,
 }

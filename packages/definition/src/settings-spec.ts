@@ -31,6 +31,8 @@ export interface SettingsElement {
 	type: string
 	props: Record<string, unknown>
 	children?: string[]
+	/** json-render's condition on the form's state. */
+	visible?: { $state: string; eq?: string; neq?: string }
 }
 
 export interface SettingsSpec {
@@ -650,6 +652,13 @@ export function buildSettingsSpec(input: {
 					context,
 					cache,
 				})
+				if (field.showWhen) {
+					const { path, ...is } = field.showWhen
+					elements[field.path]!.visible = {
+						$state: `/definition/${path.replaceAll('.', '/')}`,
+						...is,
+					}
+				}
 				fieldIds.push(field.path)
 			}
 
