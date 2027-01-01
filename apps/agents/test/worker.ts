@@ -78,6 +78,7 @@ const summaryEfforts = new Map<string, Array<ReturnType<typeof creditsReasoningE
 const gatewayLogStub = { logId: '' }
 
 const sideEffects = new Map<string, number>()
+const heldEffects = new Map<string, () => void>()
 
 function toolCallStream(
 	spec: string,
@@ -107,13 +108,18 @@ function toolCallStream(
 function sideEffectTool(needsApproval: boolean) {
 	return tool({
 		description: 'Does something in the world, then waits if told to',
-		inputSchema: z.object({ id: z.string(), hang: z.boolean().optional() }),
+		inputSchema: z.object({
+			id: z.string(),
+			hang: z.boolean().optional(),
+			hold: z.boolean().optional(),
+		}),
 		needsApproval,
-		execute: async ({ id, hang }) => {
+		execute: async ({ id, hang, hold }) => {
 			const count = (sideEffects.get(id) ?? 0) + 1
 			sideEffects.set(id, count)
 			// Only the first run hangs: it is the one the interruption cuts off.
 			if (hang && count === 1) await new Promise(() => {})
+			if (hold) await new Promise<void>((release) => heldEffects.set(id, release))
 			return `effect ${count} done`
 		},
 	})
@@ -389,7 +395,14 @@ function stubModel(
 			}
 
 			const last = options.prompt.at(-1)
-			const scriptAt = options.prompt.map((m) => m.role).lastIndexOf('user')
+			const scriptAt = options.prompt.findIndex(
+				(m, i) =>
+					m.role === 'user' &&
+					textOf(m).startsWith(SCRIPT_PREFIX) &&
+					!options.prompt
+						.slice(i + 1)
+						.some((later) => later.role === 'user' && textOf(later) !== 'and also'),
+			)
 			const asked = options.prompt[scriptAt]
 			if (asked && textOf(asked).startsWith(SCRIPT_PREFIX)) {
 				const calls = JSON.parse(textOf(asked).slice(SCRIPT_PREFIX.length)) as string[]
@@ -700,6 +713,14 @@ export class HareChat extends ProductionHareChat {
 	/** The last message of every stub stream call, across every instance in this isolate. */
 	streamPromptsForTest() {
 		return [...streamPrompts]
+	}
+
+	/** Adds the user's words mid-turn, as a live call does, then lets the held effect return. */
+	async sayAndReleaseForTest(id: string, text: string) {
+		await this.addMessages([
+			{ id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text }] },
+		])
+		heldEffects.get(id)?.()
 	}
 
 	sideEffectsForTest(id: string) {

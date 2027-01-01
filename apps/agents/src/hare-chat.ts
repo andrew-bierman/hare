@@ -4446,8 +4446,7 @@ export class HareChat extends VoiceThink<Env> {
 			channel: this.activeTurn?.channel,
 			voiceChannel: VOICE_CHANNEL,
 		})
-		const asked = this.#answering()
-		if (turn && asked && !ctx.continuation) this.#toolCalls.startOver(asked, turn)
+		if (turn) this.#toolCalls.begin(turn, ctx.continuation)
 		const loaded = await this.#load()
 		const { def, row } = loaded
 		this.#turnMaxSteps = def.loop.maxSteps
@@ -4758,32 +4757,28 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Writes the call down before it runs; answers for it when an interrupted turn already made it. */
 	override async beforeToolCall(ctx: ToolCallContext): Promise<ToolCallDecision | void> {
-		const turn = ctx.requestId ?? this.activeTurn?.requestId
-		if (!turn) return
 		// `call_tool` runs a tool found by search: the call is that tool's, however it was reached.
 		const found = ctx.input as { name?: unknown; input?: unknown } | undefined
 		const viaSearch = ctx.toolName === 'call_tool' && typeof found?.name === 'string'
 		const tool = viaSearch ? (found.name as string) : ctx.toolName
 		const mcp = this.#mcpEntries().find((entry) => mcpToolKey(entry) === tool)
 		if (READ_ONLY_TOOL_NAMES.has(tool) || mcp?.annotations?.readOnlyHint === true) return
+		const input = viaSearch ? found.input : ctx.input
 		const answer = this.#toolCalls.start({
-			message: this.#answering() ?? turn,
-			turn,
 			toolCallId: ctx.toolCallId,
 			tool,
-			input: viaSearch ? found.input : ctx.input,
+			// `_async` only says how to run it: the same call in the background is still the same call.
+			input:
+				input && typeof input === 'object' && '_async' in input
+					? { ...input, _async: undefined }
+					: input,
 		})
 		if (answer) return { action: 'substitute', output: answer.output }
 	}
 
 	override async onChatRecovery(ctx: ChatRecoveryContext) {
-		this.#toolCalls.interrupted(this.#answering() ?? ctx.requestId)
+		this.#toolCalls.interrupted()
 		return super.onChatRecovery(ctx)
-	}
-
-	/** The id of the user message the current reply answers. */
-	#answering() {
-		return this.messages.filter((message) => message.role === 'user').at(-1)?.id
 	}
 
 	/**
@@ -4792,16 +4787,11 @@ export class HareChat extends VoiceThink<Env> {
 	 */
 	override async afterToolCall(ctx: ToolCallResultContext) {
 		const turn = ctx.requestId ?? this.activeTurn?.requestId
-		if (turn) {
-			const result = ctx.toolOutput as { type: string; output?: unknown; error?: unknown }
-			this.#toolCalls.finish(
-				turn,
-				ctx.toolCallId,
-				result.type === 'tool-error'
-					? { isError: true, error: String(result.error) }
-					: result.output,
-			)
-		}
+		const result = ctx.toolOutput as { type: string; output?: unknown; error?: unknown }
+		this.#toolCalls.finish(
+			ctx.toolCallId,
+			result.type === 'tool-error' ? { isError: true, error: String(result.error) } : result.output,
+		)
 		// `call_tool` runs a tool found by search: count the tool it ran.
 		const target = (ctx.input as { name?: unknown } | undefined)?.name
 		const name =

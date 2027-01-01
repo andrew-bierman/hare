@@ -1,23 +1,23 @@
-// The model's tool calls, written before they run, so a turn that is recovered after an interruption does
-// not run one a second time. Think's repair only tells the model a cut-off call "may still have run", and
-// nothing stops the model from making it again (#1116). Think's `action()` ledger covers only tools
-// declared as actions and replays a key in every turn; codemode's log sees only the calls inside `execute`.
+// The model's tool calls of the current reply, written before they run and again when they finish, so a
+// reply that is recovered after an interruption does not run one a second time (#1116).
+//
+// The repeat is a new call with a new id, so it is known by its tool and input. What the record covers
+// is told by the turns that ran, never by the thread: approvals and live calls both change its shape.
+// A turn run again keeps its operation id, an approval continues the reply in a turn marked as a
+// continuation, and any other turn starts a new reply.
+//
+// Think's `action()` ledger keys a call by its id, which the repeat does not share, and covers only tools
+// declared as actions; codemode's log sees only the calls inside `execute`.
 import { createHash } from 'node:crypto'
 import type { SqlExec } from './hare-chat-turns'
 
-const MAY_HAVE_RUN = {
+const OUTCOME_UNKNOWN = {
 	isError: true,
 	error:
-		'Not run again: this exact call was started before the turn was interrupted and no result was recorded, so it may have run. Say so, and ask the person before trying it again.',
+		'Not run again: this exact call was started before the reply was interrupted and never finished, so its outcome is unknown and it may have run. Say so, and ask the person before trying it again.',
 }
 
-const KEEP_MS = 24 * 60 * 60 * 1000
-
 interface Call {
-	/** The user message being answered: an approval continues its reply in a new turn. */
-	message: string
-	/** The turn's operation id, which a recovered turn keeps. */
-	turn: string
 	toolCallId: string
 	tool: string
 	input: unknown
@@ -33,57 +33,63 @@ export class ToolCallLedger {
 		this.#sql = sql
 	}
 
-	#table() {
+	#tables() {
 		if (this.#ready) return
 		void this.#sql`CREATE TABLE IF NOT EXISTS hare_tool_calls (
-			message TEXT NOT NULL, turn TEXT NOT NULL, tool_call_id TEXT NOT NULL, tool TEXT NOT NULL, input_hash TEXT NOT NULL,
+			tool_call_id TEXT NOT NULL, tool TEXT NOT NULL, input_hash TEXT NOT NULL,
 			instance TEXT NOT NULL, finished INTEGER NOT NULL DEFAULT 0, output TEXT,
-			interrupted INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL)`
+			interrupted INTEGER NOT NULL DEFAULT 0)`
+		void this.#sql`CREATE TABLE IF NOT EXISTS hare_reply (
+			id INTEGER PRIMARY KEY CHECK (id = 1), turn TEXT NOT NULL)`
 		this.#ready = true
 	}
 
 	/**
-	 * Records a call that is about to run, or returns what to answer instead of running it: the same call
-	 * was made for this message before an interruption.
+	 * Notes the turn about to run, by its operation id. A new reply, such as to a new message or a
+	 * regenerate, makes new calls, so the record of the last one goes.
 	 */
-	start({ message, turn, toolCallId, tool, input }: Call): { output: unknown } | undefined {
-		this.#table()
+	begin(turn: string, continuation: boolean) {
+		this.#tables()
+		const [last] = this.#sql<{ turn: string }>`SELECT turn FROM hare_reply`
+		if (last?.turn === turn) return
+		if (!continuation) void this.#sql`DELETE FROM hare_tool_calls`
+		void this.#sql`INSERT OR REPLACE INTO hare_reply (id, turn) VALUES (1, ${turn})`
+	}
+
+	/**
+	 * Records a call that is about to run, or returns what to answer instead of running it: this reply
+	 * made the same call before it was interrupted.
+	 */
+	start({ toolCallId, tool, input }: Call): { output: unknown } | undefined {
+		this.#tables()
 		const hash = createHash('sha256').update(stableJson(input)).digest('hex')
-		// A running call of another instance was cut off, whether or not recovery has said so yet. The same
-		// id again is that call itself being driven, such as after an approval.
+		// An unfinished call of another instance was cut off, whether or not recovery has said so yet. The
+		// same id again is that call itself being driven, such as after an approval.
 		const [before] = this.#sql<{ finished: number; output: string | null }>`
 			SELECT finished, output FROM hare_tool_calls
-			WHERE message = ${message} AND tool = ${tool} AND input_hash = ${hash}
+			WHERE tool = ${tool} AND input_hash = ${hash}
 				AND (interrupted = 1 OR (finished = 0 AND instance <> ${this.#instance} AND tool_call_id <> ${toolCallId}))
 			ORDER BY finished DESC LIMIT 1`
 		if (before)
-			return { output: before.finished ? JSON.parse(before.output ?? 'null') : MAY_HAVE_RUN }
-		const now = Date.now()
-		void this.#sql`DELETE FROM hare_tool_calls WHERE started_at < ${now - KEEP_MS}`
+			return { output: before.finished ? JSON.parse(before.output ?? 'null') : OUTCOME_UNKNOWN }
 		void this.#sql`
-			INSERT INTO hare_tool_calls (message, turn, tool_call_id, tool, input_hash, instance, started_at)
-			VALUES (${message}, ${turn}, ${toolCallId}, ${tool}, ${hash}, ${this.#instance}, ${now})`
+			INSERT INTO hare_tool_calls (tool_call_id, tool, input_hash, instance)
+			VALUES (${toolCallId}, ${tool}, ${hash}, ${this.#instance})`
 		return undefined
 	}
 
 	/** Keeps a finished call's result. A call already marked interrupted stays unfinished: it was cut off. */
-	finish(turn: string, toolCallId: string, output: unknown) {
-		this.#table()
+	finish(toolCallId: string, output: unknown) {
+		this.#tables()
 		void this.#sql`
 			UPDATE hare_tool_calls SET finished = 1, output = ${JSON.stringify(output) ?? 'null'}
-			WHERE turn = ${turn} AND tool_call_id = ${toolCallId} AND interrupted = 0`
+			WHERE tool_call_id = ${toolCallId} AND interrupted = 0`
 	}
 
-	/** From here on, a call already made for this message is not run again. */
-	interrupted(message: string) {
-		this.#table()
-		void this.#sql`UPDATE hare_tool_calls SET interrupted = 1 WHERE message = ${message}`
-	}
-
-	/** A reply the person asked for afresh, such as a regenerate: its calls are new ones. */
-	startOver(message: string, turn: string) {
-		this.#table()
-		void this.#sql`DELETE FROM hare_tool_calls WHERE message = ${message} AND turn <> ${turn}`
+	/** From here on, a call this reply has already made is not run again. */
+	interrupted() {
+		this.#tables()
+		void this.#sql`UPDATE hare_tool_calls SET interrupted = 1`
 	}
 }
 
