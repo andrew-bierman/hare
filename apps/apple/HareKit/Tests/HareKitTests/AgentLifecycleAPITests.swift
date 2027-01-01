@@ -223,6 +223,27 @@ struct AgentLifecycleAPITests {
 		#expect(await transport.requests.count == 1)
 	}
 
+	@Test func archivingPutsTheFlagAndListsArchivedAgents() async throws {
+		let (client, transport) = try makeLifecycleClient { request in
+			request.httpMethod == "PUT" ? (200, #"{"archived":true}"#) : (200, #"{"role":"owner","agents":[]}"#)
+		}
+		let response = try await client.setAgentArchived(orgId: "org_1", agentId: "agent_1", archived: true)
+		#expect(response.archived)
+		#expect(try await client.archivedAgents(orgId: "org_1").isEmpty)
+		let paths = await transport.requests.map { $0.url?.path }
+		#expect(paths == ["/api/v1/orgs/org_1/agents/agent_1/archived", "/api/v1/orgs/org_1/agents/archived"])
+	}
+
+	@Test func theStubMovesAnArchivedAgentBetweenTheLists() async throws {
+		let client = StubHareClient()
+		let agent = try #require(try await client.agents(orgId: "org_personal").first)
+		_ = try await client.setAgentArchived(orgId: "org_personal", agentId: agent.id, archived: true)
+		#expect(try await client.agents(orgId: "org_personal").allSatisfy { $0.id != agent.id })
+		#expect(try await client.archivedAgents(orgId: "org_personal").map(\.id) == [agent.id])
+		_ = try await client.setAgentArchived(orgId: "org_personal", agentId: agent.id, archived: false)
+		#expect(try await client.agents(orgId: "org_personal").contains { $0.id == agent.id })
+	}
+
 	@Test func lifecycleErrorsSurfaceHaresMessage() async throws {
 		let (client, _) = try makeLifecycleClient { _ in
 			(403, #"{"error":"FORBIDDEN","message":"Only owners and admins can create agents."}"#)

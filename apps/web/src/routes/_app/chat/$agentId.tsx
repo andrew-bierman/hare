@@ -1,8 +1,6 @@
-import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import type { PersonaLook } from '@hare/definition'
-import { useQuery } from '@tanstack/react-query'
 import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
-import { PauseIcon, PlayIcon, SettingsIcon } from 'lucide-react'
+import { ArchiveIcon, ArchiveRestoreIcon, PauseIcon, PlayIcon, SettingsIcon } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 const loadAgentConfigurePane = () =>
 	import('@/components/agent-configure-pane').then((m) => ({ default: m.AgentConfigurePane }))
@@ -27,11 +25,11 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { useVoiceCall, VoiceCall } from '@/components/voice-call'
 import { useSetAgentPaused } from '@/lib/agent-pause'
-import { agentsQuery } from '@/lib/agent-queries'
-import { useAgentsLive } from '@/lib/db'
+import { useSetAgentArchived } from '@/lib/agent-archive'
 import { isStaleDeployError } from '@/lib/app-version'
 import { HareAgentProvider } from '@/lib/hare-chat'
 import type { PersonaState } from '@/lib/presence'
+import { useAgent } from '@/lib/use-agent'
 import { useAgentPersona } from '@/lib/use-persona'
 import { callPresence, isCallLive } from '@/lib/voice-call'
 
@@ -48,17 +46,17 @@ function useAgentInfo() {
 	const { agentId } = Route.useParams()
 	const { session } = Route.useRouteContext()
 	const orgId = session.session.activeOrganizationId ?? ''
-	const { data, isLoading, failureCount, errorUpdateCount } = useQuery(agentsQuery(orgId))
-	const liveAgents = useAgentsLive(orgId)
-	const agent = (liveAgents.data ?? data?.agents)?.find((a) => a.id === agentId)
+	const { agent, archived, canManage, checking } = useAgent(orgId, agentId)
 	return {
 		name: agent?.name ?? 'Agent',
 		timezone: agent?.timezone,
-		// A paused agent refuses the connection, so the chat waits for this one answer before it asks for one.
-		// A later refetch must not take an open chat away: it starts again with no failures, but keeps its error count.
-		checking: isLoading && failureCount === 0 && errorUpdateCount === 0,
+		// A paused or archived agent refuses the connection, so the chat waits for this one answer before it
+		// asks for one. A later refetch must not take an open chat away: it starts again with no failures, but
+		// keeps its error count.
+		checking,
 		paused: agent?.status === 'suspended',
-		canManage: data ? AGENT_ADMIN_ROLES.includes(data.role) : false,
+		archived,
+		canManage,
 	}
 }
 
@@ -73,7 +71,7 @@ function AgentChatPage() {
 	const { agentId } = Route.useParams()
 	const search = Route.useSearch()
 	const { session } = Route.useRouteContext()
-	const { name, timezone, checking, paused, canManage } = useAgentInfo()
+	const { name, timezone, checking, paused, archived, canManage } = useAgentInfo()
 	// A just-created agent (?setup=1) shows configure and chat together for that visit. Every other
 	// time the chat has the whole screen and configuration opens in the inspector.
 	const settingUp = search.setup === 1
@@ -98,7 +96,7 @@ function AgentChatPage() {
 	}, [focusChat])
 
 	useEffect(() => {
-		if (paused || checking) return
+		if (paused || archived || checking) return
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.defaultPrevented) return
 			if ((event.metaKey || event.ctrlKey) && event.key === '.') {
@@ -119,7 +117,7 @@ function AgentChatPage() {
 		}
 		window.addEventListener('keydown', onKeyDown)
 		return () => window.removeEventListener('keydown', onKeyDown)
-	}, [paused, checking, focusChat])
+	}, [paused, archived, checking, focusChat])
 	const { state: call } = useVoiceCall()
 	const onCall = isCallLive(call.phase) && call.target?.agentId === agentId
 	useEffect(() => {
@@ -156,6 +154,7 @@ function AgentChatPage() {
 			{loading}
 		</SiteHeader>
 	)
+	if (archived) return <ArchivedAgent orgId={orgId} agentId={agentId} canManage={canManage} />
 	if (paused)
 		return (
 			<PausedAgent
@@ -280,6 +279,44 @@ function PausedAgent(props: { orgId: string; agentId: string; name: string; canM
 						<Button disabled={setPaused.isPending} onClick={() => setPaused.mutate(false)}>
 							<PlayIcon />
 							Resume
+						</Button>
+					</EmptyContent>
+				)}
+			</Empty>
+		</>
+	)
+}
+
+function ArchivedAgent(props: { orgId: string; agentId: string; canManage: boolean }) {
+	const { orgId, agentId, canManage } = props
+	const { name } = useAgentInfo()
+	const { look } = useAgentPersona({ orgId, agentId })
+	const setArchived = useSetAgentArchived({ orgId, agentId })
+	return (
+		<>
+			<SiteHeader
+				title={name}
+				leading={<AgentPersona look={look} state="asleep" className="size-8 shrink-0" />}
+			>
+				<SettingsLink agentId={agentId} />
+			</SiteHeader>
+			<Empty>
+				<EmptyHeader>
+					<EmptyMedia variant="icon">
+						<ArchiveIcon />
+					</EmptyMedia>
+					<EmptyTitle>This agent is archived</EmptyTitle>
+					<EmptyDescription>
+						{canManage
+							? 'Restore it to carry on where the conversation stopped.'
+							: 'An owner or manager of this organization can restore it. Your conversation is kept.'}
+					</EmptyDescription>
+				</EmptyHeader>
+				{canManage && (
+					<EmptyContent>
+						<Button disabled={setArchived.isPending} onClick={() => setArchived.mutate(false)}>
+							<ArchiveRestoreIcon />
+							Restore agent
 						</Button>
 					</EmptyContent>
 				)}

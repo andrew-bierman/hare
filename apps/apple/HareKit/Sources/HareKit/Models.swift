@@ -201,6 +201,15 @@ public struct SetAgentPausedResponse: Codable, Hashable, Sendable {
 	}
 }
 
+/// `PUT /api/v1/orgs/{orgId}/agents/{agentId}/archived`: whether the agent is now archived.
+public struct SetAgentArchivedResponse: Codable, Hashable, Sendable {
+	public let archived: Bool
+
+	public init(archived: Bool) {
+		self.archived = archived
+	}
+}
+
 /// `DELETE /api/v1/orgs/{orgId}/agents/{agentId}`: the deleted agent's id.
 public struct DeleteAgentResponse: Codable, Hashable, Sendable {
 	public let deleted: Bool

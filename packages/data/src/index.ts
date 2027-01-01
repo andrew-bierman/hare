@@ -15,6 +15,7 @@ export type Db = ReturnType<typeof createDb>
 
 export {
 	type AgentAccessRow,
+	agentRefusal,
 	type AgentTurnRow,
 	catalogEfforts,
 	catalogFetchedAt,

@@ -7,6 +7,8 @@ import {
 	useRouter,
 } from '@tanstack/react-router'
 import {
+	ArchiveIcon,
+	ArchiveRestoreIcon,
 	CopyIcon,
 	DownloadIcon,
 	FileUpIcon,
@@ -21,7 +23,11 @@ import { type RefObject, useEffect, useRef, useState } from 'react'
 import { AgentSettingsForm } from '@/components/agent-settings'
 import { SettingsAttention } from '@/components/agent-settings/settings-attention'
 import { ImportAgentDialog, useExportAgent } from '@/components/agent-export-import'
-import { ConfirmDialog } from '@/components/confirm-button'
+import {
+	AgentRemovalSection,
+	DeleteAgentDialog,
+	PauseAgentDialog,
+} from '@/components/agent-lifecycle'
 import { StaleUpdateFallback } from '@/components/route-fallbacks'
 import { SiteHeader } from '@/components/site-header'
 import { Button } from '@/components/ui/button'
@@ -42,15 +48,14 @@ import {
 } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useDeleteAgent } from '@/lib/agent-delete'
+import { useSetAgentArchived } from '@/lib/agent-archive'
 import { useDuplicateAgent } from '@/lib/agent-duplicate'
 import { useSetAgentPaused } from '@/lib/agent-pause'
-import { agentsQuery } from '@/lib/agent-queries'
 import { agentSettingsQuery } from '@/lib/agent-settings'
 import { isNotFoundError } from '@/lib/api-client'
-import { useAgentsLive } from '@/lib/db'
 import { isStaleDeployError } from '@/lib/app-version'
 import { SETTINGS_TABS, type SettingsTabId } from '@/lib/settings-groups'
+import { useAgent } from '@/lib/use-agent'
 
 // Not under /agents/: hare-web passes that prefix to hare-agents (src/server.ts).
 export const Route = createFileRoute('/_app/settings/$agentId')({
@@ -84,10 +89,10 @@ function AgentActions(props: {
 	const [pauseOpen, setPauseOpen] = useState(false)
 	const [deleteOpen, setDeleteOpen] = useState(false)
 	const duplicate = useDuplicateAgent({ orgId, agentId })
-	const deleteAgent = useDeleteAgent({ orgId, agentId })
 	const { exportAgent, prefetchExport, isPending } = useExportAgent(orgId, agentId)
-	const agent = useAgent(orgId, agentId)
+	const { agent, archived } = useAgent(orgId, agentId)
 	const setPaused = useSetAgentPaused({ orgId, agentId })
+	const setArchived = useSetAgentArchived({ orgId, agentId })
 	return (
 		<>
 			<DropdownMenu modal={false} onOpenChange={(open) => open && prefetchExport()}>
@@ -117,23 +122,31 @@ function AgentActions(props: {
 							Duplicate
 						</DropdownMenuItem>
 					)}
-					{canManage && agent && agent.status !== 'suspended' && (
+					{canManage && agent && !archived && (
 						<>
 							<DropdownMenuSeparator />
-							<DropdownMenuItem disabled={setPaused.isPending} onSelect={() => setPauseOpen(true)}>
-								<PauseIcon />
-								Pause agent
+							{agent.status !== 'suspended' && (
+								<DropdownMenuItem
+									disabled={setPaused.isPending}
+									onSelect={() => setPauseOpen(true)}
+								>
+									<PauseIcon />
+									Pause agent
+								</DropdownMenuItem>
+							)}
+							<DropdownMenuItem
+								disabled={setArchived.isPending}
+								onSelect={() => setArchived.mutate(true)}
+							>
+								<ArchiveIcon />
+								Archive agent
 							</DropdownMenuItem>
 						</>
 					)}
 					{canManage && (
 						<>
 							<DropdownMenuSeparator />
-							<DropdownMenuItem
-								variant="destructive"
-								disabled={deleteAgent.isPending}
-								onSelect={() => setDeleteOpen(true)}
-							>
+							<DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
 								<Trash2Icon />
 								Delete agent
 							</DropdownMenuItem>
@@ -142,31 +155,51 @@ function AgentActions(props: {
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<ImportAgentDialog orgId={orgId} open={importOpen} onOpenChange={setImportOpen} hideTrigger />
-			<ConfirmDialog
+			<PauseAgentDialog
+				orgId={orgId}
+				agentId={agentId}
+				name={agent?.name ?? 'this agent'}
 				open={pauseOpen}
 				onOpenChange={setPauseOpen}
-				label="Pause agent"
-				title={`Pause ${agent?.name}?`}
-				description="Nobody can chat with it, and schedules, webhooks and workflows stop starting. Workflow runs in progress fail at their next agent step. Its settings and history stay."
-				onConfirm={() => setPaused.mutate(true)}
 			/>
-			<ConfirmDialog
+			<DeleteAgentDialog
+				orgId={orgId}
+				agentId={agentId}
+				name={agent?.name ?? 'this agent'}
 				open={deleteOpen}
 				onOpenChange={setDeleteOpen}
-				label="Delete agent"
-				title={`Delete ${agent?.name ?? 'this agent'}?`}
-				description="This removes the agent, its settings, chats, files, schedules, webhooks and workflows. Usage and billing history stay. This cannot be undone."
-				pending={deleteAgent.isPending}
-				onConfirm={() => deleteAgent.mutate()}
 			/>
 		</>
 	)
 }
 
-function useAgent(orgId: string, agentId: string) {
-	const { data } = useQuery(agentsQuery(orgId))
-	const liveAgents = useAgentsLive(orgId)
-	return (liveAgents.data ?? data?.agents)?.find(({ id }) => id === agentId)
+/** Shown only while the agent is archived, with the way back for those who may change it. */
+function AgentArchivedNotice({ orgId, agentId }: { orgId: string; agentId: string }) {
+	const { archived, canManage } = useAgent(orgId, agentId)
+	const setArchived = useSetAgentArchived({ orgId, agentId })
+	if (!archived) return null
+	return (
+		<Item variant="outline" className="mb-6" role="group" aria-label="Archive status">
+			<ItemContent className="min-w-48">
+				<ItemTitle>This agent is archived</ItemTitle>
+				<ItemDescription className="line-clamp-none">
+					It is hidden from your agents, and nothing can start on it. Everything is kept.
+				</ItemDescription>
+			</ItemContent>
+			{canManage && (
+				<ItemActions>
+					<Button
+						size="sm"
+						disabled={setArchived.isPending}
+						onClick={() => setArchived.mutate(false)}
+					>
+						<ArchiveRestoreIcon />
+						Restore agent
+					</Button>
+				</ItemActions>
+			)}
+		</Item>
+	)
 }
 
 /** Shown only while the agent is paused, with the switch for those who may change it. */
@@ -178,7 +211,7 @@ function AgentPausedNotice(props: {
 }) {
 	const { orgId, agentId, canManage, onResumed } = props
 	const setPaused = useSetAgentPaused({ orgId, agentId })
-	const agent = useAgent(orgId, agentId)
+	const { agent, archived } = useAgent(orgId, agentId)
 	// The menu item that paused it is gone, so the notice takes the focus when it appears.
 	const wasActive = useRef(false)
 	const noticeRef = useRef<HTMLDivElement>(null)
@@ -188,7 +221,7 @@ function AgentPausedNotice(props: {
 		if (status === 'suspended' && wasActive.current) noticeRef.current?.focus()
 		wasActive.current = status !== 'suspended'
 	}, [status])
-	if (status !== 'suspended') return null
+	if (status !== 'suspended' || archived) return null
 	return (
 		<Item
 			ref={noticeRef}
@@ -287,6 +320,7 @@ function AgentSettingsPage() {
 					</Empty>
 				) : data ? (
 					<>
+						<AgentArchivedNotice orgId={orgId} agentId={agentId} />
 						<AgentPausedNotice
 							orgId={orgId}
 							agentId={agentId}
@@ -305,6 +339,7 @@ function AgentSettingsPage() {
 							userId={session.user.id}
 							initialTab={tab}
 						/>
+						<AgentRemovalSection orgId={orgId} agentId={agentId} />
 					</>
 				) : (
 					<Skeleton className="h-96 w-full" />

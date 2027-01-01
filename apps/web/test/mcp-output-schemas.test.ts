@@ -344,6 +344,9 @@ describe('MCP output schemas', () => {
 		await sample('listAgents', undefined, organizationId)
 		await sample('newAgentOptions', undefined, organizationId)
 		await sample('setAgentPaused', { agentId, paused: false }, organizationId)
+		await sample('setAgentArchived', { agentId, archived: true }, organizationId)
+		await sample('listArchivedAgents', undefined, organizationId)
+		await sample('setAgentArchived', { agentId, archived: false }, organizationId)
 		await sample('runAgent', { agentId, prompt: 'Say hello.' }, organizationId)
 		await sample(
 			'uploadAgentFile',

@@ -31,6 +31,7 @@ struct AgentSettingsView: View {
 	@State private var isPausing = false
 	@State private var confirmsDelete = false
 	@State private var isDeleting = false
+	@State private var isArchiving = false
 	@State private var deleteError: String?
 	@State private var pauseError: String?
 	@State private var saveSuccessCount = 0
@@ -42,7 +43,9 @@ struct AgentSettingsView: View {
 		NavigationStack {
 			Group {
 				if let model, let render = model.renderModel {
-					SettingsSpecForm(model: render)
+					SettingsSpecForm(model: render) {
+						if canManage { removalSection }
+					}
 						.disabled(model.isSaving)
 						// Wide sheets and inspectors keep a readable form measure; compact sheets are unchanged.
 						.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
@@ -177,7 +180,7 @@ struct AgentSettingsView: View {
 			Button("Delete Agent", role: .destructive) { Task { await deleteAgent() } }
 			Button("Cancel", role: .cancel) {}
 		} message: {
-			Text("This removes the agent, its settings, chats, files, schedules, webhooks and workflows. Usage and billing history stay. This cannot be undone.")
+			Text("This removes the agent, its settings, chats, files, schedules, webhooks and workflows. Usage and billing history stay. This cannot be undone. To keep them, archive the agent instead.")
 		}
 		.alert(
 			"Couldn't Delete Agent",
@@ -312,6 +315,10 @@ struct AgentSettingsView: View {
 					)
 				}
 				.disabled(isPausing)
+				Button("Archive agent", systemImage: "archivebox") {
+					Task { await archive() }
+				}
+				.disabled(isArchiving)
 				Button("Delete agent", systemImage: "trash", role: .destructive) {
 					confirmsDelete = true
 				}
@@ -326,6 +333,32 @@ struct AgentSettingsView: View {
 				}
 				.disabled(!model.isDirty || model.isSaving)
 			}
+		}
+	}
+
+	/// The bottom of every page of the settings: put the agent away, or remove it.
+	private var removalSection: some View {
+		Section {
+			Button("Archive agent", systemImage: "archivebox") {
+				Task { await archive() }
+			}
+			.disabled(isArchiving)
+			.accessibilityIdentifier("settingsArchiveAgent")
+			Button(role: .destructive) {
+				confirmsDelete = true
+			} label: {
+				// A form tints the icon with the accent colour; it should be as red as the words.
+				Label("Delete agent", systemImage: "trash")
+					.foregroundStyle(.red)
+			}
+			.disabled(isDeleting)
+			.accessibilityIdentifier("settingsDeleteAgent")
+		} header: {
+			Text("Archive or Delete")
+		} footer: {
+			Text(
+				"Archiving hides the agent and stops its schedules and triggers. Chats, files and settings are kept, and you can restore it. Deleting cannot be undone."
+			)
 		}
 	}
 
@@ -351,6 +384,20 @@ struct AgentSettingsView: View {
 			isPaused = paused
 			pauseFeedbackCount += 1
 			await app.loadAgents()
+		} catch {
+			pauseError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func archive() async {
+		guard !isArchiving, let orgID = app.selectedOrgID else { return }
+		isArchiving = true
+		defer { isArchiving = false }
+		do {
+			_ = try await app.client.setAgentArchived(orgId: orgID, agentId: agent.id, archived: true)
+			await app.loadAgents()
+			finish()
 		} catch {
 			pauseError = error.localizedDescription
 		}

@@ -4,6 +4,25 @@ extension StubHareClient {
 	// MARK: - Agents & Skills
 
 	public func agents(orgId: Org.ID) async throws -> [Agent] {
+		everyAgent(orgId: orgId).filter { !archivedAgentIDs.contains($0.id) }
+	}
+
+	public func archivedAgents(orgId: Org.ID) async throws -> [Agent] {
+		everyAgent(orgId: orgId).filter { archivedAgentIDs.contains($0.id) }
+	}
+
+	public func setAgentArchived(
+		orgId: Org.ID, agentId: Agent.ID, archived: Bool
+	) async throws -> SetAgentArchivedResponse {
+		if archived {
+			archivedAgentIDs.insert(agentId)
+		} else {
+			archivedAgentIDs.remove(agentId)
+		}
+		return SetAgentArchivedResponse(archived: archived)
+	}
+
+	private func everyAgent(orgId: Org.ID) -> [Agent] {
 		let created = (createdAgentsByOrg[orgId] ?? []).filter { !deletedAgentIDs.contains($0.id) }
 		let base = (Self.sampleAgents[orgId] ?? []).filter { !deletedAgentIDs.contains($0.id) }
 		return (created + base).map { agent in

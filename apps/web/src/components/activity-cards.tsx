@@ -10,7 +10,7 @@ import {
 	UnplugIcon,
 	WebhookIcon,
 } from 'lucide-react'
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useState, type ReactNode } from 'react'
 import {
 	AgentLink,
 	Ago,
@@ -358,29 +358,38 @@ export const Triggers = memo(function Triggers({ triggers }: { triggers: Activit
 })
 
 const AgentListRow = memo(function AgentListRow({
+	renderMenu,
 	id,
 	name,
 	modelLabel,
 	lastActivityMs,
-}: AgentListItem) {
+}: AgentListItem & { renderMenu?: (agentId: string) => ReactNode }) {
 	return (
 		<Row
 			title={<AgentLink agentId={id} agentName={name} />}
 			detail={modelLabel}
 			note={lastActivityMs === null ? null : <Ago at={lastActivityMs} />}
+			action={renderMenu?.(id)}
 		/>
 	)
 })
 
 function areAgentListPropsEqual(
-	prev: { agents: readonly AgentListItem[] },
-	next: { agents: readonly AgentListItem[] },
+	prev: { renderMenu?: unknown; agents: readonly AgentListItem[] },
+	next: { renderMenu?: unknown; agents: readonly AgentListItem[] },
 ): boolean {
-	return areAgentListsEqual(prev.agents, next.agents)
+	return prev.renderMenu === next.renderMenu && areAgentListsEqual(prev.agents, next.agents)
 }
 
 /** The org's agents, as a list that reads the same on a phone and a desktop. */
-export const AgentList = memo(function AgentList({ agents }: { agents: readonly AgentListItem[] }) {
+export const AgentList = memo(function AgentList({
+	agents,
+	renderMenu,
+}: {
+	agents: readonly AgentListItem[]
+	/** The "more" button at the end of each line. */
+	renderMenu?: (agentId: string) => ReactNode
+}) {
 	const [query, setQuery] = useState('')
 	const [sort, setSort] = useState<HomeAgentSort>('recent')
 	const showControls = agents.length >= 6
@@ -433,6 +442,7 @@ export const AgentList = memo(function AgentList({ agents }: { agents: readonly 
 					{visibleAgents.map((agent) => (
 						<AgentListRow
 							key={agent.id}
+							renderMenu={renderMenu}
 							id={agent.id}
 							name={agent.name}
 							modelLabel={agent.modelLabel}

@@ -41,6 +41,8 @@ export const agents = sqliteTable(
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 		templateVersion: integer('template_version').default(1).notNull(),
+		/** Set while the agent is archived: hidden from lists and refused turns, with everything kept. */
+		archivedAt: integer('archived_at', { mode: 'timestamp_ms' }),
 	},
 	(t) => [index('agents_organization_id_idx').on(t.organizationId)],
 )

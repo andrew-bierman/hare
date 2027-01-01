@@ -16,6 +16,7 @@ describe('refusalFromMessage', () => {
 		expect(codes).toEqual([
 			'org_suspended',
 			'agent_suspended',
+			'agent_archived',
 			'no_balance',
 			'org_cap',
 			'agent_cap',

@@ -1,5 +1,6 @@
 // Agent chat attachment operations (`uploadAgentFile`, `listAgentFiles`, `deleteAgentFile`)
 // plus shared byte upload/download helpers used by `/api/v1` multipart and binary routes.
+import { agentRefusal } from '@hare/data'
 import { REFUSALS } from '@hare/data/refusals'
 import { agents, orgBilling } from '@hare/data/schema'
 import {
@@ -77,6 +78,7 @@ async function loadFileAgent(
 		.select({
 			agentId: agents.id,
 			agentStatus: agents.status,
+			archivedAt: agents.archivedAt,
 			orgStatus: orgBilling.status,
 		})
 		.from(agents)
@@ -89,8 +91,9 @@ async function loadFileAgent(
 	if (row.orgStatus === 'suspended') {
 		throw new OperationError('FORBIDDEN', REFUSALS.org_suspended)
 	}
-	if (row.agentStatus === 'suspended') {
-		throw new OperationError('FORBIDDEN', REFUSALS.agent_suspended)
+	const refusal = agentRefusal({ status: row.agentStatus, archivedAt: row.archivedAt })
+	if (refusal) {
+		throw new OperationError('FORBIDDEN', REFUSALS[refusal])
 	}
 	return {
 		owner: { orgId, agentId: row.agentId, userId: ctx.principal.user.id },

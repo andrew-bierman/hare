@@ -13,6 +13,7 @@ import {
 	TopAgents,
 	Triggers,
 } from '@/components/activity-cards'
+import { AgentMenu } from '@/components/agent-lifecycle'
 import { DailyBarChart } from '@/components/daily-bar-chart'
 import { LoadError } from '@/components/load-error'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
@@ -99,6 +100,10 @@ const DashboardMainSection = memo(function DashboardMainSection({
 	}>
 	canCreate: boolean
 }) {
+	const renderMenu = useCallback(
+		(agentId: string) => <AgentMenu orgId={orgId} agentId={agentId} />,
+		[orgId],
+	)
 	if (agentsQueryResult.error) {
 		return <LoadError title="Could not load dashboard" query={agentsQueryResult} />
 	}
@@ -111,7 +116,7 @@ const DashboardMainSection = memo(function DashboardMainSection({
 	return (
 		<>
 			<ActivityOverview key={orgId} orgId={orgId} />
-			<AgentList agents={agentItems} />
+			<AgentList agents={agentItems} renderMenu={renderMenu} />
 		</>
 	)
 })
