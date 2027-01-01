@@ -21,6 +21,12 @@
 		"ChatMessageRow.swift": {
 			"handMadeSurface": 1
 		},
+		"HareUI/Controls.swift": {
+			"handMadeSurface": 1
+		},
+		"HareUI/Surfaces.swift": {
+			"handMadeSurface": 2
+		},
 		"SignInView.swift": {
 			"handMadeSurface": 2
 		},
@@ -29,9 +35,6 @@
 		},
 		"WorkflowRunDetailView.swift": {
 			"handMadeSurface": 1
-		},
-		"HareUI/Surfaces.swift": {
-			"handMadeSurface": 2
 		}
 	}
 }
