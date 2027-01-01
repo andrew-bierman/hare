@@ -65,9 +65,12 @@ final class ScreenOverflowUITests: XCTestCase {
 		app = XCUIApplication()
 		app.launchArguments = HareUITestSupport.signedInArguments + Self.stubs + arguments + chat + ["-HareShowSettings", "YES"]
 		app.launch()
-		// A Mac does not find a form's headings by subscript.
-		let heading = app.staticTexts.matching(NSPredicate(format: "label == 'Identity'")).firstMatch
-		XCTAssertTrue(heading.waitForExistence(timeout: 20), "Agent settings should open")
+		#if os(macOS)
+			let firstPage = app.radioButtons["General"]  // The Mac's segments; its form headings cannot be queried.
+		#else
+			let firstPage = app.staticTexts["Identity"]
+		#endif
+		XCTAssertTrue(firstPage.firstMatch.waitForExistence(timeout: 20), "Agent settings should open")
 		try check("settings", name, pages: pages + 1, in: app)
 		app.terminate()
 
