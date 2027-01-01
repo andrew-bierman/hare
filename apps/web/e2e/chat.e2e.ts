@@ -341,15 +341,16 @@ test('an idle connection that drops comes back with a new token and the same thr
 	await expectCharge(page)
 
 	const before = socket.accepted()
-	// One drop can ask for more than one token, so the socket may settle on a later one than the first.
 	const minted: string[] = []
 	page.on('response', async (response) => {
 		if (!isConnectToken(response) || !response.ok()) return
 		minted.push(((await response.json()) as { token: string }).token)
 	})
 	await socket.drop()
+	await expect.poll(() => minted).toHaveLength(1)
+	const token = minted[0]!
 	await expect.poll(socket.accepted).toBeGreaterThan(before)
-	await expect.poll(() => minted.includes(socket.token() ?? '')).toBe(true)
+	await expect.poll(() => socket.token()).toBe(token)
 	await expect(badge(page, 'Connected')).toBeVisible()
 	await expect(said(page, 'hi there')).toHaveCount(1)
 	await expect(said(page, REPLY)).toHaveCount(1)
@@ -359,6 +360,8 @@ test('an idle connection that drops comes back with a new token and the same thr
 	await expect(said(page, 'hi there')).toHaveCount(1)
 	await expect(said(page, 'and again')).toHaveCount(1)
 	await expect(chatAlerts(page)).toHaveCount(0)
+	// One drop asks for exactly one new token.
+	expect(minted).toEqual([token])
 })
 
 // These two record how it works today, not a promise to members: the session is checked when a connect
