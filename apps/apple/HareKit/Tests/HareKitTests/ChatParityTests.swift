@@ -292,3 +292,14 @@ struct ChatParityTests {
 		#expect(asyncRuns.runs(forToolCall: "tc-none").isEmpty)
 	}
 }
+
+@Test(arguments: [(true, "output-available"), (false, "output-denied")])
+func demoSocketAnswersAToolApproval(approved: Bool, state: String) async throws {
+	let socket = StubChatSocket(thread: StubHareClient.sampleThread)
+	_ = try await socket.receive()
+	_ = try await socket.receive()
+	try await socket.send(#"{"type":"cf_agent_tool_approval","toolCallId":"call-2","approved":\#(approved)}"#)
+	let frame = try #require(JSONValue.parse(try await socket.receive()))
+	#expect(frame["type"] == "cf_agent_message_updated")
+	#expect(frame["message"]?["parts"]?.array?.contains { $0["state"]?.string == state } == true)
+}
