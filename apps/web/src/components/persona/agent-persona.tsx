@@ -67,7 +67,10 @@ export function PersonaDot({ look, className }: { look: PersonaLook; className?:
 			aria-hidden="true"
 			data-slot="persona-dot"
 			className={cn('inline-block size-4 shrink-0 rounded-full', className)}
-			style={{ background: `radial-gradient(circle at 35% 30%, #fff9, ${color} 65%)` }}
+			// The highlight is opaque: a see-through white turns grey over a dark background.
+			style={{
+				background: `radial-gradient(circle at 35% 30%, color-mix(in srgb, white 60%, ${color}), ${color} 65%)`,
+			}}
 		/>
 	)
 }

@@ -79,6 +79,8 @@ struct AgentSettingsView: View {
 				}
 			}
 			#if os(iOS)
+				// The readable measure leaves margins on iPad, which take the form's own background.
+				.background(Color(uiColor: .systemGroupedBackground))
 				// On a Mac this is an inspector: a title here would rename the window around it.
 				.navigationTitle("\(agent.name) Settings")
 			#endif
