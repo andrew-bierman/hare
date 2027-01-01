@@ -205,8 +205,7 @@ struct WorkflowsSheet: View {
 				}
 			}
 		}
-		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-		.frame(maxWidth: .infinity)
+		.readableListWidth()
 		#if os(macOS)
 			.frame(minWidth: 480, minHeight: 440)
 		#endif

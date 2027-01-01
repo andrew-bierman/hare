@@ -42,8 +42,7 @@ struct AgentExportImportSheet: View {
 				previewSection
 			}
 			.formStyle(.grouped)
-			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-			.frame(maxWidth: .infinity)
+			.readableListWidth()
 			.navigationTitle("Export / Import")
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)

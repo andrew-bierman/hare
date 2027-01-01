@@ -122,8 +122,7 @@ struct AdminView: View {
 				}
 				.formStyle(.grouped)
 				.searchable(text: $searchQuery, prompt: "Search organizations")
-				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-				.frame(maxWidth: .infinity)
+				.readableListWidth()
 			}
 		}
 		.navigationTitle("Platform Admin")

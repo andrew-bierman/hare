@@ -128,8 +128,7 @@ struct SkillEditorSheet: View {
 				}
 			}
 			.formStyle(.grouped)
-			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-			.frame(maxWidth: .infinity)
+			.readableListWidth()
 			.navigationTitle(existing == nil ? "New Skill" : (canEdit ? "Edit Skill" : "Skill"))
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
