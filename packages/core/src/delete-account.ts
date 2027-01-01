@@ -16,6 +16,8 @@
 //   4. In one transaction, delete the user if all of that still holds, and then, if the user is gone, delete
 //      their organizations or reduce them to their ledger. If it no longer holds, because another tab made an
 //      agent or someone joined meanwhile, start again.
+//   5. Ask Apple to revoke the person's Sign in with Apple tokens. Last, so that a refusal or an outage there
+//      can neither stop the deletion nor cut off an account that is still here. The answer says if it failed.
 import {
 	type Db,
 	listedInstances,
@@ -23,12 +25,20 @@ import {
 	organizationThreads,
 	userThreads,
 } from '@hare/data'
-import { invitation, member, organization, user, verification } from '@hare/data/auth-schema'
+import {
+	account,
+	invitation,
+	member,
+	organization,
+	user,
+	verification,
+} from '@hare/data/auth-schema'
 import {
 	agentInstances,
 	agentMcpServerSecrets,
 	agents,
 	agentWebhookEndpoints,
+	appleAppTokens,
 	contentReports,
 	ledgerEntries,
 	orgBilling,
@@ -39,7 +49,12 @@ import { and, eq, exists, inArray, ne, not, notExists, or, sql } from 'drizzle-o
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { promoteSuccessor } from './members'
-import { defineOperation, type OperationContext, OperationError } from './operation'
+import {
+	type AppleToken,
+	defineOperation,
+	type OperationContext,
+	OperationError,
+} from './operation'
 
 export const DeleteAccountOutput = z.object({
 	ok: z.literal(true),
@@ -47,6 +62,8 @@ export const DeleteAccountOutput = z.object({
 	deletedOrganizations: z.array(z.string()),
 	/** Organizations with other members, and those reduced to their append-only ledger. */
 	retainedOrganizations: z.array(z.string()),
+	/** They used Sign in with Apple, and Apple did not confirm that Hare's access has ended. */
+	appleAccessRemains: z.boolean(),
 })
 
 const INCOMPLETE =
@@ -216,6 +233,41 @@ function closeOrganization(db: Db, organizationId: string) {
 	]
 }
 
+/** The person's Apple tokens, read before their rows go. Null when they never used Sign in with Apple. */
+async function appleTokensOf(db: Db, userId: string): Promise<AppleToken[] | null> {
+	const [web, app] = await Promise.all([
+		db
+			.select({ refreshToken: account.refreshToken })
+			.from(account)
+			.where(and(eq(account.userId, userId), eq(account.providerId, 'apple'))),
+		db
+			.select({ refreshToken: appleAppTokens.refreshToken })
+			.from(appleAppTokens)
+			.where(eq(appleAppTokens.userId, userId)),
+	])
+	if (web.length + app.length === 0) return null
+	return [
+		...web.flatMap(({ refreshToken }) =>
+			refreshToken ? [{ client: 'web' as const, refreshToken }] : [],
+		),
+		...app.map(({ refreshToken }) => ({ client: 'app' as const, refreshToken })),
+	]
+}
+
+/** Step 5. */
+async function revokeApple(ctx: OperationContext, tokens: AppleToken[]): Promise<boolean> {
+	if (tokens.length === 0 || !ctx.revokeAppleTokens) return false
+	try {
+		const revoking = ctx.revokeAppleTokens(tokens)
+		// The tokens are gone from the database by now: finish even if the person closes the page.
+		ctx.background?.(revoking)
+		return await revoking
+	} catch (error) {
+		console.error('Revoking Apple tokens failed', error)
+		return false
+	}
+}
+
 /** Step 3. */
 async function destroyListed(
 	ctx: OperationContext,
@@ -254,6 +306,7 @@ export const deleteAccountOp = defineOperation({
 
 		// Pending sign-in links and OAuth codes hold the email or user id in a JSON value.
 		const mentions = (text: string) => sql`instr(lower(${verification.value}), ${`"${text}"`}) > 0`
+		const appleTokens = await appleTokensOf(db, userId)
 		const organizationIds = new Set<string>()
 		for (let round = 1, deleted = false; !deleted; round++) {
 			if (round > MAX_ROUNDS) throw new OperationError('CONFLICT', INCOMPLETE)
@@ -299,6 +352,7 @@ export const deleteAccountOp = defineOperation({
 			ok: true as const,
 			deletedOrganizations: ids.filter((id) => !kept.has(id)),
 			retainedOrganizations: ids.filter((id) => kept.has(id)),
+			appleAccessRemains: appleTokens !== null && !(await revokeApple(ctx, appleTokens)),
 		}
 	},
 })

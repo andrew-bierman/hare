@@ -5,6 +5,8 @@ import Foundation
 /// `POST /api/auth/sign-in/social` id-token flow.
 public struct AppleSignInCredential: Equatable, Sendable {
 	public let identityToken: String
+	/// Single use; hare-web trades it for the token that ends Hare's access when the account is deleted.
+	public let authorizationCode: String?
 	public let nonce: String?
 	public let email: String?
 	public let firstName: String?
@@ -12,12 +14,14 @@ public struct AppleSignInCredential: Equatable, Sendable {
 
 	public init(
 		identityToken: String,
+		authorizationCode: String? = nil,
 		nonce: String? = nil,
 		email: String? = nil,
 		firstName: String? = nil,
 		lastName: String? = nil
 	) {
 		self.identityToken = identityToken
+		self.authorizationCode = authorizationCode
 		self.nonce = nonce
 		self.email = email
 		self.firstName = firstName

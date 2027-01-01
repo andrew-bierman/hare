@@ -377,6 +377,7 @@ private final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerD
 			.success(
 				AppleSignInCredential(
 					identityToken: token,
+					authorizationCode: credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) },
 					nonce: nonce,
 					email: credential.email,
 					firstName: credential.fullName?.givenName,

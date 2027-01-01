@@ -46,7 +46,7 @@ import {
 } from '@/components/ui/sidebar'
 import { Spinner } from '@/components/ui/spinner'
 import { useVoiceCall } from '@/components/voice-call'
-import { deleteAccount, deleteAccountErrorMessage } from '@/lib/account'
+import { APPLE_ACCESS_REMAINS, deleteAccount, deleteAccountErrorMessage } from '@/lib/account'
 import { authClient } from '@/lib/auth-client'
 import { clearOfflineCache } from '@/lib/db'
 import { endBrowserPush } from '@/lib/push'
@@ -154,7 +154,9 @@ export const NavUser = memo(function NavUser({
 		setDeleteError(null)
 		try {
 			try {
-				await deleteAccount()
+				const { appleAccessRemains } = await deleteAccount()
+				// Stays until it is closed: nothing else will say it again.
+				if (appleAccessRemains) toast.info(APPLE_ACCESS_REMAINS, { duration: Infinity })
 			} catch (error) {
 				setDeleteError(deleteAccountErrorMessage(error))
 				return

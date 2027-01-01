@@ -164,7 +164,7 @@ public actor APIClient: HareClient {
 		try? store.clear()
 	}
 
-	public func deleteAccount() async throws {
+	public func deleteAccount() async throws -> Bool {
 		let (data, response) = try await send("me", method: "DELETE")
 		guard (200..<300).contains(response.statusCode) else { throw apiError(data, response) }
 		refreshing?.cancel()
@@ -175,6 +175,8 @@ public actor APIClient: HareClient {
 		signedOut = true
 		unsavedTokens = nil
 		try? store.clear()
+		let body = try? decoder.decode(JSONValue.self, from: data)
+		return body?["appleAccessRemains"]?.bool == true
 	}
 
 	public func orgs() async throws -> [Org] {

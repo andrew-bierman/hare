@@ -288,9 +288,9 @@ struct APIClientTests {
 
 	@Test func deleteAccountDeletesMeAndClearsTokens() async throws {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
-		let transport = FakeTransport { _ in (200, #"{"ok":true}"#) }
+		let transport = FakeTransport { _ in (200, #"{"ok":true,"appleAccessRemains":true}"#) }
 		let client = APIClient(baseURL: base, store: store, transport: transport)
-		try await client.deleteAccount()
+		#expect(try await client.deleteAccount())
 		let request = try #require(await transport.requests.first)
 		#expect(request.httpMethod == "DELETE")
 		#expect(request.url?.path == "/api/v1/me")
@@ -304,7 +304,7 @@ struct APIClientTests {
 		let transport = FakeTransport { _ in (500, #"{"error":"INTERNAL","message":"Could not delete your account."}"#) }
 		let client = APIClient(baseURL: base, store: store, transport: transport)
 		await #expect(throws: APIError.server(status: 500, error: "INTERNAL", message: "Could not delete your account.")) {
-			try await client.deleteAccount()
+			_ = try await client.deleteAccount()
 		}
 		#expect(try store.load() != nil)
 	}
@@ -477,7 +477,7 @@ struct APIClientTests {
 		let client = APIClient(baseURL: base, store: store, transport: transport)
 		try await client.signInWithApple(
 			AppleSignInCredential(
-				identityToken: "apple.id.token", nonce: "raw-nonce", email: "ada@example.com",
+				identityToken: "apple.id.token", authorizationCode: "apple-code", nonce: "raw-nonce", email: "ada@example.com",
 				firstName: "Ada", lastName: "Lovelace"))
 
 		let requests = await transport.requests
@@ -489,6 +489,7 @@ struct APIClientTests {
 		#expect(body["provider"]?.string == "apple")
 		#expect(body["idToken"]?["token"]?.string == "apple.id.token")
 		#expect(body["idToken"]?["nonce"]?.string == "raw-nonce")
+		#expect(body["additionalData"]?["authorizationCode"]?.string == "apple-code")
 		#expect(body["idToken"]?["user"]?["name"]?["firstName"]?.string == "Ada")
 		#expect(body["idToken"]?["user"]?["name"]?["lastName"]?.string == "Lovelace")
 

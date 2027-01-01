@@ -12,8 +12,8 @@ import {
 	organizationThreads,
 	schema,
 } from '@hare/data'
-import { member, oauthClient, session } from '@hare/data/auth-schema'
-import { ledgerEntries, orgBilling } from '@hare/data/schema'
+import { account, member, oauthClient, session } from '@hare/data/auth-schema'
+import { appleAppTokens, ledgerEntries, orgBilling } from '@hare/data/schema'
 import { isSelfHosted } from '@hare/kit'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
@@ -23,6 +23,7 @@ import { apple } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { and, asc, count, eq, isNull, notExists, or, sql } from 'drizzle-orm'
 import { createAppleClientSecret } from './apple-client-secret'
+import { exchangeAppleAppCode, revokeAppleTokens } from './apple-tokens'
 import { emailSignIn, type WaitUntil } from './email-sign-in'
 import { fetchGithubUserInfo } from './github-user-info'
 
@@ -407,6 +408,49 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 		return run
 	}
 
+	/** Keeps what deleting this account will need to end Hare's access at Apple. Sign-in never fails over it. */
+	const keepAppleAppToken = async (input: { userId: string; code: string }) => {
+		try {
+			const [linked] = await db
+				.select({ appleId: account.accountId })
+				.from(account)
+				.where(and(eq(account.userId, input.userId), eq(account.providerId, 'apple')))
+				.limit(1)
+			if (!linked) return
+			const refreshToken = await exchangeAppleAppCode({ env, code: input.code, ...linked })
+			if (!refreshToken) return
+			await db
+				.insert(appleAppTokens)
+				.values({ userId: input.userId, refreshToken })
+				.onConflictDoUpdate({
+					target: appleAppTokens.userId,
+					set: { refreshToken, updatedAt: new Date() },
+				})
+		} catch (error) {
+			console.error('Could not keep the Apple token of an app sign-in', error)
+		}
+	}
+
+	/** Ends Hare's access at Apple once the sign-in is unlinked. What fails is tried again at account deletion. */
+	const revokeUnlinkedApple = async (unlinked: {
+		userId: string
+		refreshToken?: string | null
+	}) => {
+		try {
+			const ofApp = eq(appleAppTokens.userId, unlinked.userId)
+			const [app] = await db.select().from(appleAppTokens).where(ofApp)
+			if (unlinked.refreshToken)
+				await revokeAppleTokens(env, [{ client: 'web', refreshToken: unlinked.refreshToken }])
+			if (
+				app &&
+				(await revokeAppleTokens(env, [{ client: 'app', refreshToken: app.refreshToken }]))
+			)
+				await db.delete(appleAppTokens).where(ofApp)
+		} catch (error) {
+			console.error('Could not revoke the Apple tokens of an unlinked sign-in', error)
+		}
+	}
+
 	const auth = betterAuth({
 		appName: 'Hare',
 		basePath: AUTH_BASE_PATH,
@@ -520,6 +564,20 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 				}
 			}),
 			after: createAuthMiddleware(async (ctx) => {
+				if (ctx.path === '/sign-in/social' && !(ctx.context.returned instanceof APIError)) {
+					const { provider, additionalData } = (ctx.body ?? {}) as {
+						provider?: string
+						additionalData?: { authorizationCode?: unknown }
+					}
+					const code = additionalData?.authorizationCode
+					const userId = ctx.context.newSession?.user.id
+					if (provider === 'apple' && typeof code === 'string' && code && userId) {
+						const keeping = keepAppleAppToken({ userId, code })
+						if (options.waitUntil) options.waitUntil(keeping)
+						else await keeping
+					}
+					return
+				}
 				if (!MEMBERSHIP_PATHS.has(ctx.path) || ctx.context.returned instanceof APIError) return
 				const returned = (ctx.context.returned ?? {}) as {
 					organizationId?: string
@@ -566,6 +624,16 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 			},
 		},
 		databaseHooks: {
+			account: {
+				delete: {
+					after: async (unlinked) => {
+						if (unlinked.providerId !== 'apple') return
+						const revoking = revokeUnlinkedApple(unlinked)
+						if (options.waitUntil) options.waitUntil(revoking)
+						else await revoking
+					},
+				},
+			},
 			user: {
 				create: {
 					// In self-host mode with no HARE_ADMIN_USER_IDS configured, the first user created becomes admin.
