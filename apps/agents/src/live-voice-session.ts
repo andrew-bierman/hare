@@ -128,6 +128,10 @@ export class LiveVoiceSession {
 	#notices: string[] = []
 	#noticeSince = 0
 	#noticeTimer: Timer | undefined
+	/** A notice was sent and the reply to it has not begun. */
+	#noticeUnanswered = false
+	/** The reply being spoken passes on a notice. It is not saved: a thread full of them makes Think repeat itself. */
+	#relaying = false
 
 	constructor(opts: LiveVoiceSessionOptions) {
 		this.#opts = opts
@@ -163,12 +167,14 @@ export class LiveVoiceSession {
 			this.#flushNotices()
 			return
 		}
+		this.#noticeUnanswered = false
 		this.#sendTextNow(text)
 	}
 
 	/** A progress note, which is worth saying now or not at all. */
 	sendProgress(text: string): void {
 		if (this.#ended || this.#busy() || this.#notices.length > 0) return
+		this.#noticeUnanswered = true
 		this.#sendTextNow(text)
 	}
 
@@ -192,6 +198,7 @@ export class LiveVoiceSession {
 		}
 		const text = this.#notices.join('\n\n')
 		this.#notices = []
+		this.#noticeUnanswered = true
 		this.#sendTextNow(text)
 	}
 
@@ -222,7 +229,7 @@ export class LiveVoiceSession {
 		// Hanging up mid-reply keeps what was said.
 		this.#commitHeard(this.#heard + this.#heardDuringReply)
 		const assistantTrimmed = this.#assistantText.trim()
-		if (assistantTrimmed) {
+		if (assistantTrimmed && !this.#relaying) {
 			this.#commits.push({ role: 'assistant', text: assistantTrimmed })
 		}
 		for (const entry of this.#commits) {
@@ -438,6 +445,7 @@ export class LiveVoiceSession {
 					break
 				case 'input-committed':
 					this.#replyAudible = false
+					this.#noticeUnanswered = false
 					if (this.#opts.transcription?.enabled !== false) {
 						this.#commits.push({ role: 'user', itemId: event.itemId })
 					}
@@ -594,6 +602,9 @@ export class LiveVoiceSession {
 		if (!delta || this.#discardReply) return
 		if (!this.#assistantTurnOpen) {
 			this.#assistantTurnOpen = true
+			// Said to the caller as well when they spoke first, so then it is part of the conversation.
+			this.#relaying = this.#noticeUnanswered && !this.#heard.trim()
+			this.#noticeUnanswered = false
 			this.#sendClientRaw(TRANSCRIPT_START_ASSISTANT_FRAME)
 		}
 		this.#assistantText += delta
@@ -608,7 +619,7 @@ export class LiveVoiceSession {
 		this.#assistantTurnOpen = false
 		this.#assistantText = ''
 		this.#sendClientJson({ type: 'transcript_end', text })
-		if (!text) return
+		if (!text || this.#relaying) return
 		this.#commits.push({ role: 'assistant', text })
 		this.#flushCommits()
 	}

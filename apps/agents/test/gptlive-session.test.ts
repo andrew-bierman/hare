@@ -291,6 +291,20 @@ describe('GptLiveSession', () => {
 		expect(server.refused).toEqual([])
 	})
 
+	it('does not save a reply that only passes on a notice, and saves the next one', async () => {
+		const { server, session, json, commits, ready } = startSession()
+		await ready()
+		session.sendProgress('still running')
+		server.assistantSays('Still on it.')
+		await vi.waitFor(() =>
+			expect(json).toContainEqual({ type: 'transcript_end', text: 'Still on it.' }),
+		)
+		server.userSays('Thanks.')
+		server.assistantSays('You are welcome.')
+		await vi.waitFor(() => expect(commits).toHaveLength(2))
+		expect(commits.map((c) => c.text)).toEqual(['Thanks.', 'You are welcome.'])
+	})
+
 	it('hangs up with session.close and holds the socket for the final usage', async () => {
 		const { server, socket, session, commits, frames, ready } = startSession()
 		await ready()
