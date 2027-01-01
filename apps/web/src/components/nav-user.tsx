@@ -163,20 +163,25 @@ export const NavUser = memo(function NavUser({
 		}
 	}
 
-	const userInitials = useMemo(() => initials(user.name), [user.name])
+	// An email-link account has no name, so the email stands in for it.
+	const name = user.name.trim()
+	const label = name || user.email
+	const userInitials = useMemo(() => initials(label), [label])
 	const identity = (
 		<>
 			<Avatar className="h-8 w-8 rounded-lg">
-				<AvatarImage src={user.image ?? undefined} alt={user.name} />
+				<AvatarImage src={user.image ?? undefined} alt={label} />
 				<AvatarFallback className="rounded-lg">{userInitials}</AvatarFallback>
 			</Avatar>
 			<div className="grid flex-1 text-left text-sm leading-tight">
-				<span className="truncate font-medium" title={user.name}>
-					{user.name}
+				<span className="truncate font-medium" title={label}>
+					{label}
 				</span>
-				<span className="truncate text-xs" title={user.email}>
-					{user.email}
-				</span>
+				{name && (
+					<span className="truncate text-xs" title={user.email}>
+						{user.email}
+					</span>
+				)}
 			</div>
 		</>
 	)
@@ -194,10 +199,10 @@ export const NavUser = memo(function NavUser({
 								<AvatarImage src={user.image ?? undefined} alt="" />
 								<AvatarFallback className="rounded-lg">{userInitials}</AvatarFallback>
 							</Avatar>
-							<span className="truncate font-medium" title={user.name}>
-								{user.name}
+							<span className="truncate font-medium" title={label}>
+								{label}
 							</span>
-							<span className="sr-only">, {user.email}</span>
+							{name && <span className="sr-only">, {user.email}</span>}
 						</SidebarMenuButton>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent

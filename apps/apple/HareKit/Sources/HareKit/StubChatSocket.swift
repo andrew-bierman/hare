@@ -7,6 +7,7 @@ public actor StubChatSocket: ChatSocket {
 	private var waiter: CheckedContinuation<String, any Error>?
 	private var closed = false
 	private var memory = ""
+	private let thread: [UIMessage]
 	private var mcpServers: [McpServerStatus]
 
 	/// Whether the next reply fails, as a provider error does. Only the first one can.
@@ -18,6 +19,7 @@ public actor StubChatSocket: ChatSocket {
 	) {
 		self.mcpServers = mcpServers
 		nextReplyFails = firstReplyFails
+		self.thread = thread
 		inbox = [
 			#"{"type":"cf_agent_identity","name":"stub","agent":"hare-chat"}"#,
 			JSONValue.object(["type": "cf_agent_chat_messages", "messages": .array(thread.map(\.json))]).jsonString,
@@ -25,7 +27,12 @@ public actor StubChatSocket: ChatSocket {
 	}
 
 	public func send(_ text: String) async throws {
-		guard let frame = JSONValue.parse(text), let id = frame["id"] else { return }
+		guard let frame = JSONValue.parse(text) else { return }
+		if frame["type"] == "cf_agent_tool_approval" {
+			answerApproval(of: frame["toolCallId"], approved: frame["approved"]?.bool == true)
+			return
+		}
+		guard let id = frame["id"] else { return }
 		if frame["type"] == "rpc" {
 			answer(id: id, method: frame["method"]?.string ?? "", argument: frame["args"]?.array?.first?.string ?? "")
 			return
@@ -47,6 +54,22 @@ public actor StubChatSocket: ChatSocket {
 			deliver(JSONValue.object(["type": "cf_agent_use_chat_response", "id": id, "body": .string(chunk.jsonString), "done": false]).jsonString)
 		}
 		deliver(JSONValue.object(["type": "cf_agent_use_chat_response", "id": id, "body": "", "done": true]).jsonString)
+	}
+
+	/// Moves the waiting tool call on and says what happened, so the demo's Approve and Deny do something.
+	private func answerApproval(of callID: JSONValue?, approved: Bool) {
+		for message in thread {
+			guard case .object(var object) = message.json, var parts = object["parts"]?.array,
+				let index = parts.firstIndex(where: { $0["toolCallId"] == callID }),
+				case .object(var part) = parts[index]
+			else { continue }
+			part["state"] = .string(approved ? "output-available" : "output-denied")
+			if approved { part["output"] = ["sent": true] }
+			parts[index] = .object(part)
+			parts.append(["type": "text", "text": .string(approved ? "Sent to #team." : "Okay, I won't send it.")])
+			object["parts"] = .array(parts)
+			deliver(JSONValue.object(["type": "cf_agent_message_updated", "message": .object(object)]).jsonString)
+		}
 	}
 
 	private func answer(id: JSONValue, method: String, argument: String) {

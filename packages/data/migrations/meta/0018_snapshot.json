@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a5435d83-0803-4272-a5dc-f6dac78fd791",
+  "id": "57c6cb97-16ca-4788-9965-196447b5e0d1",
   "prevId": "68288da6-03f1-413d-a1dd-de7afd91075e",
   "tables": {
     "account": {
@@ -1793,6 +1793,74 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "agent_instances": {
+      "name": "agent_instances",
+      "columns": {
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
+        }
+      },
+      "indexes": {
+        "agent_instances_agent_id_idx": {
+          "name": "agent_instances_agent_id_idx",
+          "columns": [
+            "agent_id"
+          ],
+          "isUnique": false
+        },
+        "agent_instances_organization_id_idx": {
+          "name": "agent_instances_organization_id_idx",
+          "columns": [
+            "organization_id"
+          ],
+          "isUnique": false
+        },
+        "agent_instances_user_id_idx": {
+          "name": "agent_instances_user_id_idx",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "agent_mcp_server_secrets": {
       "name": "agent_mcp_server_secrets",
       "columns": {
@@ -2633,13 +2701,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": 1
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {

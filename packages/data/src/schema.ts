@@ -215,6 +215,29 @@ export const modelCatalog = sqliteTable('model_catalog', {
 	cacheWrite: integer('cache_write'),
 })
 
+/**
+ * The Durable Object behind each agent thread that cannot be worked out from D1: an API run's or workflow
+ * step's own instance is named after a random or hashed key. Account deletion also lists a member's threads
+ * here before it destroys them, and drops each row once its instance is condemned, so a deletion that stops
+ * halfway can be finished. IDs only. No FKs: a row must outlive its agent, member and organization until then.
+ */
+export const agentInstances = sqliteTable(
+	'agent_instances',
+	{
+		/** The instance name, e.g. `{agentId}.api:{key}.{userId}`. */
+		name: text('name').primaryKey(),
+		agentId: text('agent_id').notNull(),
+		organizationId: text('organization_id').notNull(),
+		userId: text('user_id').notNull(),
+		createdAt: createdAt(),
+	},
+	(t) => [
+		index('agent_instances_agent_id_idx').on(t.agentId),
+		index('agent_instances_organization_id_idx').on(t.organizationId),
+		index('agent_instances_user_id_idx').on(t.userId),
+	],
+)
+
 export const webhookDeliveryStatuses = ['accepted', 'duplicate', 'rejected'] as const
 
 /**
