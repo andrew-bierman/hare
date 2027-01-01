@@ -15,6 +15,7 @@ import {
 	splitForAppend,
 } from './gptlive-protocol'
 import type { LiveSocketConnect } from './live-voice-session'
+import { watchForStalls } from './voice-timing'
 
 const SETUP_TIMEOUT_MS = 10_000
 /** How long `session.closed`, which carries the final usage, is waited for after hanging up. */
@@ -90,6 +91,7 @@ export class GptLiveSession implements LiveCall {
 	#ended = false
 	/** `session.close` was sent and `session.closed` has not come yet. */
 	#closing = false
+	readonly #stopWatching: () => void
 	#setupTimer: Timer | undefined
 	#closeTimer: Timer | undefined
 	#speechTimer: Timer | undefined
@@ -116,6 +118,7 @@ export class GptLiveSession implements LiveCall {
 
 	constructor(opts: GptLiveSessionOptions) {
 		this.#opts = opts
+		this.#stopWatching = watchForStalls(opts.model)
 		void this.#connect()
 	}
 
@@ -195,6 +198,7 @@ export class GptLiveSession implements LiveCall {
 	close(): void {
 		if (this.#ended) return
 		this.#ended = true
+		this.#stopWatching()
 		this.#commitUserTurn()
 		this.#commitAssistantTurn()
 		this.#clearTimers()

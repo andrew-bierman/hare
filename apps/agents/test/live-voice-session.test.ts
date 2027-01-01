@@ -386,6 +386,31 @@ describe('LiveVoiceSession', () => {
 	}
 	const AUDIO = Buffer.from(new Uint8Array([1, 2])).toString('base64')
 
+	it.each(['its own late check', 'the dropped caller ending the call'])(
+		'logs a stall of the whole object once, found by %s',
+		async (foundBy) => {
+			vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+			try {
+				const { session } = await start('google-live')
+				vi.advanceTimersByTime(10_000)
+				expect(warn).not.toHaveBeenCalled()
+				// Time passes and no timer runs, as when the object is stopped from outside.
+				vi.setSystemTime(Date.now() + 128_000)
+				if (foundBy === 'its own late check') vi.advanceTimersByTime(1_000)
+				session.close()
+				expect(warn.mock.calls).toEqual([
+					['Voice call stalled', { model: 'm', ms: expect.any(Number), since: expect.any(String) }],
+				])
+				const { ms } = warn.mock.calls[0]![1] as { ms: number }
+				expect(ms).toBeGreaterThanOrEqual(128_000)
+			} finally {
+				warn.mockRestore()
+				vi.useRealTimers()
+			}
+		},
+	)
+
 	it('saves one Gemini message per turn, however many pieces the transcript came in', async () => {
 		const { send, json, commits } = await start('google-live')
 		send({ serverContent: { inputTranscription: { text: 'What is' } } })

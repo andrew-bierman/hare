@@ -783,6 +783,37 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 		ws.close()
 	})
 
+	it('keeps the call and get-messages answering while a handed-off page fetch hangs', async () => {
+		const logs = captureConsole()
+		const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}))
+		const call = await handOff(`${TOOL_CALL_PREFIX}web_fetch:{"url":"https://example.com/slow"}`, {
+			toolSearch: false,
+			webFetch: true,
+		})
+		const { ws, stub, notices } = call
+		await vi.waitFor(() => expect(fetched).toHaveBeenCalled(), { timeout: 15_000 })
+
+		const startedAt = Date.now()
+		const res = await stub.fetch('https://hare-agents.test/get-messages')
+		expect(res.status).toBe(200)
+		expect(Date.now() - startedAt).toBeLessThan(2_000)
+
+		ws.send(new Uint8Array(640).fill(7).buffer)
+		await vi.waitFor(async () => {
+			const audio = (await stub.liveConnectionsForTest())[0]!.received.flatMap(
+				(f) => JSON.parse(f).realtimeInput?.audio?.data ?? [],
+			)
+			expect(audio.map(atob).join('')).toContain('\x07'.repeat(640))
+		})
+		await stub.liveSendForTest(0, { serverContent: { turnComplete: true } })
+		await vi.waitFor(
+			async () => expect((await notices()).join()).toContain('the latest step is web fetch'),
+			{ timeout: 15_000 },
+		)
+		expect(logs.text()).not.toContain('Voice call stalled')
+		ws.close()
+	})
+
 	it('treats a call made again on the same socket as a new one', async () => {
 		const logs = captureConsole()
 		const { ws, stub, send, seen, responses } = await handOff(`tell me ${SLOW_WORD}`)
