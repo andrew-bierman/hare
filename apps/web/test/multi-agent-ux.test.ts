@@ -1,7 +1,9 @@
 import type { WorkflowStepRunView } from '@hare/definition'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { InlineWorkersEditor } from '../src/components/agent-settings/inline-workers-editor'
 import { SettingsAttentionView } from '../src/components/agent-settings/settings-attention'
 import { SubAgentDelegationSummary } from '../src/components/agent-settings/sub-agents-section'
 import { ChatAttachmentPreviewView } from '../src/components/chat-attachment-preview-dialog'
@@ -251,6 +253,46 @@ describe('inline worker helpers', () => {
 				modelLabelForId: () => 'GPT-5 Mini',
 			}),
 		).toBe('GPT-5 Mini')
+	})
+
+	it('renders a per-worker max concurrent runs field', () => {
+		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+		const html = renderToStaticMarkup(
+			createElement(
+				QueryClientProvider,
+				{ client: queryClient },
+				createElement(InlineWorkersEditor, {
+					value: [
+						{
+							name: 'scout',
+							templateId: 'worker',
+							description: 'Looks things up',
+							toolsAllowlist: ['workspace'],
+							mode: 'wait',
+							maxConcurrent: 3,
+						},
+					],
+					parent: {
+						orgId: 'o',
+						modelId: 'test/model',
+						maxConcurrent: 5,
+						models: [],
+						byokModels: [],
+						byok: {
+							orgId: 'o',
+							activeProviders: new Set<string>(),
+							unifiedGateways: new Set<string>(),
+						},
+					},
+					disabled: false,
+					problem: null,
+					onChange: () => undefined,
+				}),
+			),
+		)
+		expect(html).toContain('Max concurrent runs')
+		expect(html).toContain('value="3"')
+		expect(html).toContain('placeholder="5 (agent limit)"')
 	})
 })
 

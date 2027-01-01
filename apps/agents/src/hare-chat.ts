@@ -3884,7 +3884,10 @@ export class HareChat extends VoiceThink<Env> {
 		const identity = this.#identity()
 		const depth = (identity.scope?.depth ?? 0) + 1
 		const maxDepth = identity.scope?.maxDepth ?? def.subAgents.ephemeral.maxDepth
-		const workers = new Map<string, { name: string; description: string; wrap: Wrap }>()
+		const workers = new Map<
+			string,
+			{ name: string; description: string; wrap: Wrap; maxConcurrent?: number }
+		>()
 		if (depth > maxDepth) return { self: undefined, workers }
 		const add = (slug: string, worker: NonNullable<ReturnType<typeof workers.get>>) => {
 			let key = slug
@@ -3918,6 +3921,7 @@ export class HareChat extends VoiceThink<Env> {
 			add(subAgentSlug(worker.name, 'worker'), {
 				name: worker.name,
 				description: worker.description,
+				...(worker.maxConcurrent !== undefined && { maxConcurrent: worker.maxConcurrent }),
 				wrap: (task) => ({
 					...bound,
 					task,
@@ -3980,6 +3984,14 @@ export class HareChat extends VoiceThink<Env> {
 					const worker = input.worker === undefined ? undefined : workers.get(input.worker)
 					const wrap = worker?.wrap ?? self
 					if (!wrap) throw new Error('Name a worker to delegate to')
+					const workerMax = worker?.maxConcurrent
+					const concurrency = workerMax === undefined ? max : Math.min(max, workerMax)
+					if (input.tasks.length > concurrency)
+						throw new Error(
+							worker
+								? `Worker "${worker.name}" can run at most ${concurrency} concurrent task${concurrency === 1 ? '' : 's'}.`
+								: `At most ${concurrency} concurrent tasks can run.`,
+						)
 					const batch = input.tasks.length > 1
 					return this.#delegate({
 						def,

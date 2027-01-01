@@ -315,6 +315,32 @@ function InlineWorkerCard({
 							: `Uses ${parentModelLabel}.`}
 					</FieldDescription>
 				</Field>
+
+				<Field className="min-w-0">
+					<FieldLabel htmlFor={`${idBase}-max-concurrent`}>Max concurrent runs</FieldLabel>
+					<Input
+						id={`${idBase}-max-concurrent`}
+						type="number"
+						inputMode="numeric"
+						min={1}
+						max={20}
+						step={1}
+						value={worker.maxConcurrent ?? ''}
+						placeholder={`${parent.maxConcurrent} (agent limit)`}
+						disabled={disabled}
+						onChange={(e) => {
+							if (e.target.value === '') {
+								onPatch({ maxConcurrent: undefined })
+								return
+							}
+							const next = Number(e.target.value)
+							onPatch({ maxConcurrent: Number.isFinite(next) ? next : undefined })
+						}}
+					/>
+					<FieldDescription>
+						Optional, 1–20. Empty uses this agent's limit of {parent.maxConcurrent}.
+					</FieldDescription>
+				</Field>
 			</div>
 
 			<Field>
@@ -361,8 +387,9 @@ function InlineWorkerCard({
 					</div>
 				)}
 				<FieldDescription>
-					Inline workers do not get apps (MCP servers), memory, or reminders. They share this
-					agent's limit of {parent.maxConcurrent} sub-agent runs at once.
+					Inline workers do not get apps (MCP servers), memory, or reminders. Each worker shares
+					this agent's limit of {parent.maxConcurrent} sub-agent runs at once unless it sets its
+					own.
 				</FieldDescription>
 			</Field>
 		</Item>

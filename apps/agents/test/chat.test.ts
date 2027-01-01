@@ -2381,6 +2381,12 @@ describe('Sub-agents', () => {
 		expect(reply).not.toContain('"status":"completed"')
 	})
 
+	it('applies a worker maxConcurrent below the shared limit', async () => {
+		const parentId = await seedNamed('Lead', worker({ maxConcurrent: 1 }))
+		const reply = await ask(parentId, spawn(['one', 'two']))
+		expect(reply).not.toContain('"status":"running"')
+	})
+
 	it('dispatches a background sub-agent, finishes parent turn first, and posts completion once', async () => {
 		const childId = await seedNamed('Worker')
 		const parentId = await seedNamed('Boss', {
