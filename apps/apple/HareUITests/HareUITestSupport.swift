@@ -159,9 +159,14 @@ func revealSidebar(in app: XCUIApplication, file: StaticString = #filePath, line
 	XCTAssertTrue(members.exists && members.isHittable, "The sidebar should open", file: file, line: line)
 }
 
-/// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently.
+/// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently. An open chat
+/// covers the tab bar, so this goes back from it first.
 @MainActor
 func tabButton(_ title: String, in app: XCUIApplication) -> XCUIElement {
+	if !app.tabBars.firstMatch.exists, element("chatMoreMenu", in: app).exists {
+		let back = app.navigationBars.buttons.firstMatch
+		if back.exists { back.tap() }
+	}
 	let tabBarButton = app.tabBars.buttons[title]
 	if tabBarButton.waitForExistence(timeout: 10) {
 		return tabBarButton
