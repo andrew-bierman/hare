@@ -244,3 +244,11 @@ public struct HareMinimizeButton: View {
 			.accessibilityLabel(label)
 	}
 }
+
+public extension View {
+	/// Caps icon-only controls at the first accessibility size, as system bars do, so they never crowd out the
+	/// text beside them or cover the thread. Text itself always follows the full size.
+	func hareIconControlTextSize() -> some View {
+		dynamicTypeSize(...DynamicTypeSize.accessibility1)
+	}
+}

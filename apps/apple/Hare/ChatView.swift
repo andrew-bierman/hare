@@ -497,6 +497,7 @@ private struct ChatThread: View {
 								}
 								.hareFloatingButtonStyle()
 								.controlSize(.large)
+								.hareIconControlTextSize()
 								.padding()
 								.accessibilityLabel("Jump to bottom")
 								.accessibilityHint("Scrolls to the latest message")

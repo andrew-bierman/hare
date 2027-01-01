@@ -215,15 +215,8 @@ struct ChatToolRow: View, Equatable {
 			if tool.needsApproval {
 				Text("\(UIPart.toolTitle(tool.name)) needs your approval to run.")
 					.font(HareTypography.callout)
-				HStack {
-					Button("Deny", systemImage: "xmark", role: .destructive) { answer(false) }
-						.buttonStyle(.bordered)
-						.accessibilityHint("Denies this tool call")
-					Button("Approve", systemImage: "checkmark") { answer(true) }
-						.buttonStyle(.borderedProminent)
-						.accessibilityHint("Approves this tool call")
-				}
-				.disabled(answered || session?.status != .connected)
+				ApprovalButtons(subject: "this tool call", decide: answer)
+					.disabled(answered || session?.status != .connected)
 			} else if let codeRun = tool.codeRun, codeRun.status == .paused {
 				PausedCodeRunView(executionId: codeRun.executionId)
 			} else if let approved = tool.approved {
@@ -258,6 +251,28 @@ struct ChatToolRow: View, Equatable {
 	}
 }
 
+/// Deny and Approve, stacked when large text leaves no room for them side by side.
+private struct ApprovalButtons: View {
+	let subject: String
+	let decide: (Bool) -> Void
+
+	var body: some View {
+		ViewThatFits(in: .horizontal) {
+			HStack { buttons }
+			VStack(alignment: .leading) { buttons }
+		}
+	}
+
+	@ViewBuilder private var buttons: some View {
+		Button("Deny", systemImage: "xmark", role: .destructive) { decide(false) }
+			.buttonStyle(.bordered)
+			.accessibilityHint("Denies \(subject)")
+		Button("Approve", systemImage: "checkmark") { decide(true) }
+			.buttonStyle(.borderedProminent)
+			.accessibilityHint("Approves \(subject)")
+	}
+}
+
 /// Inline approval controls for a sandboxed code run paused on a tool call (`tools.codeExecution`).
 /// Loads the exact pending arguments from the agent (`pendingExecutions`) so the member approves what will actually run.
 struct PausedCodeRunView: View {
@@ -280,16 +295,9 @@ struct PausedCodeRunView: View {
 					HareInlineErrorView(decisionError)
 				}
 				HStack(spacing: HareSpacing.sm) {
-					Button("Deny", systemImage: "xmark", role: .destructive) {
-						decide(approved: false, seq: nil)
+					ApprovalButtons(subject: "this code execution request") { approved in
+						decide(approved: approved, seq: approved ? action.seq : nil)
 					}
-					.buttonStyle(.bordered)
-					.accessibilityHint("Denies this code execution request")
-					Button("Approve", systemImage: "checkmark") {
-						decide(approved: true, seq: action.seq)
-					}
-					.buttonStyle(.borderedProminent)
-					.accessibilityHint("Approves this code execution request")
 					if isDeciding {
 						ProgressView().controlSize(.small)
 					}

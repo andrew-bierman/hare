@@ -91,6 +91,7 @@ struct ChatComposer: View {
 				.menuIndicator(.hidden)
 				.buttonStyle(.bordered)
 				.fixedSize()
+				.hareIconControlTextSize()
 				.disabled(!canAttachMore)
 				.accessibilityLabel("Attach")
 				.accessibilityHint("Attach photos or files")
@@ -144,42 +145,45 @@ struct ChatComposer: View {
 						}
 					}
 
-				if session.isBusy {
-					Button("Stop", systemImage: "stop.fill", role: .destructive) {
-						stopTrigger += 1
-						Task { await session.stop() }
-					}
-					.buttonStyle(.bordered)
-					.keyboardShortcut(.escape, modifiers: [])
-					.disabled(session.status != .connected)
-					.accessibilityHint("Stops the active reply")
-					.help("Stop generating")
+				Group {
+					if session.isBusy {
+						Button("Stop", systemImage: "stop.fill", role: .destructive) {
+							stopTrigger += 1
+							Task { await session.stop() }
+						}
+						.buttonStyle(.bordered)
+						.keyboardShortcut(.escape, modifiers: [])
+						.disabled(session.status != .connected)
+						.accessibilityHint("Stops the active reply")
+						.help("Stop generating")
 
-					if canSend {
-						Button("Steer", systemImage: "arrow.turn.down.right", action: steer)
-							.buttonStyle(.bordered)
-							.accessibilityHint("Stops the active reply and sends this message immediately")
-							.help("Steer active reply with this message")
+						if canSend {
+							Button("Steer", systemImage: "arrow.turn.down.right", action: steer)
+								.buttonStyle(.bordered)
+								.accessibilityHint("Stops the active reply and sends this message immediately")
+								.help("Steer active reply with this message")
+						}
 					}
-				}
 
-				// Sending while a reply runs queues the message.
-				Button(action: send) {
-					if session.isUploadingAttachments {
-						ProgressView().controlSize(.small)
-					} else {
-						Label(session.isBusy ? "Queue message" : "Send", systemImage: "arrow.up")
+					// Sending while a reply runs queues the message.
+					Button(action: send) {
+						if session.isUploadingAttachments {
+							ProgressView().controlSize(.small)
+						} else {
+							Label(session.isBusy ? "Queue message" : "Send", systemImage: "arrow.up")
+						}
 					}
+					.buttonStyle(.borderedProminent)
+					.keyboardShortcut(.return, modifiers: .command)
+					.disabled(!canSend)
+					.accessibilityLabel(
+						session.isUploadingAttachments ? "Uploading" : (session.isBusy ? "Queue message" : "Send")
+					)
+					.accessibilityHint(session.isBusy ? "Queues message behind the active reply" : "Sends message")
+					.accessibilityIdentifier("chatSend")
+					.help(session.isBusy ? "Queue message" : "Send message")
 				}
-				.buttonStyle(.borderedProminent)
-				.keyboardShortcut(.return, modifiers: .command)
-				.disabled(!canSend)
-				.accessibilityLabel(
-					session.isUploadingAttachments ? "Uploading" : (session.isBusy ? "Queue message" : "Send")
-				)
-				.accessibilityHint(session.isBusy ? "Queues message behind the active reply" : "Sends message")
-				.accessibilityIdentifier("chatSend")
-				.help(session.isBusy ? "Queue message" : "Send message")
+				.hareIconControlTextSize()
 			}
 			.labelStyle(.iconOnly)
 			.buttonBorderShape(.circle)
