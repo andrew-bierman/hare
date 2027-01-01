@@ -72,12 +72,12 @@ final class ScreenOverflowUITests: XCTestCase {
 		app.launchArguments.removeLast(2)
 		app.launch()
 		select(chatMoreItem("3 Connected Apps Need You", in: app))
-		XCTAssertTrue(element("mcpServer.linear.connect", in: app).waitForExistence(timeout: 10))
+		XCTAssertTrue(element("mcpFleetSummary", in: app).waitForExistence(timeout: 10))
 		try check("apps", name, pages: 2, in: app)
 		app.terminate()
 
 		app = launchSignedOutApp(extraArguments: arguments)
-		XCTAssertTrue(app.buttons["Sign In with GitHub"].waitForExistence(timeout: 20))
+		XCTAssertTrue(app.buttons["Sign in with GitHub"].waitForExistence(timeout: 20))
 		try check("signin", name, pages: 1, in: app)
 		app.terminate()
 	}

@@ -13,7 +13,7 @@ final class SignInUITests: XCTestCase {
 			"Welcome copy should explain sign-in")
 		XCTAssertFalse(app.tabBars.buttons["Home"].exists, "Signed-out launch should not show the signed-in tabs")
 
-		let github = app.buttons["Sign In with GitHub"]
+		let github = app.buttons["Sign in with GitHub"]
 		XCTAssertTrue(github.waitForExistence(timeout: 8), "GitHub sign-in button should be present")
 		XCTAssertTrue(github.isEnabled, "GitHub sign-in should be enabled before signing in")
 		XCTAssertTrue(github.isHittable, "GitHub sign-in should be tappable")

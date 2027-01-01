@@ -123,7 +123,7 @@ struct AgentListItemRow: View {
 				.equatable()
 				.frame(maxWidth: .infinity, alignment: .leading)
 				// Room for the button laid over the row.
-				.padding(.trailing, 44)
+				.padding(.trailing, 44 + HareSpacing.sm)
 		}
 		.accessibilityLabel(agent.name)
 		.accessibilityValue(agent.modelId ?? "No version yet")
@@ -131,6 +131,8 @@ struct AgentListItemRow: View {
 			AgentMoreButton(name: agent.name) {
 				AgentMenuItems(agent: agent, settings: $settings, action: $action)
 			}
+			// Clear of the row's own chevron.
+			.padding(.trailing, HareSpacing.sm)
 		}
 		.swipeActions(edge: .trailing, allowsFullSwipe: false) {
 			if model.canManageAgents {

@@ -394,11 +394,16 @@ private struct PickerRow: View {
 		if !current.isEmpty, !shown.contains(where: { $0.value == current }) {
 			shown.append(Option(value: current, label: current, detail: nil))
 		}
-		return Picker(ctx.label, selection: selection) {
+		return Picker(selection: selection) {
 			ForEach(shown) { option in
 				(Text(option.label) + Text(option.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
 					.tag(option.value)
 			}
+		} label: {
+			Text(ctx.label)
+		} currentValueLabel: {
+			// The line below the row has the choice's details.
+			Text(shown.first { $0.value == current }?.label ?? "")
 		}
 	}
 
