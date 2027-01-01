@@ -194,3 +194,71 @@ describe('deleteAgent', () => {
 		expect(await db.select().from(agents).where(eq(agents.id, fx.agentId))).toHaveLength(1)
 	})
 })
+
+describe('deleteAccount', () => {
+	const remove = async (options: {
+		userId: string
+		destroy: () => Promise<{ destroyed: number }>
+	}) => {
+		const api = createApi({
+			db,
+			mode: 'hosted',
+			principal: async () => ({
+				user: { id: options.userId, name: 'P', email: 'p@example.test', image: null },
+				isPlatformAdmin: async () => false,
+			}),
+			destroyAgentInstances: options.destroy,
+		})
+		return api.handle(new Request('https://hare.test/api/v1/me', { method: 'DELETE' }))
+	}
+	const agentRows = (agentId: string) => db.select().from(agents).where(eq(agents.id, agentId))
+
+	it('should destroy the agents of an org kept for its billing history, and keep the ledger', async () => {
+		const fx = await seed({ role: 'owner' })
+		let destroyed = 0
+		const res = await remove({
+			userId: fx.userId,
+			destroy: async () => ({ destroyed: ++destroyed }),
+		})
+		expect(res.status).toBe(200)
+		expect(destroyed).toBe(1)
+		expect(await agentRows(fx.agentId)).toHaveLength(0)
+		expect(
+			await db.select().from(ledgerEntries).where(eq(ledgerEntries.organizationId, fx.orgId)),
+		).toHaveLength(1)
+	})
+
+	it('should keep the account when an agent cannot be destroyed', async () => {
+		const fx = await seed({ role: 'owner' })
+		const res = await remove({
+			userId: fx.userId,
+			destroy: async () => {
+				throw new Error('unreachable')
+			},
+		})
+		expect(res.status).toBe(500)
+		expect(await db.select().from(user).where(eq(user.id, fx.userId))).toHaveLength(1)
+		expect(await agentRows(fx.agentId)).toHaveLength(1)
+	})
+
+	it('should leave the agents of an org that has other members', async () => {
+		const fx = await seed({ role: 'owner' })
+		const otherId = `other-${fx.userId}`
+		await db.insert(user).values({ id: otherId, name: 'Q', email: `${otherId}@example.test` })
+		await db.insert(member).values({
+			id: `m-${otherId}`,
+			organizationId: fx.orgId,
+			userId: otherId,
+			role: 'member',
+			createdAt: new Date(),
+		})
+		let destroyed = 0
+		const res = await remove({
+			userId: fx.userId,
+			destroy: async () => ({ destroyed: ++destroyed }),
+		})
+		expect(res.status).toBe(200)
+		expect(destroyed).toBe(0)
+		expect(await agentRows(fx.agentId)).toHaveLength(1)
+	})
+})

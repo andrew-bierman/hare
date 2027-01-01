@@ -20,7 +20,7 @@ import {
 } from '@hare/data/schema'
 import { apiV1ConnectToken, apiV1Me } from '@hare/definition'
 import { chargeMicroUsd, exactCost } from '@hare/kit'
-import { and, asc, eq, inArray, notExists } from 'drizzle-orm'
+import { and, asc, eq, inArray, ne, notExists } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { promoteSuccessor } from './members'
@@ -178,6 +178,29 @@ export const deleteAccountOp = defineOperation({
 			.from(member)
 			.where(eq(member.userId, userId))
 			.orderBy(asc(member.createdAt))
+
+		// Chats, files and schedules live in Durable Objects, which no database delete reaches. Destroy the
+		// agents of every org only this user belongs to, first: a failure leaves the account to retry.
+		const other = alias(member, 'other')
+		const ownAgents = await ctx.db
+			.select({ id: agents.id, orgId: agents.organizationId })
+			.from(agents)
+			.innerJoin(
+				member,
+				and(eq(member.organizationId, agents.organizationId), eq(member.userId, userId)),
+			)
+			.where(
+				notExists(
+					ctx.db
+						.select({ id: other.id })
+						.from(other)
+						.where(and(eq(other.organizationId, agents.organizationId), ne(other.userId, userId))),
+				),
+			)
+		for (const { id, orgId } of ownAgents) {
+			await ctx.destroyAgentInstances?.({ orgId, agentId: id })
+			await ctx.db.delete(agents).where(eq(agents.id, id))
+		}
 
 		// Everything commits or rolls back together, and each org statement tests the rows as they are inside
 		// the batch, so an invite accepted, an owner leaving or a charge posted meanwhile cannot be missed.
