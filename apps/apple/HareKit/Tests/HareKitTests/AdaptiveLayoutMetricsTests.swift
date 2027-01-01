@@ -93,4 +93,13 @@ struct AdaptiveLayoutMetricsTests {
 		#expect(metrics.columnWidth == 520)
 		#expect(metrics.usesSplitLayout == false)
 	}
+
+	@Test func readableMarginCentresRowsOnlyOnWideLists() {
+		// iPhone, and anything up to the readable width plus the system's margins, keeps the system layout.
+		for width: CGFloat in [0, 375, 440, 700, 740, .infinity, .nan] {
+			#expect(AdaptiveLayoutMetrics.readableMargin(forWidth: width) == nil)
+		}
+		#expect(AdaptiveLayoutMetrics.readableMargin(forWidth: 900) == 100)
+		#expect(AdaptiveLayoutMetrics.readableMargin(forWidth: 1376) == 338)
+	}
 }

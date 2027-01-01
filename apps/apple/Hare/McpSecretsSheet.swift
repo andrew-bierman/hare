@@ -36,8 +36,7 @@ struct McpSecretsSheet: View {
 					.formStyle(.grouped)
 				}
 			}
-			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-			.frame(maxWidth: .infinity)
+			.readableListWidth()
 			.navigationTitle("MCP Header Secrets")
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)

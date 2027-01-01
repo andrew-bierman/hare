@@ -87,8 +87,7 @@ struct SupportView: View {
 		}
 		.formStyle(.grouped)
 		.searchable(text: $query, prompt: "Search help topics")
-		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-		.frame(maxWidth: .infinity)
+		.readableListWidth()
 		.navigationTitle("Help & Support")
 	}
 }

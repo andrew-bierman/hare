@@ -68,8 +68,7 @@ struct AccountConnectedAppsView: View {
 					}
 					.formStyle(.grouped)
 					.searchable(text: $searchQuery, prompt: "Search connected apps")
-					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-					.frame(maxWidth: .infinity)
+					.readableListWidth()
 				}
 			} else if let error = model.connectedAppsError {
 				ContentUnavailableView {

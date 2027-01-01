@@ -226,8 +226,7 @@ struct ScheduledTaskEditorSheet: View {
 				}
 			}
 			.formStyle(.grouped)
-			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-			.frame(maxWidth: .infinity)
+			.readableListWidth()
 			.navigationTitle(existing == nil ? "New Schedule" : "Edit Schedule")
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)

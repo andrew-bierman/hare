@@ -38,6 +38,14 @@ public struct AdaptiveLayoutMetrics: Equatable, Sendable {
 	/// Whether two peer regions fit side by side. Falls back to the width class before any width is measured.
 	public let usesSplitLayout: Bool
 
+	/// The horizontal margin that keeps a `List` or `Form`'s rows at the readable width while the list, and
+	/// its background, fill `width`. `nil` when `width` is narrow enough that the system's margins should stay.
+	public static func readableMargin(forWidth width: CGFloat, systemMargin: CGFloat = 20) -> CGFloat? {
+		guard width.isFinite else { return nil }
+		let margin = (width - defaultReadableWidth) / 2
+		return margin > systemMargin ? margin : nil
+	}
+
 	/// Convenience spelling for `makeLayoutMetrics`.
 	public static func make(
 		width: CGFloat?,

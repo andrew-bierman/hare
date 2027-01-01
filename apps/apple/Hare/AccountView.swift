@@ -185,8 +185,7 @@ struct AccountView: View {
 			}
 		}
 		.formStyle(.grouped)
-		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-		.frame(maxWidth: .infinity)
+		.readableListWidth()
 		.navigationTitle("Account")
 		.task {
 			async let admin: Void = model.checkPlatformAdmin()
