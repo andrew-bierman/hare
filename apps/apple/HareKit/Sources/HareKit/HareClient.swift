@@ -51,6 +51,12 @@ public protocol HareClient: Sendable {
 	func setAgentPaused(
 		orgId: Org.ID, agentId: Agent.ID, paused: Bool
 	) async throws -> SetAgentPausedResponse
+	/// The organization's archived agents (`GET /api/v1/orgs/{orgId}/agents/archived`).
+	func archivedAgents(orgId: Org.ID) async throws -> [Agent]
+	/// Archives or restores an agent (`PUT /api/v1/orgs/{orgId}/agents/{agentId}/archived`).
+	func setAgentArchived(
+		orgId: Org.ID, agentId: Agent.ID, archived: Bool
+	) async throws -> SetAgentArchivedResponse
 	/// Deletes an agent (`DELETE /api/v1/orgs/{orgId}/agents/{agentId}`).
 	func deleteAgent(orgId: Org.ID, agentId: Agent.ID) async throws -> DeleteAgentResponse
 	/// The agent's active `/slug` skills (`GET /api/v1/orgs/{orgId}/agents/{agentId}/skills`).
@@ -257,6 +263,14 @@ extension HareClient {
 	public func setAgentPaused(
 		orgId: Org.ID, agentId: Agent.ID, paused: Bool
 	) async throws -> SetAgentPausedResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func archivedAgents(orgId: Org.ID) async throws -> [Agent] {
+		throw URLError(.unsupportedURL)
+	}
+	public func setAgentArchived(
+		orgId: Org.ID, agentId: Agent.ID, archived: Bool
+	) async throws -> SetAgentArchivedResponse {
 		throw URLError(.unsupportedURL)
 	}
 	public func deleteAgent(orgId: Org.ID, agentId: Agent.ID) async throws -> DeleteAgentResponse {

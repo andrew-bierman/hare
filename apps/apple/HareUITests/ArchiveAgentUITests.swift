@@ -1,0 +1,69 @@
+import XCTest
+
+#if os(iOS)
+/// Archiving, restoring and deleting an agent from the list, through the buttons on screen.
+final class ArchiveAgentUITests: XCTestCase {
+	@MainActor
+	func testArchiveFindRestoreThenDelete() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
+		defer { app.terminate() }
+		openAgentsTab(in: app)
+		let row = agentRow("Notes", in: app)
+		let more = app.buttons["More actions for Notes"]
+		XCTAssertTrue(more.waitForExistence(timeout: 8), "Each agent should show a More button")
+		attachScreenshot("01-list", of: app, in: self)
+
+		more.tap()
+		let archive = menuItemLabeled("Archive agent", in: app)
+		XCTAssertTrue(archive.waitForExistence(timeout: 5))
+		attachScreenshot("02-menu", of: app, in: self)
+		archive.tap()
+		XCTAssertTrue(waitForDisappearance(of: row), "An archived agent should leave the list")
+
+		let archived = app.buttons["archivedAgents"]
+		XCTAssertTrue(archived.waitForExistence(timeout: 5), "The list should lead to the archived agents")
+		attachScreenshot("03-list-with-archived", of: app, in: self)
+		archived.tap()
+		let restore = app.buttons["Restore Notes"]
+		XCTAssertTrue(restore.waitForExistence(timeout: 5))
+		attachScreenshot("04-archived", of: app, in: self)
+		restore.tap()
+		XCTAssertTrue(app.staticTexts["No Archived Agents"].waitForExistence(timeout: 5))
+		attachScreenshot("05-archived-empty", of: app, in: self)
+		app.navigationBars["Archived"].buttons.firstMatch.tap()
+		XCTAssertTrue(row.waitForExistence(timeout: 5), "A restored agent should be back")
+
+		row.swipeLeft()
+		XCTAssertTrue(app.buttons["Archive"].waitForExistence(timeout: 5), "Swiping should offer Archive")
+		let delete = app.buttons["Delete"].firstMatch
+		XCTAssertTrue(delete.exists, "Swiping should offer Delete")
+		attachScreenshot("06-swipe", of: app, in: self)
+		delete.tap()
+		let confirm = app.buttons["Delete Agent"].firstMatch
+		XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Deleting should ask first")
+		attachScreenshot("07-delete-confirm", of: app, in: self)
+		confirm.tap()
+		XCTAssertTrue(waitForDisappearance(of: row), "The deleted agent should leave the list")
+	}
+
+	@MainActor
+	func testSettingsEndWithArchiveAndDelete() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
+		defer { app.terminate() }
+		openAgentsTab(in: app)
+		openAgentSettings(for: "Notes", in: app)
+		let archive = app.buttons["settingsArchiveAgent"]
+		var swipes = 0
+		while !(archive.exists && archive.isHittable) && swipes < 10 {
+			app.swipeUp()
+			swipes += 1
+		}
+		XCTAssertTrue(archive.isHittable, "The settings should end with Archive")
+		XCTAssertTrue(app.buttons["settingsDeleteAgent"].exists)
+		attachScreenshot("08-settings-bottom", of: app, in: self)
+		archive.tap()
+		XCTAssertTrue(app.navigationBars["Agents"].waitForExistence(timeout: 8), "Archiving should return to the list")
+		XCTAssertTrue(waitForDisappearance(of: agentRow("Notes", in: app)))
+	}
+}
+#endif
