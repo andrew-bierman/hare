@@ -75,6 +75,8 @@ const activity = {
 		lastRunAt: at,
 		enabled: true,
 		lastDelivery: i % 2 ? null : 'rejected',
+		lastRejectedAt: i % 2 ? null : at,
+		lastRejectionReason: i % 2 ? null : 'member_left',
 	})),
 }
 

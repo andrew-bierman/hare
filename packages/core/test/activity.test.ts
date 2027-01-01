@@ -180,8 +180,10 @@ describe('getActivity', () => {
 			secretCiphertext: 'x',
 			secretIv: 'x',
 			enabled: false,
-			lastStatus: 'rejected',
+			lastStatus: 'accepted',
 			lastReceivedAt: new Date(NOW - MINUTE),
+			lastRejectedAt: new Date(NOW - 2 * MINUTE),
+			lastRejectionReason: 'signature_mismatch',
 		})
 		expect((await read(org)).triggers).toEqual([
 			{
@@ -192,7 +194,9 @@ describe('getActivity', () => {
 				failed: 0,
 				lastRunAt: null,
 				enabled: false,
-				lastDelivery: 'rejected',
+				lastDelivery: 'accepted',
+				lastRejectedAt: NOW - 2 * MINUTE,
+				lastRejectionReason: 'signature_mismatch',
 			},
 			{
 				agentId,
@@ -203,6 +207,8 @@ describe('getActivity', () => {
 				lastRunAt: NOW - DAY,
 				enabled: null,
 				lastDelivery: null,
+				lastRejectedAt: null,
+				lastRejectionReason: null,
 			},
 		])
 	})

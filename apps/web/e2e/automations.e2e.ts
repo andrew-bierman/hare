@@ -77,6 +77,7 @@ test('a webhook refuses a forged signature and starts one run for a repeated eve
 	await expect(thread(page).getByText('evt_forged')).toHaveCount(0)
 	await page.goto('/')
 	await expect(triggers(page)).toContainText('Last delivery was a duplicate')
+	await expect(triggers(page)).toContainText(/Last rejected .+: signature did not match/)
 	await expect(triggers(page).getByText('1 run', { exact: true })).toBeVisible()
 })
 
@@ -96,6 +97,7 @@ test('rotating the webhook secret retires the old one', async ({ page, request, 
 	expect((await sendEvent({ request, url, secret, id: 'evt_old_secret' })).status).toBe(401)
 	expect((await sendEvent({ request, url, secret: next, id: 'evt_new_secret' })).status).toBe(202)
 	await expectLastDelivery({ page, agentId, status: 'Accepted' })
+	await expect(page.getByText(/Last rejected .+: signature did not match/)).toBeVisible()
 })
 
 test('a one-minute schedule fires by itself, and Home lists its run', async ({

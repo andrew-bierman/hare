@@ -101,6 +101,8 @@ export const getActivityOp = defineOperation({
 					enabled: agentWebhookEndpoints.enabled,
 					lastStatus: agentWebhookEndpoints.lastStatus,
 					lastReceivedAt: agentWebhookEndpoints.lastReceivedAt,
+					lastRejectedAt: agentWebhookEndpoints.lastRejectedAt,
+					lastRejectionReason: agentWebhookEndpoints.lastRejectionReason,
 				})
 				.from(agentWebhookEndpoints)
 				.innerJoin(agents, eq(agents.id, agentWebhookEndpoints.agentId))
@@ -287,6 +289,8 @@ export const getActivityOp = defineOperation({
 						lastRunAt: row.lastRunAt?.getTime() ?? null,
 						enabled: null,
 						lastDelivery: null,
+						lastRejectedAt: null,
+						lastRejectionReason: null,
 					},
 				})
 			}
@@ -307,6 +311,8 @@ export const getActivityOp = defineOperation({
 						lastRunAt,
 						enabled: endpoint.enabled,
 						lastDelivery: endpoint.lastStatus,
+						lastRejectedAt: endpoint.lastRejectedAt?.getTime() ?? null,
+						lastRejectionReason: endpoint.lastRejectionReason,
 					},
 				}
 			}),
