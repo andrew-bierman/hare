@@ -9,6 +9,7 @@ import { createDb } from '@hare/data'
 import { isSelfHosted, parseHareMode } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { type AppleConfigEnv, isAppleConfigured } from './apple-config'
+import { type AppleTokenEnv, revokeAppleTokens } from './apple-tokens'
 import { isLaunched } from './auth'
 import { getAuth } from './auth-guards'
 import { emailSignInStatus, writeEmailSignInSwitch } from './email-sign-in'
@@ -89,6 +90,7 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 		runAgent: runAgentViaBinding,
 		destroyAgentInstances: destroyAgentInstancesViaBinding,
 		destroyInstances: destroyInstancesViaBinding,
+		revokeAppleTokens: (tokens) => revokeAppleTokens(env as unknown as AppleTokenEnv, tokens),
 		files: agentFilesViaBinding,
 		readMcpConnections: readMcpConnectionsViaBinding,
 		workflows: workflowsViaBinding,

@@ -124,6 +124,16 @@ struct AppModelTests {
 		#expect(model.orgs.isEmpty && model.agents.isEmpty)
 	}
 
+	@Test func deleteAccountSaysWhenAppleStillListsHare() async throws {
+		let model = AppModel(client: StubHareClient(appleAccessRemains: true))
+		await model.signIn(using: neverCalled)
+
+		try await model.deleteAccount()
+
+		#expect(!model.isSignedIn)
+		#expect(model.errorMessage?.contains("Sign in with Apple") == true)
+	}
+
 	@Test func deleteAccountClearsStateOnSuccess() async throws {
 		let model = AppModel(client: StubHareClient())
 		await model.signIn(using: neverCalled)

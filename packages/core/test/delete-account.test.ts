@@ -22,6 +22,7 @@ import {
 	agentSkills,
 	agentVersions,
 	agentWebhookEndpoints,
+	appleTokens,
 	contentReports,
 	ledgerEntries,
 	notificationPreferences,
@@ -32,7 +33,7 @@ import {
 	reconcileRuns,
 } from '@hare/data/schema'
 import { eq, inArray } from 'drizzle-orm'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
 	createApi,
 	DeleteAccountOutput,
@@ -216,6 +217,7 @@ describe('deleteAccount operation', () => {
 			ok: true,
 			deletedOrganizations: [orgId],
 			retainedOrganizations: [],
+			appleAccessRemains: false,
 		})
 
 		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
@@ -259,6 +261,7 @@ describe('deleteAccount operation', () => {
 			ok: true,
 			deletedOrganizations: [],
 			retainedOrganizations: [orgId],
+			appleAccessRemains: false,
 		})
 
 		// User and credentials are gone; the shared org, its agent, and the other member remain.
@@ -352,6 +355,7 @@ describe('deleteAccount operation', () => {
 			ok: true,
 			deletedOrganizations: [],
 			retainedOrganizations: [orgId],
+			appleAccessRemains: false,
 		})
 
 		// Nobody is left to stop its agents, so it can no longer spend credits or the stored key.
@@ -740,6 +744,132 @@ describe('what deleting an account leaves', () => {
 		expect(destroyed).toEqual([`${agentId}.${u.id}`])
 	})
 
+	describe('Sign in with Apple', () => {
+		const appleUser = async (tokens: { web?: string; app?: string | null }) => {
+			const u = await seedUser('Apple User')
+			const appleId = `sub-${tag()}`
+			await db.insert(account).values({
+				id: `account-${tag()}`,
+				accountId: appleId,
+				providerId: 'apple',
+				userId: u.id,
+				refreshToken: tokens.web ?? null,
+				createdAt: NOW(),
+				updatedAt: NOW(),
+			})
+			if (tokens.app !== undefined)
+				await db
+					.insert(appleTokens)
+					.values({ userId: u.id, appleId, client: 'app', refreshToken: tokens.app })
+			return u
+		}
+
+		it('revokes the website and app tokens once the account is gone', async () => {
+			const u = await appleUser({ web: 'web-token', app: 'app-token' })
+			let usersLeft = -1
+			let asked: unknown
+			const result = await invoke(
+				deleteAccountOp,
+				{
+					...deps,
+					revokeAppleTokens: async (tokens) => {
+						asked = tokens
+						usersLeft = await countFor(user, eq(user.id, u.id))
+						return true
+					},
+				},
+				principalOf(u),
+				undefined,
+			)
+			expect(asked).toEqual([
+				{ client: 'app', refreshToken: 'app-token' },
+				{ client: 'web', refreshToken: 'web-token' },
+			])
+			expect(usersLeft).toBe(0)
+			expect(result.appleAccessRemains).toBe(false)
+			expect(await countFor(appleTokens, eq(appleTokens.userId, u.id))).toBe(0)
+		})
+
+		it.each([
+			['Apple refuses', { app: 'app-token' }, async (): Promise<boolean> => false],
+			[
+				'Apple cannot be reached',
+				{ app: 'app-token' },
+				async (): Promise<boolean> => {
+					throw new Error('network')
+				},
+			],
+			['no token was stored', {}, async (): Promise<boolean> => true],
+			[
+				'one of two is missing',
+				{ web: 'web-token', app: null },
+				async (): Promise<boolean> => true,
+			],
+		])('deletes the account and says so when %s', async (_, tokens, revokeAppleTokens) => {
+			const u = await appleUser(tokens)
+			const result = await invoke(
+				deleteAccountOp,
+				{ ...deps, revokeAppleTokens },
+				principalOf(u),
+				undefined,
+			)
+			expect(result).toMatchObject({ ok: true, appleAccessRemains: true })
+			expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		})
+
+		it('still knows of access that unlinking could not end', async () => {
+			const u = await appleUser({ app: 'app-token' })
+			await db.delete(account).where(eq(account.userId, u.id))
+			const result = await invoke(
+				deleteAccountOp,
+				{ ...deps, revokeAppleTokens: async () => false },
+				principalOf(u),
+				undefined,
+			)
+			expect(result.appleAccessRemains).toBe(true)
+		})
+
+		it('finishes the deletion when the Apple tokens cannot be read', async () => {
+			const u = await appleUser({ app: 'app-token' })
+			const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+			await env.DB.exec('alter table apple_tokens rename column client to client_away')
+			try {
+				const result = await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+				expect(result).toMatchObject({ ok: true, appleAccessRemains: true })
+				expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+			} finally {
+				await env.DB.exec('alter table apple_tokens rename column client_away to client')
+				logged.mockRestore()
+			}
+		})
+
+		it('does not revoke when the deletion itself fails', async () => {
+			const u = await appleUser({ app: 'app-token' })
+			const orgId = await seedOrg('Personal', u.id)
+			await seedFullAgent(orgId, u.id)
+			const revokeAppleTokens = vi.fn(async () => true)
+			const destroyInstances = async () => {
+				throw new Error('hare-agents unreachable')
+			}
+			await expect(
+				invoke(
+					deleteAccountOp,
+					{ db, destroyInstances, revokeAppleTokens },
+					principalOf(u),
+					undefined,
+				),
+			).rejects.toMatchObject({ httpStatus: 409 })
+			expect(revokeAppleTokens).not.toHaveBeenCalled()
+			expect(await countFor(appleTokens, eq(appleTokens.userId, u.id))).toBe(1)
+		})
+
+		it('says nothing about Apple to someone who never used it', async () => {
+			const u = await seedUser('GitHub User')
+			const result = await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+			expect(result.appleAccessRemains).toBe(false)
+		})
+	})
+
 	it('destroys every thread when the last two members delete their accounts at once', async () => {
 		const first = await seedUser('First')
 		const second = await seedUser('Second')
@@ -789,6 +919,7 @@ describe('DELETE /api/v1/me', () => {
 			ok: true,
 			deletedOrganizations: [orgId],
 			retainedOrganizations: [],
+			appleAccessRemains: false,
 		})
 		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
 	})

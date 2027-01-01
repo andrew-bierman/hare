@@ -16,19 +16,31 @@
 //   4. In one transaction, delete the user if all of that still holds, and then, if the user is gone, delete
 //      their organizations or reduce them to their ledger. If it no longer holds, because another tab made an
 //      agent or someone joined meanwhile, start again.
+//   5. Ask Apple to revoke the person's Sign in with Apple tokens. Last, so that a refusal or an outage there
+//      can neither stop the deletion nor cut off an account that is still here. The answer says if it failed.
 import {
 	type Db,
 	listedInstances,
 	listForDestruction,
 	organizationThreads,
+	retryTransient,
 	userThreads,
+	describeError,
 } from '@hare/data'
-import { invitation, member, organization, user, verification } from '@hare/data/auth-schema'
+import {
+	account,
+	invitation,
+	member,
+	organization,
+	user,
+	verification,
+} from '@hare/data/auth-schema'
 import {
 	agentInstances,
 	agentMcpServerSecrets,
 	agents,
 	agentWebhookEndpoints,
+	appleTokens,
 	contentReports,
 	ledgerEntries,
 	orgBilling,
@@ -39,7 +51,12 @@ import { and, eq, exists, inArray, ne, not, notExists, or, sql } from 'drizzle-o
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { promoteSuccessor } from './members'
-import { defineOperation, type OperationContext, OperationError } from './operation'
+import {
+	type AppleToken,
+	defineOperation,
+	type OperationContext,
+	OperationError,
+} from './operation'
 
 export const DeleteAccountOutput = z.object({
 	ok: z.literal(true),
@@ -47,6 +64,8 @@ export const DeleteAccountOutput = z.object({
 	deletedOrganizations: z.array(z.string()),
 	/** Organizations with other members, and those reduced to their append-only ledger. */
 	retainedOrganizations: z.array(z.string()),
+	/** They used Sign in with Apple, and Apple did not confirm that Hare's access has ended. */
+	appleAccessRemains: z.boolean(),
 })
 
 const INCOMPLETE =
@@ -216,6 +235,57 @@ function closeOrganization(db: Db, organizationId: string) {
 	]
 }
 
+/**
+ * Each way this person let Hare into an Apple Account, read before the rows go. Without a token only they can
+ * end it. Empty when they never used Sign in with Apple.
+ */
+async function appleAccessOf(db: Db, userId: string) {
+	const [linked, rows] = await Promise.all([
+		db
+			.select({ appleId: account.accountId, refreshToken: account.refreshToken })
+			.from(account)
+			.where(and(eq(account.userId, userId), eq(account.providerId, 'apple'))),
+		db
+			.select({
+				appleId: appleTokens.appleId,
+				client: appleTokens.client,
+				refreshToken: appleTokens.refreshToken,
+			})
+			.from(appleTokens)
+			.where(eq(appleTokens.userId, userId)),
+	])
+	return [
+		...rows,
+		...linked.flatMap(({ appleId, refreshToken }) =>
+			// A sign-in that left nothing at all is one from before the app's were recorded.
+			refreshToken || !rows.some((row) => row.appleId === appleId)
+				? [{ client: 'web' as const, refreshToken }]
+				: [],
+		),
+	].map(({ client, refreshToken }) => ({ client, refreshToken }))
+}
+
+/** Step 5. True when Apple confirmed that all of it has ended. */
+async function endAppleAccess(
+	ctx: OperationContext,
+	access: Awaited<ReturnType<typeof appleAccessOf>>,
+): Promise<boolean> {
+	const tokens: AppleToken[] = access.flatMap(({ client, refreshToken }) =>
+		refreshToken ? [{ client, refreshToken }] : [],
+	)
+	if (tokens.length === 0) return access.length === 0
+	if (!ctx.revokeAppleTokens) return false
+	try {
+		const revoking = ctx.revokeAppleTokens(tokens)
+		// The tokens are gone from the database by now: finish even if the person closes the page.
+		ctx.background?.(revoking)
+		return (await revoking) && tokens.length === access.length
+	} catch (error) {
+		console.error('Revoking Apple tokens failed', error)
+		return false
+	}
+}
+
 /** Step 3. */
 async function destroyListed(
 	ctx: OperationContext,
@@ -254,6 +324,7 @@ export const deleteAccountOp = defineOperation({
 
 		// Pending sign-in links and OAuth codes hold the email or user id in a JSON value.
 		const mentions = (text: string) => sql`instr(lower(${verification.value}), ${`"${text}"`}) > 0`
+		let appleAccess: Awaited<ReturnType<typeof appleAccessOf>> = []
 		const organizationIds = new Set<string>()
 		for (let round = 1, deleted = false; !deleted; round++) {
 			if (round > MAX_ROUNDS) throw new OperationError('CONFLICT', INCOMPLETE)
@@ -261,6 +332,13 @@ export const deleteAccountOp = defineOperation({
 			const closing = await organizationsOf(db, userId)
 			for (const organizationId of closing) await deleteAgents(db, { organizationId, userId })
 			await destroyListed(ctx, { userId, organizationIds: [...organizationIds, ...closing] })
+			appleAccess = await retryTransient(() => appleAccessOf(db, userId)).catch(
+				(error: unknown) => {
+					// Their agents are gone already, so go on, and have them end whatever access there is.
+					console.error('Could not read Apple access', JSON.stringify(describeError(error)))
+					return [{ client: 'app' as const, refreshToken: null }]
+				},
+			)
 			await db.batch([
 				db
 					.delete(verification)
@@ -299,6 +377,7 @@ export const deleteAccountOp = defineOperation({
 			ok: true as const,
 			deletedOrganizations: ids.filter((id) => !kept.has(id)),
 			retainedOrganizations: ids.filter((id) => kept.has(id)),
+			appleAccessRemains: !(await endAppleAccess(ctx, appleAccess)),
 		}
 	},
 })

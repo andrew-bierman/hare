@@ -1,8 +1,13 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { createDb } from '@hare/data'
+import { account } from '@hare/data/auth-schema'
+import { appleTokens } from '@hare/data/schema'
+import { and, eq } from 'drizzle-orm'
 import { createAuth, NATIVE_CLIENT } from '../src/lib/auth'
+import { revokeAppleTokens } from '../src/lib/apple-tokens'
 
 const BASE = 'https://hare.test'
 
@@ -266,6 +271,221 @@ describe('native Sign in with Apple contract (hare-apple app payload)', () => {
 			)
 			expect(res.status).toBe(200)
 			expect(cookieHeader(res)).toContain('better-auth.session_token=')
+		}
+	})
+})
+
+/** An Apple that knows one app code, and records what it is asked. */
+async function fakeApple(options: { jwk: JsonWebKey; idToken: string; revoke?: number[] }) {
+	const calls: Array<{ path: string; form: Record<string, string> }> = []
+	const originalFetch = globalThis.fetch
+	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = new URL(input instanceof Request ? input.url : String(input))
+		if (url.origin !== 'https://appleid.apple.com') return originalFetch(input, init)
+		if (url.pathname === '/auth/keys') return Response.json({ keys: [options.jwk] })
+		const form = Object.fromEntries(new URLSearchParams(String(init?.body)))
+		calls.push({ path: url.pathname, form })
+		if (url.pathname === '/auth/revoke')
+			return new Response(null, { status: options.revoke?.shift() ?? 200 })
+		return form.code === 'good-code'
+			? Response.json({ refresh_token: 'app-refresh', id_token: options.idToken })
+			: Response.json({ error: 'invalid_grant' }, { status: 400 })
+	}) as typeof fetch
+	return { calls, restore: () => void (globalThis.fetch = originalFetch) }
+}
+
+describe('Apple tokens for account deletion', () => {
+	const db = createDb(env.DB)
+
+	async function keyedEnv(overrides: Record<string, unknown> = {}) {
+		const { privateKey } = (await crypto.subtle.generateKey(
+			{ name: 'ECDSA', namedCurve: 'P-256' },
+			true,
+			['sign', 'verify'],
+		)) as CryptoKeyPair
+		const der = (await crypto.subtle.exportKey('pkcs8', privateKey)) as ArrayBuffer
+		const pem = btoa(String.fromCharCode(...new Uint8Array(der)))
+		return appleTestEnv({
+			HARE_LAUNCHED: 'true',
+			APPLE_CLIENT_SECRET: undefined,
+			APPLE_TEAM_ID: 'TEAM',
+			APPLE_KEY_ID: 'KEY',
+			APPLE_PRIVATE_KEY: `-----BEGIN PRIVATE KEY-----\n${pem}\n-----END PRIVATE KEY-----`,
+			...overrides,
+		})
+	}
+
+	async function appSignIn(options: { testEnv: TestAuthEnv; code?: string; tokenSub?: string }) {
+		const sub = `001234.token.${crypto.randomUUID()}`
+		const email = `${crypto.randomUUID()}@privaterelay.appleid.com`
+		const nonce = 'b'.repeat(64)
+		const identity = { email, auditor: 'com.example.hare', hashedNonce: await sha256Hex(nonce) }
+		const { token, jwk } = await makeAppleIdToken({ sub, ...identity })
+		const answered = await makeAppleIdToken({ sub: options.tokenSub ?? sub, ...identity })
+		const apple = await fakeApple({ jwk, idToken: answered.token })
+		try {
+			const response = await createAuth(options.testEnv).handler(
+				new Request(`${BASE}/api/auth/sign-in/social`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({
+						provider: 'apple',
+						idToken: { token, nonce },
+						...(options.code && { additionalData: { authorizationCode: options.code } }),
+					}),
+				}),
+			)
+			expect(response.status).toBe(200)
+			const { user } = await response.json<{ user: { id: string } }>()
+			const kept = await db.select().from(appleTokens).where(eq(appleTokens.userId, user.id))
+			return { userId: user.id, cookie: cookieHeader(response), kept, calls: apple.calls }
+		} finally {
+			apple.restore()
+		}
+	}
+
+	const secretOf = (form: Record<string, string>) =>
+		JSON.parse(atob(form.client_secret!.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')))
+
+	it('trades the app code for a refresh token with the bundle id, and keeps it', async () => {
+		const { kept, calls } = await appSignIn({ testEnv: await keyedEnv(), code: 'good-code' })
+		expect(kept).toMatchObject([{ client: 'app', refreshToken: 'app-refresh' }])
+		expect(calls).toHaveLength(1)
+		expect(calls[0]).toMatchObject({
+			path: '/auth/token',
+			form: { client_id: 'com.example.hare', grant_type: 'authorization_code', code: 'good-code' },
+		})
+		expect(secretOf(calls[0]!.form)).toMatchObject({ iss: 'TEAM', sub: 'com.example.hare' })
+	})
+
+	it.each([
+		['Apple refuses the code', { code: 'bad-code' }, {}, 1],
+		['the code is another person', { code: 'good-code', tokenSub: 'someone-else' }, {}, 1],
+		['the app sent no code', {}, {}, 0],
+		['there is no key', { code: 'good-code' }, { APPLE_PRIVATE_KEY: undefined }, 0],
+	])(
+		'still signs in, and records access without a token, when %s',
+		async (_, options, overrides, asked) => {
+			const { kept, calls } = await appSignIn({ testEnv: await keyedEnv(overrides), ...options })
+			expect(kept).toMatchObject([{ client: 'app', refreshToken: null }])
+			expect(calls).toHaveLength(asked)
+		},
+	)
+
+	it('revokes each token with the client id it was issued to', async () => {
+		const { jwk } = await makeAppleIdToken({ sub: 's', email: 'e', auditor: 'a', hashedNonce: 'n' })
+		const apple = await fakeApple({ jwk, idToken: '' })
+		try {
+			expect(
+				await revokeAppleTokens((await keyedEnv()) as never, [
+					{ client: 'app', refreshToken: 'of-app' },
+					{ client: 'web', refreshToken: 'of-web' },
+				]),
+			).toBe(true)
+		} finally {
+			apple.restore()
+		}
+		const asked = apple.calls.map(({ path, form }) => [
+			path,
+			form.client_id,
+			form.token,
+			form.token_type_hint,
+			secretOf(form).sub,
+		])
+		expect(asked.sort()).toEqual([
+			['/auth/revoke', 'com.example.hare', 'of-app', 'refresh_token', 'com.example.hare'],
+			['/auth/revoke', 'com.example.hare.web', 'of-web', 'refresh_token', 'com.example.hare.web'],
+		])
+	})
+
+	it.each([
+		['after an outage', [503, 503, 200], true, 3],
+		['but gives up when it lasts', [503, 503, 503], false, 3],
+		['not when Apple refuses', [400, 200], false, 1],
+	])('tries again %s', async (_, revoke, expected, asked) => {
+		const { jwk } = await makeAppleIdToken({ sub: 's', email: 'e', auditor: 'a', hashedNonce: 'n' })
+		const apple = await fakeApple({ jwk, idToken: '', revoke: [...revoke] })
+		try {
+			const tokens = [{ client: 'app' as const, refreshToken: 'of-app' }]
+			expect(await revokeAppleTokens((await keyedEnv()) as never, tokens)).toBe(expected)
+			expect(apple.calls).toHaveLength(asked)
+		} finally {
+			apple.restore()
+		}
+	})
+
+	it('reports failure, without asking Apple, when the key is missing or unusable', async () => {
+		const tokens = [{ client: 'app' as const, refreshToken: 'of-app' }]
+		for (const key of [undefined, 'not a key'])
+			expect(
+				await revokeAppleTokens((await keyedEnv({ APPLE_PRIVATE_KEY: key })) as never, tokens),
+			).toBe(false)
+	})
+
+	it('deletes the account over HTTP, and says Apple access remains, when this deployment has no key', async () => {
+		const { userId, cookie } = await appSignIn({ testEnv: await keyedEnv(), code: 'good-code' })
+		const response = await exports.default.fetch(`${BASE}/api/v1/me`, {
+			method: 'DELETE',
+			headers: { cookie, origin: BASE },
+		})
+		expect(response.status).toBe(200)
+		expect(await response.json()).toMatchObject({ ok: true, appleAccessRemains: true })
+		expect(await db.select().from(account).where(eq(account.userId, userId))).toEqual([])
+		expect(await db.select().from(appleTokens).where(eq(appleTokens.userId, userId))).toEqual([])
+	})
+
+	it.each([
+		['both end', [200, 200], []],
+		['Apple refuses both', [400, 400], ['app', 'web']],
+		['Apple refuses one', [200, 400], ['web']],
+	])('keeps for account deletion what unlinking could not revoke: %s', async (_, revoke, left) => {
+		const testEnv = await keyedEnv()
+		const { userId, cookie } = await appSignIn({ testEnv, code: 'good-code' })
+		await db.insert(account).values({
+			id: crypto.randomUUID(),
+			accountId: crypto.randomUUID(),
+			providerId: 'github',
+			userId,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		})
+		const ofApple = and(eq(account.userId, userId), eq(account.providerId, 'apple'))
+		const [linked] = await db
+			.update(account)
+			.set({ refreshToken: 'web-refresh' })
+			.where(ofApple)
+			.returning()
+		const apple = await fakeApple({ jwk: {}, idToken: '', revoke: [...revoke] })
+		try {
+			const response = await createAuth(testEnv).handler(
+				new Request(`${BASE}/api/auth/unlink-account`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json', cookie, origin: BASE },
+					body: JSON.stringify({ accountId: linked!.id }),
+				}),
+			)
+			expect(response.status).toBe(200)
+			expect(apple.calls.map((call) => call.form.token)).toEqual(['app-refresh', 'web-refresh'])
+		} finally {
+			apple.restore()
+		}
+		const rows = await db.select().from(appleTokens).where(eq(appleTokens.userId, userId))
+		expect(rows.map((row) => row.client).sort()).toEqual(left)
+	})
+
+	it('never logs a token when the database refuses it', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+		await env.DB.exec(
+			"create trigger refuse_apple_token before update on apple_tokens begin select raise(abort, 'no'); end",
+		)
+		try {
+			await appSignIn({ testEnv: await keyedEnv(), code: 'good-code' })
+			const lines = logged.mock.calls.flat().map(String).join(' ')
+			expect(lines).toContain('Could not keep the Apple token')
+			expect(lines).not.toContain('app-refresh')
+		} finally {
+			await env.DB.exec('drop trigger refuse_apple_token')
+			logged.mockRestore()
 		}
 	})
 })

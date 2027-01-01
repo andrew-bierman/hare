@@ -38,6 +38,15 @@ describe('deleteAccount client', () => {
 		)
 	})
 
+	it('says when the person has to remove Hare at Apple themselves', async () => {
+		const answer = (body: unknown) =>
+			deleteAccount(mockFetch(Response.json(body)) as unknown as typeof fetch)
+		expect(await answer({ ok: true, appleAccessRemains: true })).toEqual({
+			appleAccessRemains: true,
+		})
+		expect(await answer({ ok: true })).toEqual({ appleAccessRemains: false })
+	})
+
 	it('throws the server error message when deletion is rejected', async () => {
 		const fetchMock = mockFetch(
 			new Response(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Sign in first.' }), {

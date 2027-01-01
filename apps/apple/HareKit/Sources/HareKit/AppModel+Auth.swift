@@ -227,8 +227,9 @@ extension AppModel {
 	/// Throws when the server refuses, keeping the session signed in, for the Account screen to show in place.
 	/// An expired sign-in goes back to the sign-in screen, which says the account was not deleted.
 	public func deleteAccount() async throws {
+		let appleAccessRemains: Bool
 		do {
-			try await client.deleteAccount()
+			appleAccessRemains = try await client.deleteAccount()
 		} catch {
 			if error as? SignInError == .notSignedIn {
 				clear()
@@ -236,8 +237,10 @@ extension AppModel {
 			}
 			throw error
 		}
-		errorMessage = nil
 		clear()
+		errorMessage = appleAccessRemains
+			? "Your account is deleted, but Apple still lists Hare. To remove it, open Settings, tap your name, then Sign in with Apple, select Hare and tap Delete."
+			: nil
 		await client.signOut()
 	}
 }

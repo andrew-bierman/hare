@@ -136,9 +136,13 @@ public struct OAuthFlow: Sendable {
 			let nonce: String?
 			let user: AppleUser?
 		}
+		struct AdditionalData: Encodable, Sendable {
+			let authorizationCode: String
+		}
 		struct Body: Encodable, Sendable {
 			let provider: String
 			let idToken: IdToken
+			let additionalData: AdditionalData?
 		}
 
 		func nonEmpty(_ value: String?) -> String? {
@@ -159,7 +163,8 @@ public struct OAuthFlow: Sendable {
 			: nil
 		let body = Body(
 			provider: "apple",
-			idToken: IdToken(token: credential.identityToken, nonce: nonEmpty(credential.nonce), user: user))
+			idToken: IdToken(token: credential.identityToken, nonce: nonEmpty(credential.nonce), user: user),
+			additionalData: nonEmpty(credential.authorizationCode).map { AdditionalData(authorizationCode: $0) })
 
 		var request = URLRequest(url: baseURL.appending(path: "api/auth/sign-in/social"))
 		request.httpMethod = "POST"

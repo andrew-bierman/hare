@@ -39,6 +39,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 			'mode',
 			'readMcpConnections',
 			'readSubrequestBudget',
+			'revokeAppleTokens',
 			'runAgent',
 			'sendLinkMail',
 			'signConnectToken',

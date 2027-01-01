@@ -134,6 +134,9 @@ export interface WorkflowRunner {
 	decideApproval: (input: DecideWorkflowApprovalRpcInput) => Promise<WorkflowRunView>
 }
 
+/** A refresh token Apple issued, and which of Hare's two Apple clients it belongs to. */
+export type AppleToken = { client: 'app' | 'web'; refreshToken: string }
+
 export interface OperationDeps {
 	db: Db
 	ai?: ModelSearch
@@ -246,6 +249,8 @@ export interface OperationDeps {
 	 * the `agent_instances` list. Throws when any is left.
 	 */
 	destroyInstances?: (input: { names: string[] }) => Promise<{ destroyed: number }>
+	/** Asks Apple to end Hare's access to an Apple Account. True only when it confirmed every token. */
+	revokeAppleTokens?: (tokens: AppleToken[]) => Promise<boolean>
 	now?: () => number
 }
 

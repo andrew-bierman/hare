@@ -170,6 +170,7 @@ export {
 	OPERATION_ERROR_HTTP,
 	type Operation,
 	type OperationContext,
+	type AppleToken,
 	type OperationDeps,
 	OperationError,
 	type OperationErrorStatus,

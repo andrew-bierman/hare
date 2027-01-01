@@ -15,7 +15,8 @@ public protocol HareClient: Sendable {
 	func signInWithApple(_ credential: AppleSignInCredential) async throws
 	func signOut() async
 	/// Permanently deletes the signed-in account (`DELETE /api/v1/me`) and clears the local sign-in.
-	func deleteAccount() async throws
+	/// Returns whether the person has to remove Hare from their Apple Account themselves.
+	func deleteAccount() async throws -> Bool
 	/// OAuth client consents granted by the signed-in user (`GET /api/v1/me/connected-apps`).
 	func connectedApps() async throws -> [ConnectedOAuthApp]
 	/// Revokes a connected OAuth application (`DELETE /api/v1/me/connected-apps/{consentId}`).
@@ -192,7 +193,7 @@ public protocol HareClient: Sendable {
 extension HareClient {
 	public func setSessionInvalidatedHandler(_ handler: (@Sendable () -> Void)?) async {}
 	public func currentUser() async throws -> Me.User? { nil }
-	public func deleteAccount() async throws { throw URLError(.unsupportedURL) }
+	public func deleteAccount() async throws -> Bool { throw URLError(.unsupportedURL) }
 	public func pushDevices() async throws -> [PushDevice] { throw URLError(.unsupportedURL) }
 	public func registerPushDevice(
 		token: String, platform: PushDevice.Platform
