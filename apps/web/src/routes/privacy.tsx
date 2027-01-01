@@ -59,7 +59,8 @@ function PrivacyPage() {
 						<p>
 							Hare is an AI agent platform. Answering chats and handling voice calls requires
 							sending some of your data to the model, speech-to-text, and text-to-speech providers
-							configured for your organization and agents:
+							configured for your organization and agents. Hare runs on Cloudflare, and a model you
+							choose may come from OpenAI, Anthropic, Google, MiniMax or another provider you add:
 						</p>
 						<ul className="flex list-disc flex-col gap-2 pl-5">
 							<li>
