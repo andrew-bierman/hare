@@ -47,6 +47,19 @@ describe('check-apple-ui-hygiene', () => {
 		expect(scanSwiftSource(source)).toEqual({ handMadeSurface: 6 })
 	})
 
+	it('detects a section wrapped as one row', () => {
+		const view = (conformance: string) => `
+			private struct Overview: ${conformance} {
+				let total: Int
+				var body: some View {
+					Section("Overview") { Text("\\(total)") }
+				}
+			}
+		`
+		expect(scanSwiftSource(view('View, Equatable'))).toEqual({ collapsedSection: 1 })
+		expect(scanSwiftSource(view('View'))).toEqual({})
+	})
+
 	it('allows non-text icon frames and semantic HareColors', () => {
 		const source = `
 			import SwiftUI

@@ -1,3 +1,4 @@
+import AIElementsSwift
 import Charts
 import HareKit
 import HareUI
@@ -33,7 +34,6 @@ struct UsageView: View {
 						turnsToday: model.dailySpend?.turnsToday,
 						onChangeTimezone: { showsTimezonePicker = true }
 					)
-					.equatable()
 
 					if !summary.todayByAgent.isEmpty {
 						Section("Today by Agent") {
@@ -76,10 +76,8 @@ struct UsageView: View {
 						let byokCount = ledger.items.reduce(0) { $0 + ($1.credential == "byok" ? 1 : 0) }
 						if byokCount > 0 {
 							ByokUsageSection(byokCount: byokCount)
-								.equatable()
 						}
 						LedgerSection(ledger: ledger)
-							.equatable()
 					}
 				}
 				.formStyle(.grouped)
@@ -209,14 +207,10 @@ struct UsageView: View {
 	}
 }
 
-private struct OverviewSection: View, Equatable {
+private struct OverviewSection: View {
 	let summary: UsageSummary
 	let turnsToday: Int?
 	let onChangeTimezone: () -> Void
-
-	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.summary == rhs.summary && lhs.turnsToday == rhs.turnsToday
-	}
 
 	var body: some View {
 		Section("Overview") {
@@ -273,7 +267,7 @@ private struct DailyCapProgressRow: View, Equatable {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.xs) {
-			HStack(spacing: HareSpacing.sm) {
+			AIWrappingRow(spacing: HareSpacing.sm) {
 				Text(detailLabel)
 					.font(HareTypography.caption)
 					.foregroundStyle(status.isOverCap ? HareColors.error : HareColors.secondaryLabel)
@@ -523,9 +517,9 @@ private struct ProviderKeyRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack {
+		AIWrappingRow {
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-				HStack(spacing: HareSpacing.xs) {
+				AIWrappingRow(spacing: HareSpacing.xs) {
 					Text(key.provider)
 						.fontWeight(.medium)
 					Text("•••• \(key.last4)")
@@ -583,12 +577,8 @@ private struct ProviderKeyRow: View, Equatable {
 	}
 }
 
-private struct ByokUsageSection: View, Equatable {
+private struct ByokUsageSection: View {
 	let byokCount: Int
-
-	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.byokCount == rhs.byokCount
-	}
 
 	var body: some View {
 		Section {
@@ -603,12 +593,8 @@ private struct ByokUsageSection: View, Equatable {
 	}
 }
 
-private struct LedgerSection: View, Equatable {
+private struct LedgerSection: View {
 	let ledger: LedgerEntriesResponse
-
-	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.ledger == rhs.ledger
-	}
 
 	var body: some View {
 		Section("Ledger") {
@@ -659,7 +645,6 @@ private struct LedgerEntryRow: View, Equatable {
 				Text(subtitle)
 					.font(.caption)
 					.foregroundStyle(.secondary)
-					.lineLimit(1)
 			}
 		}
 	}

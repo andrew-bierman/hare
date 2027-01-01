@@ -1,3 +1,4 @@
+import AIElementsSwift
 import SwiftUI
 
 /// Semantic tone for status badges.
@@ -70,7 +71,7 @@ public struct HareListRow<Leading: View, Trailing: View>: View {
 	}
 
 	public var body: some View {
-		HStack(alignment: .center, spacing: HareSpacing.md) {
+		AIWrappingRow(spacing: HareSpacing.md) {
 			leading
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text(title)

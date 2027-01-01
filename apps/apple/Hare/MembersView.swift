@@ -1,3 +1,4 @@
+import AIElementsSwift
 import HareKit
 import HareUI
 import SwiftUI
@@ -389,7 +390,7 @@ private struct MemberRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack(alignment: .center, spacing: HareSpacing.sm) {
+		AIWrappingRow(spacing: HareSpacing.sm) {
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text(person)
 				Text(member.email)
@@ -456,7 +457,7 @@ private struct InviteRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack {
+		AIWrappingRow {
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text("Invite link (\(invite.role.memberLabel))")
 				Text("Expires \(HareISO8601.shortDate(fromISO: invite.expiresAt))")

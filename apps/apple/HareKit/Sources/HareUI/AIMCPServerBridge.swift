@@ -81,7 +81,7 @@ public struct HareMCPFleetHeaderCard: View, Equatable {
 	}
 
 	public var body: some View {
-		HStack(spacing: HareSpacing.sm) {
+		AIWrappingRow(spacing: HareSpacing.sm) {
 			Image(systemName: statusSymbol)
 				.foregroundStyle(statusTint)
 				.accessibilityHidden(true)

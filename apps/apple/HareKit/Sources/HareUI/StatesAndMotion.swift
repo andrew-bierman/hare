@@ -1,3 +1,4 @@
+import AIElementsSwift
 import SwiftUI
 
 /// Reduce-Motion-aware animation presets.
@@ -88,7 +89,7 @@ public struct HareInlineErrorView: View {
 	}
 
 	public var body: some View {
-		HStack(alignment: .center, spacing: HareSpacing.sm) {
+		AIWrappingRow(spacing: HareSpacing.sm) {
 			Image(systemName: "exclamationmark.triangle.fill")
 				.foregroundStyle(HareColors.error)
 				.accessibilityHidden(true)

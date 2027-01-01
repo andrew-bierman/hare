@@ -1,3 +1,4 @@
+import AIElementsSwift
 import Accessibility
 import HareKit
 import HareUI
@@ -304,9 +305,9 @@ private struct McpServerStatusRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack(alignment: .top, spacing: HareSpacing.sm) {
+		AIWrappingRow(alignment: .top, spacing: HareSpacing.sm) {
 			VStack(alignment: .leading, spacing: 2) {
-				HStack(spacing: HareSpacing.xs) {
+				AIWrappingRow(spacing: HareSpacing.xs) {
 					Image(systemName: statusSymbol)
 						.font(HareTypography.caption)
 						.foregroundStyle(statusTint)
@@ -364,7 +365,7 @@ private struct McpServerStatusRow: View, Equatable {
 				.accessibilityIdentifier(identifier("retry"))
 		case .connected, .ready:
 			if subAgentID == nil {
-				HStack(spacing: HareSpacing.xs) {
+				AIWrappingRow(spacing: HareSpacing.xs) {
 					Button("Restart", action: onReconnect)
 						.disabled(isAnyBusy)
 						.accessibilityLabel("Restart \(accessibleName)")

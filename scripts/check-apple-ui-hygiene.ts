@@ -8,6 +8,7 @@
  *   3. `forceUnwrapLayout`: force-unwrapped layout constants (`CGFloat(...)!`, `LayoutMetrics.*!`, etc.).
  *   4. `handMadeSurface`: a hand-painted background, border, shadow, material or glass. Use `List`, `Form`,
  *      `GroupBox`, a system button style or a library component instead.
+ *   5. `collapsedSection`: an `Equatable` view whose body is a `Section`. `.equatable()` turns it into one list row.
  *
  * `docs/apple-ui-hygiene-baseline.json` is the allow-list: the few places that need one, counted per file.
  * It only shrinks.
@@ -27,6 +28,7 @@ export type HygieneRule =
 	| 'fixedTaskSleep'
 	| 'redundantCheckmarkButton'
 	| 'handMadeSurface'
+	| 'collapsedSection'
 
 export type FileViolationCounts = Partial<Record<HygieneRule, number>>
 
@@ -52,6 +54,9 @@ const REDUNDANT_CHECKMARK_BUTTON_RE =
 
 const HAND_MADE_SURFACE_RE =
 	/\.(?:background|listRowBackground)\((?!\s*(?:\.bar|nil|\.background,\s*ignoresSafeAreaEdges)\b)|\.(?:strokeBorder|shadow|glassEffect|hareGlassSurface|liquidGlassSurface)\(|\bColor\(\s*hex\s*:/
+
+const COLLAPSED_SECTION_RE =
+	/struct \w+[^{\n]*\bView, Equatable\b[^{\n]*\{(?:(?!\bstruct )[\s\S])*?var body: some View \{\s*Section\b/g
 
 export function listSwiftFiles(dir: string, prefix = ''): string[] {
 	if (!existsSync(dir)) return []
@@ -113,6 +118,8 @@ export function scanSwiftSource(source: string): FileViolationCounts {
 	if (fixedTaskSleep > 0) counts.fixedTaskSleep = fixedTaskSleep
 	if (redundantCheckmarkButton > 0) counts.redundantCheckmarkButton = redundantCheckmarkButton
 	if (handMadeSurface > 0) counts.handMadeSurface = handMadeSurface
+	const collapsedSection = (source.match(COLLAPSED_SECTION_RE) ?? []).length
+	if (collapsedSection > 0) counts.collapsedSection = collapsedSection
 	return counts
 }
 
@@ -167,6 +174,7 @@ export function checkAppleUiHygiene(options?: {
 		'fixedTaskSleep',
 		'redundantCheckmarkButton',
 		'handMadeSurface',
+		'collapsedSection',
 	]
 
 	for (const { rel, full } of files) {
