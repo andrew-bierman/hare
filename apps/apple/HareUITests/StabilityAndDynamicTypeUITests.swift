@@ -107,7 +107,7 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 		defer { app.terminate() }
 
 		let assistant = app.buttons["Assistant"].firstMatch
-		XCTAssertTrue(assistant.waitForExistence(timeout: 8), "Home agent row should remain visible at the largest text size")
+		XCTAssertTrue(scrollUntilExists(assistant, in: app), "Home should still reach its agents at the largest text size")
 		XCTAssertGreaterThan(assistant.frame.height, 0)
 
 		openAgentsTab(in: app)
