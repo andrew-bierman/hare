@@ -72,7 +72,7 @@ struct ChatComposer: View {
 				.equatable()
 			}
 
-			HStack(alignment: .lastTextBaseline, spacing: HareSpacing.sm) {
+			HStack(alignment: .bottom, spacing: HareSpacing.sm) {
 				Menu {
 					Button("Photo Library", systemImage: "photo.on.rectangle") {
 						showsPhotoPicker = true
