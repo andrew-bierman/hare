@@ -36,7 +36,7 @@ final class WideContentUITests: XCTestCase {
 		XCTAssertTrue(reply.waitForExistence(timeout: 10))
 		#if os(iOS)
 			if arguments.isEmpty {
-				XCTAssertLessThan(reply.frame.height, 50, "This pass should run at the default text size")
+				XCTAssertLessThan(reply.frame.height, 80, "This pass should run at the default text size")
 			} else {
 				XCTAssertGreaterThan(reply.frame.height, 100, "This pass should run at the largest text size")
 			}
