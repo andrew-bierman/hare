@@ -100,6 +100,10 @@ export class GptLiveSession implements LiveCall {
 	#userText = ''
 	#assistantText = ''
 	#assistantTurnOpen = false
+	/** A notice was sent and the reply to it has not begun. */
+	#noticeUnanswered = false
+	/** The reply being spoken passes on a notice. It is not saved: a thread full of them makes Think repeat itself. */
+	#relaying = false
 	/** What the caller has said since the last delegation was taken up: the request for the next one. */
 	#unclaimed = ''
 	#lastUserTurn = ''
@@ -145,6 +149,7 @@ export class GptLiveSession implements LiveCall {
 		if (this.#ended || !this.#ready || !trimmed) return
 		this.#opts.onActivity?.()
 		if (from === 'caller') this.#unclaimed += `${this.#unclaimed ? ' ' : ''}${trimmed}`
+		this.#noticeUnanswered = from === 'app'
 		// GPT-Live takes no typed turn: text reaches it as context, with a nudge to answer it aloud.
 		const content =
 			from === 'caller'
@@ -376,6 +381,8 @@ export class GptLiveSession implements LiveCall {
 		if (this.#discardReply) return
 		if (!this.#assistantTurnOpen) {
 			// The reply starting is what ends the caller's turn, so it is shown and saved first.
+			this.#relaying = this.#noticeUnanswered && !this.#userText.trim()
+			this.#noticeUnanswered = false
 			this.#commitUserTurn()
 			this.#assistantTurnOpen = true
 			this.#sendClientRaw(TRANSCRIPT_START_ASSISTANT_FRAME)
@@ -410,7 +417,7 @@ export class GptLiveSession implements LiveCall {
 		const text = this.#assistantText.trim()
 		this.#assistantText = ''
 		this.#assistantTurnOpen = false
-		if (text) this.#opts.onTranscriptCommit?.('assistant', text)
+		if (text && !this.#relaying) this.#opts.onTranscriptCommit?.('assistant', text)
 	}
 
 	/** Waits for the caller's words to stop arriving, then hands them to Think as the request. */
