@@ -155,22 +155,30 @@ export function renameStep(options: {
 	return { workflow: { ...workflow, steps }, referencedAs: usable ? to : from }
 }
 
+const STEP_ID_SPACE_DASH_RE = /[\s-]+/g
+const STEP_ID_INVALID_RE = /[^a-z0-9_]/g
+const STEP_ID_LEADING_RE = /^[0-9_]+/
+const WORKFLOW_NAME_SPACE_UNDERSCORE_RE = /[\s_]+/g
+const WORKFLOW_NAME_INVALID_RE = /[^a-z0-9-]/g
+const WORKFLOW_NAME_LEADING_RE = /^[0-9-]+/
+const QUOTED_CONDITION_RE = /^"(.*)"$/
+
 /** What typing or pasting into a step's name becomes: `Draft it!` is `draft_it`. */
 export const toStepId = (typed: string) =>
 	typed
 		.toLowerCase()
-		.replace(/[\s-]+/g, '_')
-		.replace(/[^a-z0-9_]/g, '')
-		.replace(/^[0-9_]+/, '')
+		.replace(STEP_ID_SPACE_DASH_RE, '_')
+		.replace(STEP_ID_INVALID_RE, '')
+		.replace(STEP_ID_LEADING_RE, '')
 		.slice(0, 32)
 
 /** The same for a workflow's name, which takes dashes: `Weekly report` is `weekly-report`. */
 export const toWorkflowName = (typed: string) =>
 	typed
 		.toLowerCase()
-		.replace(/[\s_]+/g, '-')
-		.replace(/[^a-z0-9-]/g, '')
-		.replace(/^[0-9-]+/, '')
+		.replace(WORKFLOW_NAME_SPACE_UNDERSCORE_RE, '-')
+		.replace(WORKFLOW_NAME_INVALID_RE, '')
+		.replace(WORKFLOW_NAME_LEADING_RE, '')
 		.slice(0, 48)
 
 /** The steps that are sure to have settled before this one starts, in list order. */
@@ -184,12 +192,34 @@ export function stepsBefore(options: { workflow: Workflow; index: number }): Wor
 /** The steps this one may be set to run after: any that does not itself wait for this one. */
 export function possibleNeeds(options: { workflow: Workflow; index: number }): WorkflowStep[] {
 	const { workflow, index } = options
-	const own = workflow.steps[index]
+	const { steps } = workflow
+	const own = steps[index]
 	if (!own) return []
-	return workflow.steps.filter(
-		(_, i) =>
-			i !== index && !stepsBefore({ workflow, index: i }).some((step) => step.id === own.id),
-	)
+	const needsOf = new Map<string, readonly string[]>()
+	for (const step of steps) needsOf.set(step.id, step.needs)
+	const dependentsOf = new Map<string, string[]>()
+	for (const [id, needs] of needsOf) {
+		for (const need of needs) {
+			let list = dependentsOf.get(need)
+			if (!list) {
+				list = []
+				dependentsOf.set(need, list)
+			}
+			list.push(id)
+		}
+	}
+	const reachesOwn = new Set<string>([own.id])
+	const queue: string[] = [own.id]
+	for (let head = 0; head < queue.length; head += 1) {
+		const dependents = dependentsOf.get(queue[head]!)
+		if (!dependents) continue
+		for (const dependent of dependents) {
+			if (reachesOwn.has(dependent)) continue
+			reachesOwn.add(dependent)
+			queue.push(dependent)
+		}
+	}
+	return steps.filter((step, i) => i !== index && !step.needs.some((need) => reachesOwn.has(need)))
 }
 
 /** Whether a typed value reads as JSON's number, boolean or null rather than as text. */
@@ -220,7 +250,7 @@ export function parseConditionValue(options: {
 }): WorkflowCondition['value'] {
 	const { path, text } = options
 	if (path === undefined) return text
-	const quoted = /^"(.*)"$/.exec(text)?.[1]
+	const quoted = QUOTED_CONDITION_RE.exec(text)?.[1]
 	if (quoted !== undefined && jsonScalar(quoted) !== undefined) return quoted
 	const scalar = jsonScalar(text)
 	return scalar === undefined ? text : scalar

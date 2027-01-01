@@ -16,8 +16,21 @@ const nextRunFormatter = new Intl.DateTimeFormat(undefined, {
 	hour: 'numeric',
 	minute: '2-digit',
 })
+const MAX_FORMATTER_CACHE = 64
 const timeZoneTimeFormatters = new Map<string, Intl.DateTimeFormat>()
 const customDateTimeFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function setBoundedFormatter(
+	cache: Map<string, Intl.DateTimeFormat>,
+	key: string,
+	formatter: Intl.DateTimeFormat,
+) {
+	if (cache.size >= MAX_FORMATTER_CACHE) {
+		const oldest = cache.keys().next().value
+		if (oldest !== undefined) cache.delete(oldest)
+	}
+	cache.set(key, formatter)
+}
 
 function getTimeZoneTimeFormatter(timeZone: string): Intl.DateTimeFormat {
 	let formatter = timeZoneTimeFormatters.get(timeZone)
@@ -27,7 +40,7 @@ function getTimeZoneTimeFormatter(timeZone: string): Intl.DateTimeFormat {
 			minute: '2-digit',
 			timeZone,
 		})
-		timeZoneTimeFormatters.set(timeZone, formatter)
+		setBoundedFormatter(timeZoneTimeFormatters, timeZone, formatter)
 	}
 	return formatter
 }
@@ -40,7 +53,7 @@ export function formatLocalDateTimeWithOptions(
 	let formatter = customDateTimeFormatters.get(key)
 	if (!formatter) {
 		formatter = new Intl.DateTimeFormat('en-US', options)
-		customDateTimeFormatters.set(key, formatter)
+		setBoundedFormatter(customDateTimeFormatters, key, formatter)
 	}
 	return formatter.format(date)
 }

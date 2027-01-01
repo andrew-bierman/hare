@@ -77,8 +77,8 @@ export function isCaretOnFirstLine(
 	if (selectionStart === null || selectionEnd === null || selectionStart !== selectionEnd) {
 		return false
 	}
-	const beforeCaret = value.slice(0, selectionStart)
-	return !beforeCaret.includes('\n')
+	const nl = value.indexOf('\n')
+	return nl === -1 || nl >= selectionStart
 }
 
 /** True when the textarea caret is collapsed on the last line (so ArrowDown can advance history). */
@@ -90,8 +90,7 @@ export function isCaretOnLastLine(
 	if (selectionStart === null || selectionEnd === null || selectionStart !== selectionEnd) {
 		return false
 	}
-	const afterCaret = value.slice(selectionEnd)
-	return !afterCaret.includes('\n')
+	return value.indexOf('\n', selectionEnd) === -1
 }
 
 export interface PromptHistoryStepResult {

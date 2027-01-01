@@ -127,16 +127,23 @@ const GROUP_IDS = Object.keys(ADVANCED_GROUPS) as AdvancedGroupId[]
 /** Whether `name` is `field` or something inside it, e.g. `blocks[0].label` in `blocks`. */
 function within(options: { field: string; name: string }) {
 	const { field, name } = options
-	return name === field || name.startsWith(`${field}.`) || name.startsWith(`${field}[`)
+	if (name === field) return true
+	if (name.length <= field.length || !name.startsWith(field)) return false
+	const sep = name.charCodeAt(field.length)
+	return sep === 46 || sep === 91
 }
 
 const groupHolds = (options: { group: AdvancedGroupId; name: string }) =>
 	ADVANCED_GROUPS[options.group].fields.some((field) => within({ field, name: options.name }))
 
-const readPath = (options: { value: unknown; path: string }) =>
-	options.path
-		.split('.')
-		.reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], options.value)
+function readSegments(value: unknown, segments: readonly string[]): unknown {
+	let at = value
+	for (let i = 0; i < segments.length; i += 1) {
+		if (at === null || at === undefined) return undefined
+		at = (at as Record<string, unknown>)[segments[i]!]
+	}
+	return at
+}
 
 /** Every schema default. The three required fields are placeholders; no advanced group holds them. */
 const DEFAULTS = parseDefinition({
@@ -145,19 +152,63 @@ const DEFAULTS = parseDefinition({
 	instructions: '',
 })
 
+interface CompiledGroupField {
+	readonly segments: readonly string[]
+	readonly defaultValue: unknown
+	readonly defaultJson: string | undefined
+}
+
+function compileGroupFields(): Record<AdvancedGroupId, readonly CompiledGroupField[]> {
+	const result = {} as Record<AdvancedGroupId, readonly CompiledGroupField[]>
+	for (const group of GROUP_IDS) {
+		result[group] = ADVANCED_GROUPS[group].fields.map((path): CompiledGroupField => {
+			const segments = path.split('.')
+			const defaultValue = readSegments(DEFAULTS, segments)
+			return {
+				segments,
+				defaultValue,
+				defaultJson: JSON.stringify(defaultValue),
+			}
+		})
+	}
+	return result
+}
+
+const COMPILED_GROUP_FIELDS = compileGroupFields()
+
 /** How many of a group's settings differ from their defaults. */
 export function customizedCount(options: { definition: AgentDefinition; group: AdvancedGroupId }) {
-	const { definition, group } = options
-	return ADVANCED_GROUPS[group].fields.filter(
-		(path) =>
-			JSON.stringify(readPath({ value: definition, path })) !==
-			JSON.stringify(readPath({ value: DEFAULTS, path })),
-	).length
+	const fields = COMPILED_GROUP_FIELDS[options.group]
+	let count = 0
+	for (let i = 0; i < fields.length; i += 1) {
+		const field = fields[i]!
+		const current = readSegments(options.definition, field.segments)
+		if (current === field.defaultValue) continue
+		if (typeof current === 'number' && Number.isNaN(current)) {
+			if (field.defaultJson !== 'null') count += 1
+			continue
+		}
+		if (
+			current === null ||
+			field.defaultValue === null ||
+			typeof current !== 'object' ||
+			typeof field.defaultValue !== 'object'
+		) {
+			count += 1
+			continue
+		}
+		if (JSON.stringify(current) !== field.defaultJson) count += 1
+	}
+	return count
 }
 
 /** Form field names that currently fail validation, whether or not their control is on screen. */
 export function problemNames(fieldMeta: Record<string, { isValid: boolean } | undefined>) {
-	return Object.keys(fieldMeta).filter((name) => fieldMeta[name]?.isValid === false)
+	const out: string[] = []
+	for (const name in fieldMeta) {
+		if (fieldMeta[name]?.isValid === false) out.push(name)
+	}
+	return out
 }
 
 /** The first message at or inside `name`, for a list row whose own fields show no message. */
@@ -166,8 +217,9 @@ export function problemMessage(options: {
 	name: string
 }): string | null {
 	const { fieldMeta, name: field } = options
-	for (const [name, meta] of Object.entries(fieldMeta)) {
-		const message = within({ field, name }) ? meta?.errors[0] : undefined
+	for (const name in fieldMeta) {
+		if (!within({ field, name })) continue
+		const message = fieldMeta[name]?.errors[0]
 		if (typeof message === 'string') return message
 	}
 	return null
