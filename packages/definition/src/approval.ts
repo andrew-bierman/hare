@@ -43,6 +43,40 @@ export function toolGroupFor(toolName: string): ToolApprovalGroup | null {
 	return null
 }
 
+type McpServerEntry = AgentDefinition['mcp']['servers'][number]
+
+interface McpServerApprovalIndex {
+	length: number
+	byName: Map<string, McpServerEntry>
+	prefixes: Array<{
+		server: McpServerEntry
+		exactPrefix: string
+		strippedPrefix: string | null
+	}>
+}
+
+const serverIndexCache = new WeakMap<readonly McpServerEntry[], McpServerApprovalIndex>()
+
+function getServerApprovalIndex(servers: readonly McpServerEntry[]): McpServerApprovalIndex {
+	const cached = serverIndexCache.get(servers)
+	if (cached && cached.length === servers.length) return cached
+	const byName = new Map<string, McpServerEntry>()
+	const prefixes: McpServerApprovalIndex['prefixes'] = []
+	for (const server of servers) {
+		if (!byName.has(server.name)) byName.set(server.name, server)
+		const exactPrefix = `tool_${server.name}_`
+		const stripped = server.name.includes('-') ? server.name.replaceAll('-', '') : server.name
+		prefixes.push({
+			server,
+			exactPrefix,
+			strippedPrefix: stripped !== server.name ? `tool_${stripped}_` : null,
+		})
+	}
+	const built: McpServerApprovalIndex = { length: servers.length, byName, prefixes }
+	serverIndexCache.set(servers, built)
+	return built
+}
+
 /**
  * Resolves the effective approval mode for a tool against an agent definition.
  * - Built-in tools: disabled boolean toggle or `approval[group] === 'off'` → `'never'`, otherwise
@@ -69,16 +103,23 @@ export function approvalFor(options: {
 		return !def.tools[group] || mode === 'off' ? 'never' : mode
 	}
 
-	const server =
-		mcpServerId !== undefined
-			? def.mcp.servers.find((s) => s.name === mcpServerId)
-			: toolName.startsWith('tool_')
-				? def.mcp.servers.find(
-						(s) =>
-							toolName.startsWith(`tool_${s.name}_`) ||
-							toolName.startsWith(`tool_${s.name.replace(/-/g, '')}_`),
-					)
-				: undefined
+	const servers = def.mcp.servers
+	if (servers.length === 0) return 'always'
+
+	let server: McpServerEntry | undefined
+	if (mcpServerId !== undefined) {
+		server = getServerApprovalIndex(servers).byName.get(mcpServerId)
+	} else if (toolName.startsWith('tool_')) {
+		for (const entry of getServerApprovalIndex(servers).prefixes) {
+			if (
+				toolName.startsWith(entry.exactPrefix) ||
+				(entry.strippedPrefix !== null && toolName.startsWith(entry.strippedPrefix))
+			) {
+				server = entry.server
+				break
+			}
+		}
+	}
 
 	if (!server) return 'always'
 	return mcpApprovalDecision(server.approval, mcpAnnotations)

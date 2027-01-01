@@ -45,9 +45,12 @@ export interface CloudflareGatewayUrl {
 export function parseCloudflareGatewayUrl(
 	baseUrl: string | null | undefined,
 ): CloudflareGatewayUrl | null {
+	const trimmed = baseUrl?.trim()
+	// Fast-path: `https://gateway.ai.cloudflare.com/v1/<a>/<g>` is at least 40 chars with `://` at index 5.
+	if (!trimmed || trimmed.length < 40 || trimmed.indexOf('://') !== 5) return null
 	let url: URL
 	try {
-		url = new URL(baseUrl?.trim() ?? '')
+		url = new URL(trimmed)
 	} catch {
 		return null
 	}

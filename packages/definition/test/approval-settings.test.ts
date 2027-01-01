@@ -189,4 +189,66 @@ describe('tools.approval.* settings controls', () => {
 			expect(optionsOf(spec, group)).toEqual(EXPECTED_OPTIONS)
 		}
 	})
+
+	it('resolves MCP tool approval by exact server id, hyphenated name, and hyphen-stripped prefix', () => {
+		const definition = parseDefinition({
+			name: 'A',
+			model: { id: defaultDefinition.model.id },
+			instructions: 'Be helpful.',
+			mcp: {
+				servers: [
+					{ name: 'my-docs', url: 'https://docs.example.com/mcp', approval: 'auto' },
+					{ name: 'blocked-srv', url: 'https://blocked.example.com/mcp', approval: 'never' },
+					{ name: 'open', url: 'https://open.example.com/mcp', approval: 'always' },
+				],
+			},
+		})
+
+		expect(
+			approvalFor({
+				def: definition,
+				toolName: 'search',
+				mcpServerId: 'my-docs',
+				mcpAnnotations: { readOnlyHint: true },
+			}),
+		).toBe('always')
+		expect(
+			approvalFor({
+				def: definition,
+				toolName: 'create_doc',
+				mcpServerId: 'my-docs',
+			}),
+		).toBe('ask')
+		expect(
+			approvalFor({
+				def: definition,
+				toolName: 'tool_mydocs_read',
+				mcpAnnotations: { destructiveHint: false },
+			}),
+		).toBe('always')
+		expect(
+			approvalFor({
+				def: definition,
+				toolName: 'tool_my-docs_write',
+			}),
+		).toBe('ask')
+		expect(
+			approvalFor({
+				def: definition,
+				toolName: 'tool_blockedsrv_ping',
+			}),
+		).toBe('never')
+		expect(
+			approvalFor({
+				def: definition,
+				toolName: 'tool_open_ping',
+			}),
+		).toBe('always')
+		expect(
+			approvalFor({
+				def: definition,
+				toolName: 'tool_unknown_ping',
+			}),
+		).toBe('always')
+	})
 })
