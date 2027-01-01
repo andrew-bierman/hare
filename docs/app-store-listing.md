@@ -84,8 +84,13 @@ everything under the next heading to App Store Connect, so keep comments out of 
 > `https://hare.biermancollective.com`. The hosted service is invite-only, so a new Apple or GitHub
 > account is refused until it is invited. Use **Try Demo** to review the app, or request a single-use
 > invite link through Resolution Center to test live cloud sync. No credentials are embedded in this
-> build. Account deletion is in the app under **Account > Delete Account**. Before the first chat or
-> voice call, the app asks for consent to send that data to third-party AI providers.
+> build.
+>
+> - **Account deletion:** Account > Delete Account (Mac: Settings > Account). It appears when signed
+>   in to a real account; Demo Mode has no account to delete.
+> - **AI data consent:** before the first chat or voice call the app names where the data goes and
+>   sends nothing until you tap **Agree and Continue**. The same notice is under Account > Privacy.
+> - **Reporting AI content:** long-press a reply (Mac: right-click) and choose **Report Message**.
 >
 > To reach the public privacy and support pages without an account:
 >

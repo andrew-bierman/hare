@@ -134,7 +134,8 @@ private struct AIDataSharingConsentSheet: View {
 			.navigationTitle("AI Data Sharing")
 		}
 		#if os(iOS)
-			.presentationDetents([.medium, .large])
+			// Half height cut the Agree button off.
+			.presentationDetents([.large])
 		#else
 			// A Mac sheet shrinks a list to one line, which hid the buttons.
 			.frame(width: 460, height: 400)

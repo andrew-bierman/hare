@@ -102,7 +102,8 @@ extension StubHareClient {
 		UIMessage.user("Send the summary to the team.", id: "stub-3"),
 		UIMessage(id: "stub-4", role: .assistant, parts: [
 			["type": "text", "text": "I can post it once you approve."],
-			["type": "tool-send_message", "toolCallId": "call-2", "state": "approval-requested", "input": [:],
+			["type": "tool-send_message", "toolCallId": "call-2", "state": "approval-requested",
+				"input": ["channel": "#team", "text": "0.4 shipped three fixes. One agents test still fails."],
 				"approval": ["id": "approval-1"]],
 		]),
 	]
