@@ -8,8 +8,16 @@ final class ArchiveAgentUITests: XCTestCase {
 		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
 		defer { app.terminate() }
 		openAgentsTab(in: app)
-		let row = agentRow("Notes", in: app)
-		let more = app.buttons["More actions for Notes"]
+		app.buttons["New Agent"].firstMatch.tap()
+		let name = app.textFields["newAgentName"]
+		XCTAssertTrue(name.waitForExistence(timeout: 8))
+		name.tap()
+		name.typeText("Throwaway")
+		let create = app.buttons["Create"].firstMatch
+		XCTAssertTrue(create.waitForExistence(timeout: 5))
+		create.tap()
+		let row = agentRow("Throwaway", in: app)
+		let more = app.buttons["More actions for Throwaway"]
 		XCTAssertTrue(more.waitForExistence(timeout: 8), "Each agent should show a More button")
 		attachScreenshot("01-list", of: app, in: self)
 
@@ -24,7 +32,7 @@ final class ArchiveAgentUITests: XCTestCase {
 		XCTAssertTrue(archived.waitForExistence(timeout: 5), "The list should lead to the archived agents")
 		attachScreenshot("03-list-with-archived", of: app, in: self)
 		archived.tap()
-		let restore = app.buttons["Restore Notes"]
+		let restore = app.buttons["Restore Throwaway"]
 		XCTAssertTrue(restore.waitForExistence(timeout: 5))
 		attachScreenshot("04-archived", of: app, in: self)
 		restore.tap()
@@ -34,7 +42,7 @@ final class ArchiveAgentUITests: XCTestCase {
 		XCTAssertTrue(row.waitForExistence(timeout: 5), "A restored agent should be back")
 
 		// Across the whole row, as a thumb would; a swipe over the name alone reads as a tap.
-		app.cells.containing(.staticText, identifier: "Notes").firstMatch.swipeLeft()
+		app.cells.containing(.staticText, identifier: "Throwaway").firstMatch.swipeLeft()
 		XCTAssertTrue(app.buttons["Archive"].waitForExistence(timeout: 5), "Swiping should offer Archive")
 		let delete = app.buttons["Delete"].firstMatch
 		XCTAssertTrue(delete.exists, "Swiping should offer Delete")
