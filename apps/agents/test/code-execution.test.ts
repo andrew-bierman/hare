@@ -1,8 +1,10 @@
 import { tool } from 'ai'
+import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import {
 	approvalProblem,
+	createCodeExecution,
 	executionOutput,
 	isToolErrorResult,
 	sandboxTool,
@@ -159,4 +161,97 @@ describe('sandboxTool onCall', () => {
 		await expect(run({})).rejects.toThrow('Out of budget')
 		expect(onCall.mock.calls).toEqual([[{ failed: true }]])
 	})
+})
+
+describe('the stop signal of a code run', () => {
+	type Run = (name: string, turn: AbortSignal) => Promise<{ status: string; executionId: string }>
+
+	/** Code over three tools, each noting the signal it was given; `holds` and `also` wait to be released. */
+	async function inRuntime(
+		test: (runtime: {
+			run: Run
+			approve: (executionId: string) => Promise<unknown>
+			given: Map<string, AbortSignal | undefined>
+			release: (name: string) => void
+		}) => Promise<void>,
+	) {
+		const stub = env.HareChat.get(env.HareChat.newUniqueId())
+		await runInDurableObject(stub, async (_instance, ctx) => {
+			const given = new Map<string, AbortSignal | undefined>()
+			const gates = new Map<string, () => void>()
+			const noting = ({ name, held }: { name: string; held?: boolean }) =>
+				sandboxTool({
+					tool: tool({
+						inputSchema: z.object({}),
+						execute: async (_input, { abortSignal }) => {
+							if (held)
+								await new Promise<void>((resolve) => {
+									gates.set(name, resolve)
+									given.set(name, abortSignal)
+								})
+							else given.set(name, abortSignal)
+							return name
+						},
+					}),
+					needsApproval: name === 'asks',
+					secrets: () => [],
+				})
+			const code = createCodeExecution({
+				ctx,
+				loader: env.LOADER!,
+				maxChars: 1000,
+				secrets: () => [],
+				tools: {
+					asks: noting({ name: 'asks' }),
+					holds: noting({ name: 'holds', held: true }),
+					also: noting({ name: 'also', held: true }),
+				},
+			})
+			await test({
+				given,
+				release: (name) => gates.get(name)?.(),
+				approve: (executionId) => code.runtime.approve({ executionId }),
+				run: (name, turn) =>
+					code.tool.execute!({ code: `async () => await tools.${name}({})` }, {
+						toolCallId: name,
+						messages: [],
+						abortSignal: turn,
+					} as never) as ReturnType<Run>,
+			})
+		})
+	}
+
+	it('is its own run’s, when two overlap', async () => {
+		await inRuntime(async ({ run, given, release }) => {
+			const background = new AbortController()
+			const turn = new AbortController()
+			const first = run('holds', background.signal)
+			const second = run('also', turn.signal)
+			await vi.waitFor(() => expect(given.size).toBe(2))
+			turn.abort()
+			expect(given.get('holds')?.aborted).toBe(false)
+			expect(given.get('also')?.aborted).toBe(true)
+			release('holds')
+			release('also')
+			await Promise.all([first, second])
+		})
+	}, 30_000)
+
+	it('is no turn that ended, once an approval resumes it with another run in flight', async () => {
+		await inRuntime(async ({ run, approve, given, release }) => {
+			const first = new AbortController()
+			const paused = await run('asks', first.signal)
+			expect(paused.status).toBe('paused')
+			first.abort()
+			const other = new AbortController()
+			const running = run('holds', other.signal)
+			await vi.waitFor(() => expect(given.has('holds')).toBe(true))
+			await approve(paused.executionId)
+			other.abort()
+			expect(given.has('asks')).toBe(true)
+			expect(given.get('asks')?.aborted ?? false).toBe(false)
+			release('holds')
+			await running
+		})
+	}, 30_000)
 })
