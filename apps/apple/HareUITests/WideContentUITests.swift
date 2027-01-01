@@ -31,6 +31,9 @@ final class WideContentUITests: XCTestCase {
 		]
 		app.launch()
 		defer { app.terminate() }
+		#if os(macOS)
+			resizeWindow(of: app)
+		#endif
 		let send = element("chatSend", in: app)
 		XCTAssertTrue(send.waitForExistence(timeout: 20))
 		XCTAssertFalse(send.isEnabled, "There is nothing to send yet")
@@ -55,6 +58,9 @@ final class WideContentUITests: XCTestCase {
 		XCTAssertTrue(element("chatMoreMenu", in: app).waitForExistence(timeout: 20), "The chat should open")
 		let reply = app.staticTexts["I can post it once you approve."]
 		XCTAssertTrue(reply.waitForExistence(timeout: 10))
+		#if os(macOS)
+			resizeWindow(of: app)
+		#endif
 		#if os(iOS)
 			if arguments.isEmpty {
 				XCTAssertLessThan(reply.frame.height, 80, "This pass should run at the default text size")
@@ -77,7 +83,9 @@ final class WideContentUITests: XCTestCase {
 			}
 			try assertNothingRunsOffScreen(in: app, "chat, \(name) text, page \(page)")
 			#if os(macOS)
-				app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: 400)
+				// The sidebar scrolls too, so point at the conversation.
+				app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+					.scroll(byDeltaX: 0, deltaY: 400)
 			#else
 				let thread = app.windows.firstMatch
 				let start = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.25))
