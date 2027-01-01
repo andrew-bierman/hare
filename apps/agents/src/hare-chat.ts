@@ -716,6 +716,8 @@ export class HareChat extends VoiceThink<Env> {
 	readonly #subAgentStore = new HareSubAgentStore(this.sql.bind(this))
 	/** This turn's MCP tools, served by the member instance that owns them (a facet or an isolated run). */
 	#proxiedMcp: { descriptors: McpToolDescriptor[]; tools: ToolSet } = { descriptors: [], tools: {} }
+	/** The proxied owner's MCP server states, for an isolated run's unavailable-connector note. */
+	#proxiedMcpStatus: Array<Pick<McpServerStatus, 'name' | 'state' | 'error'>> = []
 	/** Loaded summaries of declared sub-agents for a top-level parent. */
 	#subAgents = new Map<string, SubAgentSummary>()
 	/** Cached OTLP tracing instance and its config key, recreated only when tracing settings change. */
@@ -3046,15 +3048,21 @@ export class HareChat extends VoiceThink<Env> {
 		def: AgentDefinition,
 	) {
 		this.#proxiedMcp = { descriptors: [], tools: {} }
+		this.#proxiedMcpStatus = []
 		if (def.mcp.servers.length === 0) return
 		try {
 			const stub = await this.#memberInstance({ agentId: owner.agentId, userId: owner.userId })
 			const client = stub as unknown as McpOwner
 			// A copy of the agent gets only the servers its parent had, not all the member instance has.
 			const allowed = new Set(def.mcp.servers.map((s) => s.name))
-			const descriptors = (await client.listMcpToolDescriptors(owner.orgId)).filter((d) =>
-				allowed.has(d.serverId),
-			)
+			const [raw, statuses] = await Promise.all([
+				client.listMcpToolDescriptors(owner.orgId),
+				this.#readSubAgentIdentity()
+					? Promise.resolve<Array<Pick<McpServerStatus, 'name' | 'state' | 'error'>>>([])
+					: client.listMcpServerStatuses(owner.orgId),
+			])
+			this.#proxiedMcpStatus = statuses
+			const descriptors = raw.filter((d) => allowed.has(d.serverId))
 			const tools = proxiedMcpTools({
 				descriptors,
 				call: (input) => client.callMcpTool(owner.orgId, input),
@@ -3062,6 +3070,11 @@ export class HareChat extends VoiceThink<Env> {
 			this.#proxiedMcp = { descriptors, tools }
 		} catch (error) {
 			console.error(`${owner.label} could not reach its MCP servers`, error)
+			this.#proxiedMcpStatus = def.mcp.servers.map(({ name }) => ({
+				name,
+				state: 'failed' as const,
+				error: null,
+			}))
 		}
 	}
 
@@ -3097,6 +3110,17 @@ export class HareChat extends VoiceThink<Env> {
 				inputSchema,
 				annotations,
 			}))
+	}
+
+	/**
+	 * For a sub-agent facet or isolated run, over Durable Object RPC only: this member instance's state
+	 * for each of the agent's configured servers. Deliberately not `@callable()`.
+	 */
+	async listMcpServerStatuses(
+		orgId: string,
+	): Promise<Array<Pick<McpServerStatus, 'name' | 'state' | 'error'>>> {
+		const { def } = await this.#loadForFacet(orgId)
+		return this.#mcpStatus(def).map(({ name, state, error }) => ({ name, state, error }))
 	}
 
 	/**
@@ -3585,7 +3609,7 @@ export class HareChat extends VoiceThink<Env> {
 		const approvalOf = this.#approvalResolver(def)
 		const available: ToolSet = {
 			...this.getTools(),
-			...this.mcp.getAITools(),
+			...this.#mcpToolSet(),
 			...this.#builtinTools(def),
 		}
 		const tools: ToolSet = {}
@@ -4629,8 +4653,10 @@ export class HareChat extends VoiceThink<Env> {
 		const turnInstructions = skillsPrompt
 			? `${tools.instructions ?? ctx.system}\n\n${skillsPrompt}`
 			: tools.instructions
-		// A proxied turn's servers are the member instance's, and their failures are reported there.
-		const mcpNote = proxyOwner ? null : mcpUnavailableNote(this.#mcpStatus(def))
+		// A facet's servers are its member instance's, and their failures are reported there.
+		const mcpNote = sub
+			? null
+			: mcpUnavailableNote(proxyOwner ? this.#proxiedMcpStatus : this.#mcpStatus(def))
 		const instructions = mcpNote
 			? `${turnInstructions ?? ctx.system}\n\n${mcpNote}`
 			: turnInstructions

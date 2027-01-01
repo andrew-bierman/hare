@@ -2,7 +2,7 @@
 // an OAuth callback cannot arrive, so the servers and their tokens stay on the sub-agent's own member
 // instance (`{agentId}.{userId}`), where the member signs in. The facet gets tool descriptions from that
 // instance and sends each call back to it; no token or sign-in URL ever crosses.
-import type { McpToolAnnotations } from '@hare/definition'
+import type { McpServerStatus, McpToolAnnotations } from '@hare/definition'
 import { jsonSchema, type ToolSet, tool } from 'ai'
 
 /** One tool of a connected server, as plain data that crosses Durable Object RPC. */
@@ -21,6 +21,9 @@ export interface McpToolDescriptor {
  */
 export interface McpOwner {
 	listMcpToolDescriptors(orgId: string): Promise<McpToolDescriptor[]>
+	listMcpServerStatuses(
+		orgId: string,
+	): Promise<Array<Pick<McpServerStatus, 'name' | 'state' | 'error'>>>
 	callMcpTool(
 		orgId: string,
 		input: { serverId: string; name: string; args: Record<string, unknown> },

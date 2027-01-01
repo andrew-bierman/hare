@@ -316,6 +316,86 @@ describe('a sub-agent with an OAuth MCP server', () => {
 		expect(secured.toolCalls.slice(before)).toEqual([])
 	}, 30_000)
 
+	it("lets an isolated run's sandboxed code call the member's signed-in server, under the tool policy", async () => {
+		const seedCodeAgent = (approval: 'always' | 'ask' | 'never') =>
+			seedAgent(
+				definition({
+					tools: { toolSearch: false, codeExecution: true, approval: { codeExecution: 'always' } },
+					mcp: { servers: [{ name: 'secure', url: secured.url, approval }] },
+				}),
+			)
+		const signInOwner = async (id: string) => {
+			const owner = await agent(id)
+			await signIn((await owner.connectMcpServer('secure')).authUrl)
+			await vi.waitFor(async () => expect((await owner.getMcpStatus())[0]?.state).toBe('ready'))
+		}
+		const code = `async () => (await tools.${TOOL}({})).content[0].text`
+		const runCode = (id: string, idempotencyKey: string) =>
+			exports.default.runAgent({
+				orgId: 'org-1',
+				agentId: id,
+				userId: 'user-1',
+				prompt: `${TOOL_CALL_PREFIX}execute:${JSON.stringify({ code })}`,
+				idempotencyKey,
+			})
+
+		const always = await seedCodeAgent('always')
+		await signInOwner(always)
+		const before = secured.toolCalls.length
+		expect(await runCode(always, 'isolated-code-always')).toMatchObject({
+			ok: true,
+			result: { status: 'completed', text: expect.stringContaining('secure_ping ok') },
+		})
+		expect(secured.toolCalls.slice(before)).toEqual(['secure_ping'])
+
+		const off = await seedCodeAgent('never')
+		await signInOwner(off)
+		const offBefore = secured.toolCalls.length
+		expect(await runCode(off, 'isolated-code-off')).toMatchObject({
+			ok: true,
+			result: { status: 'completed', text: expect.stringContaining('not found on tools') },
+		})
+		expect(secured.toolCalls.slice(offBefore)).toEqual([])
+
+		const ask = await seedCodeAgent('ask')
+		await signInOwner(ask)
+		const askBefore = secured.toolCalls.length
+		expect(await runCode(ask, 'isolated-code-ask')).toMatchObject({
+			ok: true,
+			result: { status: 'completed', text: expect.stringContaining('"status":"paused"') },
+		})
+		expect(secured.toolCalls.slice(askBefore)).toEqual([])
+	}, 30_000)
+
+	it('tells an isolated run about a server nobody has signed in to', async () => {
+		const id = await seedAgent(
+			definition({
+				tools: { toolSearch: false },
+				mcp: { servers: [{ name: 'secure', url: secured.url, approval: 'always' }] },
+			}),
+		)
+		const run = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: id,
+			userId: 'user-1',
+			prompt: 'hello',
+			idempotencyKey: 'isolated-mcp-unsigned',
+		})
+		expect(run).toMatchObject({ ok: true, result: { status: 'completed' } })
+		const isolated = await getAgentByName(
+			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
+			await agentRunInstanceName({
+				agentId: id,
+				userId: 'user-1',
+				idempotencyKey: 'isolated-mcp-unsigned',
+			}),
+		)
+		const { system, tools } = await isolated.lastTurnToolsForTest()
+		expect(tools).not.toContain(TOOL)
+		expect(system).toContain('## Connectors unavailable this turn')
+		expect(system).toContain('- secure: needs the user to sign in (Settings → Connectors)')
+	}, 30_000)
+
 	it('refuses a sign-in for an agent that is not one of the sub-agents', async () => {
 		const { parent } = await seedPair()
 		const stranger = await seedAgent(
