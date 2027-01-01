@@ -113,6 +113,26 @@ public extension View {
 	}
 }
 
+public extension View {
+	/// Gives every disclosure in a conversation the same quiet arrow and uncoloured title.
+	func hareDisclosureStyle() -> some View {
+		disclosureGroupStyle(.aiElements)
+	}
+}
+
+/// What a tool will do: labelled rows for simple arguments, with the exact JSON one tap away.
+public struct HareAIToolInput: View {
+	private let text: String
+
+	public init(text: String) {
+		self.text = text
+	}
+
+	public var body: some View {
+		AIToolInput(text).hareAIElementsTheme()
+	}
+}
+
 /// Maps `HareKit.UIPart.ToolPart.effectiveState` strings onto `AIElementsSwift.AIToolState`.
 public func hareToolState(for effectiveState: String) -> AIToolState {
 	switch effectiveState {

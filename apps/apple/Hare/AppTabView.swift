@@ -201,6 +201,9 @@ private struct AgentDestinationView: View {
 	let id: Agent.ID
 	@Environment(AppModel.self) private var model
 	@Environment(\.dismiss) private var dismiss
+	#if os(iOS)
+		@Environment(\.horizontalSizeClass) private var sizeClass
+	#endif
 
 	private var agent: Agent? { model.agents.first { $0.id == id } }
 
@@ -215,6 +218,10 @@ private struct AgentDestinationView: View {
 				ContentUnavailableView("Agent Not Found", systemImage: "person.crop.circle.badge.questionmark")
 			}
 		}
+		#if os(iOS)
+			// A phone gives the whole screen to the chat; the message field takes the tab bar's place.
+			.toolbarVisibility(sizeClass == .compact ? .hidden : .automatic, for: .tabBar)
+		#endif
 		.onChange(of: agent == nil) { _, isGone in
 			if isGone, !model.isLoadingAgents { dismiss() }
 		}
