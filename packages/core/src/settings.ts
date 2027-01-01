@@ -365,6 +365,8 @@ export async function saveAgentVersion(options: {
 	agentId: string
 	userId: string
 	definition: unknown
+	/** The latest version number the editor saw; a save based on an older one is a CONFLICT. */
+	expectedVersion?: number
 	hareHosts: readonly string[]
 }) {
 	const [existing, catalog, [last]] = await Promise.all([
@@ -375,6 +377,14 @@ export async function saveAgentVersion(options: {
 			.from(agentVersions)
 			.where(eq(agentVersions.agentId, options.agentId)),
 	])
+	// Saving after this check cannot race: another save takes `number` first and the insert below fails.
+	const latest = last?.number ?? 0
+	if (options.expectedVersion !== undefined && options.expectedVersion !== latest) {
+		throw new OperationError(
+			'CONFLICT',
+			`This agent is at version ${latest}, not ${options.expectedVersion}. Reload and try again.`,
+		)
+	}
 	const parsed = AgentDefinitionV1.safeParse(normalizeDefinitionInput(options.definition))
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0]
@@ -417,7 +427,7 @@ export async function saveAgentVersion(options: {
 		if (agentProblem) throw bad(agentProblem)
 	}
 
-	const number = (last?.number ?? 0) + 1
+	const number = latest + 1
 	const versionId = `agv_${crypto.randomUUID()}`
 	// The (agent, number) unique index makes a concurrent save fail here instead of writing a duplicate.
 	try {
@@ -585,6 +595,7 @@ export const saveAgentVersionOp = defineOperation({
 			agentId: input.agentId,
 			userId: ctx.principal.user.id,
 			definition: input.definition,
+			expectedVersion: input.expectedVersion,
 			hareHosts: ctx.hareHosts ?? [],
 		})
 	},

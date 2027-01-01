@@ -15,6 +15,9 @@ bun run --cwd apps/cli build            # writes dist/hare.js, one file that run
 | `hare whoami` | Who is signed in, and where. |
 | `hare agents` | List your agents. |
 | `hare run <agent> [prompt…]` | Give an agent (by name or id) a prompt and print its reply. |
+| `hare pull <agent> [file]` | Save an agent's definition as a JSON file. |
+| `hare diff <file>` | Show what pushing the file would change. `--check` fails if anything would. |
+| `hare push <file>` | Save the file as the agent's new version. |
 | `hare workflow …` | `start`, `list`, `show`, `approve`, `reject` and `cancel` runs. `--wait` follows one. |
 | `hare ops [words…]` | List every operation. |
 | `hare call <operation>` | Run any operation. `--help` shows its fields. |
@@ -25,6 +28,26 @@ hare workflow start Reporter nightly --wait
 hare call setAgentPaused --agent-id agent_123 --paused
 hare call saveAgentVersion --agent-id agent_123 --args @version.json
 ```
+
+## Agents as code
+
+Keep an agent's definition in git, review changes to it, and save them from a terminal or CI:
+
+```sh
+hare pull Reviewer agents/reviewer.json   # writes the agent's id, version and definition
+$EDITOR agents/reviewer.json
+hare diff agents/reviewer.json            # only the settings that differ
+hare push agents/reviewer.json            # saves a new version and updates the file
+```
+
+`hare push` refuses to replace a version you have not seen: if someone saved the agent after you pulled,
+it stops and names both versions. The server checks again as it saves (`expectedVersion` on
+`saveAgentVersion`), so two pushes at once cannot overwrite each other. `--force` saves over newer
+versions, which a CI job needs when git is the source of truth, because the version in the committed file
+is then an older one. A push that changes nothing saves nothing.
+
+The file holds the whole definition: a setting you delete goes back to its default. To copy an agent to
+another organization, use `hare call exportAgent` and `hare call importAgent`.
 
 ## How it works
 

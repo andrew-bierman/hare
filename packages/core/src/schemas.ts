@@ -23,11 +23,20 @@ export const AgentIdInput = z.object({ agentId: z.string().min(1) })
 export type AgentIdInput = z.infer<typeof AgentIdInput>
 
 /** Body for saving an agent version (`agentId` comes from the route path). */
-export const SaveAgentBodyInput = z.object({ definition: z.unknown() })
+export const SaveAgentBodyInput = z.object({
+	definition: z.unknown(),
+	/** The `versionNumber` the edit started from. The save is refused when the agent has moved on. */
+	expectedVersion: z
+		.number()
+		.int()
+		.min(1)
+		.optional()
+		.describe('Refuse the save unless this is still the latest version number'),
+})
 export type SaveAgentBodyInput = z.infer<typeof SaveAgentBodyInput>
 
 /** Save takes the whole definition; the server parses it with `AgentDefinitionV1` and checks the catalog. */
-export const SaveAgentInput = z.object({ agentId: z.string().min(1), definition: z.unknown() })
+export const SaveAgentInput = SaveAgentBodyInput.extend({ agentId: z.string().min(1) })
 export type SaveAgentInput = z.infer<typeof SaveAgentInput>
 
 export const ListAgentVersionsQuery = z.object({

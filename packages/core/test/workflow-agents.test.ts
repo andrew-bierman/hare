@@ -94,8 +94,8 @@ async function seedOrg() {
 		})
 		return agentId
 	}
-	const save = (agentId: string, definition: unknown) =>
-		invoke(saveAgentVersionOp, deps, principal, { agentId, definition }, orgId)
+	const save = (agentId: string, definition: unknown, expectedVersion?: number) =>
+		invoke(saveAgentVersionOp, deps, principal, { agentId, definition, expectedVersion }, orgId)
 	return { orgId, principal, addAgent, save }
 }
 
@@ -165,6 +165,31 @@ describe('workflow step agents on save', () => {
 		await expect(org.save(id, flow({ ...step('a'), needs: ['gone'] }))).rejects.toThrow(
 			'workflows.0.steps.0.needs.0: No step has the id "gone"',
 		)
+	})
+})
+
+describe('saving against an expected version', () => {
+	it('refuses an edit that started from an older version, and keeps the newer one', async () => {
+		const org = await seedOrg()
+		const id = await org.addAgent('Runner')
+		const edit = (instructions: string) => ({ ...base, instructions })
+		expect((await org.save(id, edit('First.'), 1)).versionNumber).toBe(2)
+		await expect(org.save(id, edit('Stale.'), 1)).rejects.toMatchObject({
+			status: 'CONFLICT',
+			message: 'This agent is at version 2, not 1. Reload and try again.',
+		})
+		expect((await activeDefinition(id)).instructions).toBe('First.')
+		expect((await org.save(id, edit('No expectation.'))).versionNumber).toBe(3)
+	})
+
+	it('lets only one of two saves from the same version through', async () => {
+		const org = await seedOrg()
+		const id = await org.addAgent('Runner')
+		const saves = await Promise.allSettled([org.save(id, base, 1), org.save(id, base, 1)])
+		expect(saves.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+		expect(saves.find(({ status }) => status === 'rejected')).toMatchObject({
+			reason: { status: 'CONFLICT' },
+		})
 	})
 })
 

@@ -296,11 +296,8 @@ export function createApi(deps: ApiDeps) {
 		hasBody: true,
 		bodySchema: SaveAgentBodyInput,
 		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
 			agentId: params.agentId,
-			definition:
-				body && typeof body === 'object' && 'definition' in body
-					? (body as { definition: unknown }).definition
-					: undefined,
 		}),
 	})
 	const listVersions = opRoute(deps, listAgentVersionsOp, {
