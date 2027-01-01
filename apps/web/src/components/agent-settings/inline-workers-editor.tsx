@@ -338,7 +338,7 @@ function InlineWorkerCard({
 						}}
 					/>
 					<FieldDescription>
-						Optional, 1–20. Empty uses this agent's limit of {parent.maxConcurrent}.
+						Optional, 1–20. Can only lower this agent's limit of {parent.maxConcurrent}.
 					</FieldDescription>
 				</Field>
 			</div>
@@ -387,9 +387,8 @@ function InlineWorkerCard({
 					</div>
 				)}
 				<FieldDescription>
-					Inline workers do not get apps (MCP servers), memory, or reminders. Each worker shares
-					this agent's limit of {parent.maxConcurrent} sub-agent runs at once unless it sets its
-					own.
+					Inline workers do not get apps (MCP servers), memory, or reminders. They share this
+					agent's limit of {parent.maxConcurrent} sub-agent runs at once.
 				</FieldDescription>
 			</Field>
 		</Item>

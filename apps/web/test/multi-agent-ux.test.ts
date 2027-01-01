@@ -293,6 +293,8 @@ describe('inline worker helpers', () => {
 		expect(html).toContain('Max concurrent runs')
 		expect(html).toContain('value="3"')
 		expect(html).toContain('placeholder="5 (agent limit)"')
+		expect(html).toContain('Can only lower this agent')
+		expect(html).toContain('They share this agent')
 	})
 })
 

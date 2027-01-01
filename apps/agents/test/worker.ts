@@ -29,6 +29,7 @@ import {
 	STUB_REPLY,
 	STUB_SUMMARY,
 	TOOL_CALL_PREFIX,
+	TOOL_CALLS_PREFIX,
 	TOOL_LOOP_WORD,
 	WEB_SEARCH_LOOP_WORD,
 	WHICH_MODEL,
@@ -375,6 +376,32 @@ function stubModel(
 
 			const text = textOf(last)
 			streamPrompts.push(text)
+			if (text.startsWith(TOOL_CALLS_PREFIX)) {
+				const calls = JSON.parse(text.slice(TOOL_CALLS_PREFIX.length)) as Array<{
+					name: string
+					input: unknown
+				}>
+				const stream = new ReadableStream({
+					start(controller) {
+						controller.enqueue({ type: 'stream-start', warnings: [] })
+						for (const call of calls)
+							controller.enqueue({
+								type: 'tool-call',
+								toolCallId: `tc-${crypto.randomUUID()}`,
+								toolName: call.name,
+								input: JSON.stringify(call.input),
+							})
+						controller.enqueue({
+							type: 'finish',
+							finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+							usage: usage(10),
+							providerMetadata: finishMetadata(),
+						})
+						controller.close()
+					},
+				})
+				return Promise.resolve({ stream })
+			}
 			const failsAfterTool = text.startsWith(FAIL_AFTER_TOOL_PREFIX)
 			if (text.startsWith(TOOL_CALL_PREFIX) || failsAfterTool) {
 				const rest = failsAfterTool ? 'huge_tool:{}' : text.slice(TOOL_CALL_PREFIX.length)
