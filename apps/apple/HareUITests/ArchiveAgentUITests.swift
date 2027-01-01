@@ -11,8 +11,10 @@ final class ArchiveAgentUITests: XCTestCase {
 		app.buttons["New Agent"].firstMatch.tap()
 		let name = app.textFields["newAgentName"]
 		XCTAssertTrue(name.waitForExistence(timeout: 8))
-		name.tap()
-		name.typeText("Throwaway")
+		// The field starts with the template's name: tap at its end and clear it.
+		name.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+		let prefilled = (name.value as? String)?.count ?? 0
+		name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: prefilled) + "Throwaway")
 		let create = app.buttons["Create"].firstMatch
 		XCTAssertTrue(create.waitForExistence(timeout: 5))
 		create.tap()
