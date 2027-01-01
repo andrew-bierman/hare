@@ -2276,6 +2276,15 @@ describe('client protocol fixtures', () => {
 			user(`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'helper', tasks: ['hi'] })}`),
 		])
 		await done(frames, id)
+		// In a chat the run is in the background: its result starts a turn of its own, which nobody asked for
+		// by request. Record it whole, so the frames do not depend on when the socket closes.
+		await vi.waitFor(
+			() =>
+				expect(
+					frames.some((f) => f.type === 'cf_agent_use_chat_response' && f.id !== id && f.done),
+				).toBe(true),
+			{ timeout: 10_000 },
+		)
 		ws.close()
 		await record('sub-agent', log)
 	})
