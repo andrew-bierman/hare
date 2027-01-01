@@ -1,4 +1,4 @@
-import { type Tool, tool } from 'ai'
+import { tool } from 'ai'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
