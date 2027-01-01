@@ -431,6 +431,7 @@ private struct ChatThread: View {
 					.scrollPosition($scrollPosition)
 					.scrollDismissesKeyboard(.interactively)
 					.hareDisclosureStyle()
+					.hareFadedBottomEdge()
 					.onScrollPhaseChange { _, phase, _ in
 						scrollPolicy.scrollPhaseChanged(
 							isUserScrolling: phase == .tracking || phase == .interacting || phase == .decelerating)

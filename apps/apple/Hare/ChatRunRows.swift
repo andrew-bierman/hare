@@ -26,7 +26,7 @@ struct BackgroundRunRow: View, Equatable {
 							.foregroundStyle(badgeTone.foregroundColor)
 							.accessibilityHidden(true)
 					}
-					Text(UIPart.toolTitle(run.toolName))
+					Text(UIPart.toolHeading(run.toolName))
 						.font(HareTypography.subheadline.weight(.medium))
 					HareBadge(statusLabel, tone: badgeTone)
 					elapsedLabel
