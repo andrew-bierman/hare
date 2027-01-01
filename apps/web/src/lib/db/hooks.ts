@@ -15,10 +15,15 @@ export function useHareDb(): HareDb {
 export function useAgentsLive(orgId: string) {
 	const db = useHareDb()
 	const agents = db.agents(orgId)
-	return useLiveQuery((q) => {
+	const live = useLiveQuery((q) => {
 		if (!orgId) return undefined
-		return q.from({ agent: agents })
+		return q.from({ agent: agents }).orderBy(({ agent }) => agent.createdAt, 'desc')
 	})
+	// On the server (and during hydration) the collection has not synced yet; return no
+	// snapshot data so callers fall back to the loader's newest-first query cache instead
+	// of rendering `[]`.
+	if (!live.isReady) return { ...live, data: undefined }
+	return live
 }
 
 /** Reactive list of organizations for the current user. */
