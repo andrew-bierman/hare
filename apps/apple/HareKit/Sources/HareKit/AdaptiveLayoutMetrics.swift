@@ -39,8 +39,7 @@ public struct AdaptiveLayoutMetrics: Equatable, Sendable {
 	public let usesSplitLayout: Bool
 
 	/// The horizontal safe-area padding that keeps a `List` or `Form`'s content in the readable measure while
-	/// the list, and its background, fill `width`. The platform's own row margins apply inside it, so rows are
-	/// as wide as in a list framed to the readable width. Zero when `width` is not wider than that.
+	/// the list, and its background, fill `width`. The platform's own row margins apply inside it. Zero when `width` is not wider than that.
 	public static func readablePadding(forWidth width: CGFloat) -> CGFloat {
 		guard width.isFinite else { return 0 }
 		return max(0, (width - defaultReadableWidth) / 2)
