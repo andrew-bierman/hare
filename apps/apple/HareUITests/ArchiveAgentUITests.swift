@@ -7,6 +7,9 @@ final class ArchiveAgentUITests: XCTestCase {
 	func testArchiveFindRestoreThenDelete() throws {
 		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
 		defer { app.terminate() }
+		XCTAssertTrue(
+			app.buttons["More actions for Assistant"].waitForExistence(timeout: 8), "Home should offer the same button")
+		attachScreenshot("00-home", of: app, in: self)
 		openAgentsTab(in: app)
 		app.buttons["New Agent"].firstMatch.tap()
 		let name = app.textFields["newAgentName"]
