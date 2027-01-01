@@ -344,8 +344,12 @@ struct AgentSettingsView: View {
 			}
 			.disabled(isArchiving)
 			.accessibilityIdentifier("settingsArchiveAgent")
-			Button("Delete agent", systemImage: "trash", role: .destructive) {
+			Button(role: .destructive) {
 				confirmsDelete = true
+			} label: {
+				// A form tints the icon with the accent colour; it should be as red as the words.
+				Label("Delete agent", systemImage: "trash")
+					.foregroundStyle(.red)
 			}
 			.disabled(isDeleting)
 			.accessibilityIdentifier("settingsDeleteAgent")
