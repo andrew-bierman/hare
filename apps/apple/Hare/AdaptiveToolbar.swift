@@ -35,6 +35,20 @@ struct PinnedTrailingToolbarItem<Content: View>: ToolbarContent {
 }
 
 extension ToolbarContent {
+	/// Shows a title as plain text. macOS 26 otherwise draws the glass it gives buttons behind it.
+	@ToolbarContentBuilder
+	func plainTitleBackground() -> some ToolbarContent {
+		#if os(macOS) && compiler(>=6.2)
+			if #available(macOS 26.0, *) {
+				self.sharedBackgroundVisibility(.hidden)
+			} else {
+				self
+			}
+		#else
+			self
+		#endif
+	}
+
 	/// Hints to iOS 27+ adaptive toolbars which items stay visible longest and which overflow first.
 	@ToolbarContentBuilder
 	func duoVisibilityPriority(_ priority: DuoToolbarPriority) -> some ToolbarContent {

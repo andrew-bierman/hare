@@ -566,6 +566,7 @@ private struct ChatThread: View {
 						.lineLimit(1)
 				}
 			}
+			.plainTitleBackground()
 			if session.status != .connected {
 				ToolbarItem {
 					if session.status == .reconnecting {
