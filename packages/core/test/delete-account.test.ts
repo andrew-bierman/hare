@@ -829,6 +829,20 @@ describe('what deleting an account leaves', () => {
 			expect(result.appleAccessRemains).toBe(true)
 		})
 
+		it('finishes the deletion when the Apple tokens cannot be read', async () => {
+			const u = await appleUser({ app: 'app-token' })
+			const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+			await env.DB.exec('alter table apple_tokens rename column client to client_away')
+			try {
+				const result = await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+				expect(result).toMatchObject({ ok: true, appleAccessRemains: true })
+				expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+			} finally {
+				await env.DB.exec('alter table apple_tokens rename column client_away to client')
+				logged.mockRestore()
+			}
+		})
+
 		it('does not revoke when the deletion itself fails', async () => {
 			const u = await appleUser({ app: 'app-token' })
 			const orgId = await seedOrg('Personal', u.id)

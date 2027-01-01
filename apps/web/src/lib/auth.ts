@@ -479,6 +479,8 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 			}
 		} catch (error) {
 			logAppleFailure('Could not revoke the Apple tokens of an unlinked sign-in', error)
+			// It may not have been saved, so this is the last chance. Apple accepts a second request.
+			if (refreshToken) await revokeAppleTokens(env, [{ client: 'web', refreshToken }])
 		}
 	}
 

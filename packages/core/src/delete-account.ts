@@ -23,7 +23,9 @@ import {
 	listedInstances,
 	listForDestruction,
 	organizationThreads,
+	retryTransient,
 	userThreads,
+	describeError,
 } from '@hare/data'
 import {
 	account,
@@ -330,7 +332,13 @@ export const deleteAccountOp = defineOperation({
 			const closing = await organizationsOf(db, userId)
 			for (const organizationId of closing) await deleteAgents(db, { organizationId, userId })
 			await destroyListed(ctx, { userId, organizationIds: [...organizationIds, ...closing] })
-			appleAccess = await appleAccessOf(db, userId)
+			appleAccess = await retryTransient(() => appleAccessOf(db, userId)).catch(
+				(error: unknown) => {
+					// Their agents are gone already, so go on, and have them end whatever access there is.
+					console.error('Could not read Apple access', JSON.stringify(describeError(error)))
+					return [{ client: 'app' as const, refreshToken: null }]
+				},
+			)
 			await db.batch([
 				db
 					.delete(verification)
