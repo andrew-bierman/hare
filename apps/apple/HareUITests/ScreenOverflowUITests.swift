@@ -65,7 +65,9 @@ final class ScreenOverflowUITests: XCTestCase {
 		app = XCUIApplication()
 		app.launchArguments = HareUITestSupport.signedInArguments + Self.stubs + arguments + chat + ["-HareShowSettings", "YES"]
 		app.launch()
-		XCTAssertTrue(app.staticTexts["Identity"].firstMatch.waitForExistence(timeout: 20), "Agent settings should open")
+		// A Mac does not find a form's headings by subscript.
+		let heading = app.staticTexts.matching(NSPredicate(format: "label == 'Identity'")).firstMatch
+		XCTAssertTrue(heading.waitForExistence(timeout: 20), "Agent settings should open")
 		try check("settings", name, pages: pages + 1, in: app)
 		app.terminate()
 
@@ -84,6 +86,9 @@ final class ScreenOverflowUITests: XCTestCase {
 
 	@MainActor
 	private func check(_ screen: String, _ name: String, pages: Int, in app: XCUIApplication) throws {
+		#if os(macOS)
+			if screen != "apps" { resizeWindow(of: app) }  // A sheet covers the title bar.
+		#endif
 		for page in 0..<pages {
 			RunLoop.current.run(until: Date().addingTimeInterval(0.5))
 			attachScreenshot("\(screen)-\(name)-\(page)", of: app, in: self)
