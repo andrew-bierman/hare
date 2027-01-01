@@ -14,6 +14,9 @@
 		"GITHUB_CLIENT_ID": "Ov23liI0fQGoxTDwT68B",
 		// Public bundle identifier of the native Apple app (PRODUCT_BUNDLE_IDENTIFIER in Hare.xcodeproj).
 		"APPLE_APP_BUNDLE_IDENTIFIER": "com.biermancollective.hare",
+		// Public Apple Developer team id (DEVELOPMENT_TEAM in Hare.xcodeproj). With the APPLE_KEY_ID and
+		// APPLE_PRIVATE_KEY secrets it signs the requests that revoke Apple tokens on account deletion.
+		"APPLE_TEAM_ID": "666HGMV2LU",
 		// Sign-up is closed until billing lands: numeric GitHub user ids that may sign in (andrew-bierman).
 		"HARE_ALLOWED_GITHUB_IDS": "94939237",
 		// Set to "true" at launch to open GitHub sign-up and show the pricing section on /.

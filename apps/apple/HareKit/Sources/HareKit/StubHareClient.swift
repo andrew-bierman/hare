@@ -34,6 +34,7 @@ public actor StubHareClient: HareClient {
 			updatedAt: "2026-12-10T10:00:00.000Z"),
 	]
 	private let deleteAccountFails: Bool
+	private let appleAccessRemains: Bool
 
 	// Actor-isolated state shared across StubHareClient extensions.
 	let stubTimestamp = "2026-12-28T00:00:00.000Z"
@@ -141,7 +142,7 @@ public actor StubHareClient: HareClient {
 	]
 
 	public init(
-		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false,
+		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false, appleAccessRemains: Bool = false,
 		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty, firstReplyFails: Bool = false,
 		thread: [UIMessage] = [], initialFrames: [JSONValue] = [], mascot: PersonaMascot? = nil
 	) {
@@ -149,6 +150,7 @@ public actor StubHareClient: HareClient {
 		self.signedIn = signedIn
 		self.schema = schema
 		self.deleteAccountFails = deleteAccountFails
+		self.appleAccessRemains = appleAccessRemains
 		self.mcpServers = mcpServers
 		stubActivity = activity
 		self.firstReplyFails = firstReplyFails
@@ -163,11 +165,12 @@ public actor StubHareClient: HareClient {
 	public func signInWithApple(_ credential: AppleSignInCredential) async throws { signedIn = true }
 	public func signOut() async { signedIn = false }
 
-	public func deleteAccount() async throws {
+	public func deleteAccount() async throws -> Bool {
 		if deleteAccountFails {
 			throw APIError.server(status: 500, error: "INTERNAL", message: "Could not delete your account.")
 		}
 		signedIn = false
+		return appleAccessRemains
 	}
 
 	public func orgs() async throws -> [Org] {

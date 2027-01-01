@@ -5562,6 +5562,11 @@ export class HareChat extends VoiceThink<Env> {
 		return this.#workflowRuns.cancel(runId)
 	}
 
+	/** Before this instance is destroyed: see `MemberWorkflowRuns.endAll`. */
+	async endWorkflowRuns() {
+		return this.#workflowRuns.endAll()
+	}
+
 	async decideWorkflowApproval(input: Parameters<MemberWorkflowRuns['decide']>[0]) {
 		return this.#workflowRuns.decide(input)
 	}

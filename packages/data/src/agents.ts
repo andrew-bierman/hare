@@ -208,6 +208,20 @@ export async function catalogEfforts(db: Db, ids: readonly string[]) {
 	}))
 }
 
+/** Whether the agent still exists and the user belongs to its organization. */
+export async function isAgentMember(
+	db: Db,
+	input: { agentId: string; userId: string },
+): Promise<boolean> {
+	const [row] = await db
+		.select({ id: agents.id })
+		.from(agents)
+		.innerJoin(member, eq(member.organizationId, agents.organizationId))
+		.where(and(eq(agents.id, input.agentId), eq(member.userId, input.userId)))
+		.limit(1)
+	return Boolean(row)
+}
+
 /** The user's role in the organization, or null when not a member. */
 export async function memberRoleForOrg(
 	db: Db,

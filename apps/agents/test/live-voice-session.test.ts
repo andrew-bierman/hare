@@ -475,4 +475,51 @@ describe('LiveVoiceSession', () => {
 		expect(upstream.sent.at(-1)).toContain('the result')
 		session.close()
 	})
+
+	it('does not save a reply that only passes on a notice, and saves the next one', async () => {
+		const upstream = new FakeWebSocket()
+		const { connection, json } = makeConnection()
+		const commits: string[] = []
+		const session = new LiveVoiceSession({
+			api: 'google-live',
+			model: 'gemini-live-1',
+			speaker: 'Aoede',
+			instructions: 'Be brief.',
+			leg: { kind: 'byok', provider: 'google', apiKey: 'AIza-secret' },
+			connection,
+			tools: [],
+			onTranscriptCommit: (role, text) => commits.push(`${role}: ${text}`),
+			onToolCall: async () => ({}),
+			connect: async () => upstream as unknown as WebSocket,
+		})
+		await vi.waitFor(() => expect(upstream.sent.length).toBe(1))
+		const server = (payload: unknown) => upstream.emit('message', { data: JSON.stringify(payload) })
+		const reply = (text: string) => {
+			server({ serverContent: { outputTranscription: { text } } })
+			server({ serverContent: { turnComplete: true } })
+		}
+		server({ setupComplete: {} })
+
+		session.sendProgress('still running')
+		reply('Still on it.')
+		session.sendText('the result')
+		reply('The answer is 42.')
+		// Still shown to the caller as it is said.
+		expect(json).toContainEqual({ type: 'transcript_end', text: 'Still on it.' })
+		expect(commits).toEqual([])
+
+		server({ serverContent: { inputTranscription: { text: 'Thanks.' } } })
+		reply('You are welcome.')
+		// The caller spoke before the notice was answered, so the reply is to them.
+		session.sendProgress('still running')
+		server({ serverContent: { inputTranscription: { text: 'Are you done?' } } })
+		reply('Not yet.')
+		expect(commits).toEqual([
+			'user: Thanks.',
+			'assistant: You are welcome.',
+			'user: Are you done?',
+			'assistant: Not yet.',
+		])
+		session.close()
+	})
 })

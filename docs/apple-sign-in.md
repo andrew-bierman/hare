@@ -35,18 +35,24 @@ cd apps/web
 bunx wrangler secret put APPLE_CLIENT_SECRET
 
 # Or provide the generation inputs instead (the Worker signs the client secret from the .p8 key):
-bunx wrangler secret put APPLE_TEAM_ID
 bunx wrangler secret put APPLE_KEY_ID
 bunx wrangler secret put APPLE_PRIVATE_KEY < /path/to/AuthKey_<KEY_ID>.p8
 ```
 
-`APPLE_CLIENT_ID` and `APPLE_APP_BUNDLE_IDENTIFIER` are identifiers, not secrets: list them as Worker
+`APPLE_CLIENT_ID`, `APPLE_TEAM_ID` and `APPLE_APP_BUNDLE_IDENTIFIER` are identifiers, not secrets: list them as Worker
 `vars` in `apps/web/wrangler.jsonc` (with `.dev.vars` overrides for local dev). Use either
 `APPLE_CLIENT_SECRET` or `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY`.
 
 **Native only.** With just `APPLE_APP_BUNDLE_IDENTIFIER` set (the default in `wrangler.jsonc`), the
 native app can sign in with Apple, because its identity token needs no client secret. The web sign-in
-page offers Apple only when the client ID and secret are set too. Apple asks apps that offer Sign in
-with Apple to revoke the user's tokens on account deletion, which needs the `.p8` key.
+page offers Apple only when the client ID and secret are set too.
+
+**Account deletion.** Apple asks apps to revoke the user's tokens when an account is deleted. That needs
+`APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` even when sign-in is native only: a static `APPLE_CLIENT_SECRET`
+works for the Services ID alone. The app sends Apple's authorization code with each sign-in, `hare-web`
+trades it for a refresh token (`apple_tokens`), and deleting the account revokes that and the website's
+token. Revoking comes last and never stops a deletion. When Apple does not confirm it, or there is no token
+(no key yet, or the last app sign-in was before the key was set), the person is told how to remove Hare from
+their Apple Account.
 
 **Optional provider.** Remove `APPLE_APP_BUNDLE_IDENTIFIER` as well to keep sign-in GitHub-only.

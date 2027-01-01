@@ -9,6 +9,7 @@ import { createDb } from '@hare/data'
 import { isSelfHosted, parseHareMode } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { type AppleConfigEnv, isAppleConfigured } from './apple-config'
+import { type AppleTokenEnv, revokeAppleTokens } from './apple-tokens'
 import { isLaunched } from './auth'
 import { getAuth } from './auth-guards'
 import { emailSignInStatus, writeEmailSignInSwitch } from './email-sign-in'
@@ -17,7 +18,7 @@ import { signConnectToken } from './connect-token'
 import { agentFilesViaBinding } from './files.server'
 import { readMcpConnectionsViaBinding } from './mcp-connections.server'
 import { runAgentViaBinding } from './run-agent.server'
-import { destroyAgentInstancesViaBinding } from './delete-agent.server'
+import { destroyAgentInstancesViaBinding, destroyInstancesViaBinding } from './delete-agent.server'
 import { workflowsViaBinding } from './workflows.server'
 
 const STATUS_MAP: Partial<Record<number, OperationErrorStatus>> = {
@@ -88,6 +89,8 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 		getOpenApiSpec: getHareOpenApiSpec,
 		runAgent: runAgentViaBinding,
 		destroyAgentInstances: destroyAgentInstancesViaBinding,
+		destroyInstances: destroyInstancesViaBinding,
+		revokeAppleTokens: (tokens) => revokeAppleTokens(env as unknown as AppleTokenEnv, tokens),
 		files: agentFilesViaBinding,
 		readMcpConnections: readMcpConnectionsViaBinding,
 		workflows: workflowsViaBinding,

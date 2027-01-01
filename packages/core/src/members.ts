@@ -1,7 +1,7 @@
 // Org members and invite-by-link operations over @hare/data (no Better Auth dependency).
 // Invite links are not tied to an email address, so createInviteLink stores a synthetic placeholder
 // email and acceptInvite claims the invitation and inserts the member row in one transaction.
-import type { Db } from '@hare/data'
+import { type Db, listMemberThreads } from '@hare/data'
 import { invitation, member, organization, user } from '@hare/data/auth-schema'
 import { and, asc, desc, eq, exists, gt, inArray, like, ne, notExists, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
@@ -513,7 +513,8 @@ export const removeMemberOp = defineOperation({
 		// mapping in the API contract so Apple/Web show the same human message.
 		if (org.role !== 'owner' && target.role === 'owner')
 			throw new OperationError('FORBIDDEN', 'Only another owner can remove an owner.')
-		const [removedRows] = await ctx.db.batch([
+		const [, removedRows] = await ctx.db.batch([
+			listMemberThreads(ctx.db, { organizationId: org.id, userId: target.userId }),
 			ctx.db
 				.delete(member)
 				.where(and(eq(member.id, target.id), eq(member.organizationId, org.id)))
@@ -555,7 +556,8 @@ export const leaveOrganizationOp = defineOperation({
 				),
 			)
 		// The exists check runs with the delete, and successor promotion runs atomically in the same batch.
-		const [removedRows] = await ctx.db.batch([
+		const [, removedRows] = await ctx.db.batch([
+			listMemberThreads(ctx.db, { organizationId: org.id, userId: ctx.principal.user.id }),
 			ctx.db
 				.delete(member)
 				.where(

@@ -9,19 +9,31 @@ import {
 	oauthClient,
 	oauthConsent,
 	oauthRefreshToken,
+	invitation,
 	organization,
 	session,
 	user,
+	verification,
 } from '@hare/data/auth-schema'
 import {
+	agentInstances,
+	agentMcpServerSecrets,
 	agents,
+	agentSkills,
+	agentVersions,
+	agentWebhookEndpoints,
+	appleTokens,
+	contentReports,
 	ledgerEntries,
+	notificationPreferences,
 	orgBilling,
 	orgProviderKeys,
+	pushDevices,
+	pushSubscriptions,
 	reconcileRuns,
 } from '@hare/data/schema'
-import { eq } from 'drizzle-orm'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { eq, inArray } from 'drizzle-orm'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
 	createApi,
 	DeleteAccountOutput,
@@ -29,6 +41,7 @@ import {
 	invoke,
 	operations,
 	type Principal,
+	removeMemberOp,
 } from '../src'
 
 const db = createDb(env.DB)
@@ -145,6 +158,16 @@ async function seedCredentials(userId: string, sessionId = `session-${tag()}`) {
 	return sessionId
 }
 
+/** What hare-agents does: destroys the instances and takes them off the list. */
+const destroyed: string[] = []
+const destroyInstances = async ({ names }: { names: string[] }) => {
+	destroyed.push(...names)
+	await db.delete(agentInstances).where(inArray(agentInstances.name, names))
+	return { destroyed: names.length }
+}
+const deps = { db, destroyInstances }
+const sorted = (names: string[]) => [...names].sort()
+
 const countFor = async <T>(table: T, where: unknown) => {
 	const rows = await db
 		.select()
@@ -189,11 +212,12 @@ describe('deleteAccount operation', () => {
 		})
 		await seedCredentials(u.id)
 
-		const result = await invoke(deleteAccountOp, { db }, principalOf(u), undefined)
+		const result = await invoke(deleteAccountOp, deps, principalOf(u), undefined)
 		expect(DeleteAccountOutput.parse(result)).toEqual({
 			ok: true,
 			deletedOrganizations: [orgId],
 			retainedOrganizations: [],
+			appleAccessRemains: false,
 		})
 
 		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
@@ -232,11 +256,12 @@ describe('deleteAccount operation', () => {
 		await seedCredentials(leaving.id)
 		const stayingSessionId = await seedCredentials(staying.id)
 
-		const result = await invoke(deleteAccountOp, { db }, principalOf(leaving), undefined)
+		const result = await invoke(deleteAccountOp, deps, principalOf(leaving), undefined)
 		expect(result).toEqual({
 			ok: true,
 			deletedOrganizations: [],
 			retainedOrganizations: [orgId],
+			appleAccessRemains: false,
 		})
 
 		// User and credentials are gone; the shared org, its agent, and the other member remain.
@@ -275,7 +300,7 @@ describe('deleteAccount operation', () => {
 		const orgId = await seedOrg('Shared', leaving.id)
 		const older = await addMember(orgId, 'member', 1000)
 		const admin = await addMember(orgId, 'admin', 2000)
-		await invoke(deleteAccountOp, { db }, principalOf(leaving), undefined)
+		await invoke(deleteAccountOp, deps, principalOf(leaving), undefined)
 		expect(await rolesIn(orgId)).toEqual(
 			new Map([
 				[older.id, 'member'],
@@ -284,7 +309,7 @@ describe('deleteAccount operation', () => {
 		)
 
 		const second = await addMember(orgId, 'owner', 3000)
-		await invoke(deleteAccountOp, { db }, principalOf(second), undefined)
+		await invoke(deleteAccountOp, deps, principalOf(second), undefined)
 		expect((await rolesIn(orgId)).get(older.id)).toBe('member')
 		const [billing] = await db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId))
 		expect(billing?.status).toBe('active')
@@ -296,7 +321,7 @@ describe('deleteAccount operation', () => {
 		const second = await addMember(orgId, 'owner', 1000)
 		const staying = await addMember(orgId, 'member', 2000)
 		await Promise.all(
-			[first, second].map((u) => invoke(deleteAccountOp, { db }, principalOf(u), undefined)),
+			[first, second].map((u) => invoke(deleteAccountOp, deps, principalOf(u), undefined)),
 		)
 		expect(await rolesIn(orgId)).toEqual(new Map([[staying.id, 'owner']]))
 	})
@@ -325,11 +350,12 @@ describe('deleteAccount operation', () => {
 			last4: '1234',
 		})
 
-		const result = await invoke(deleteAccountOp, { db }, principalOf(u), undefined)
+		const result = await invoke(deleteAccountOp, deps, principalOf(u), undefined)
 		expect(result).toEqual({
 			ok: true,
 			deletedOrganizations: [],
 			retainedOrganizations: [orgId],
+			appleAccessRemains: false,
 		})
 
 		// Nobody is left to stop its agents, so it can no longer spend credits or the stored key.
@@ -358,13 +384,544 @@ describe('deleteAccount operation', () => {
 	})
 })
 
+/** An agent with one of everything that hangs off it. */
+async function seedFullAgent(orgId: string, createdBy: string) {
+	const id = `agent-${tag()}`
+	await db
+		.insert(agents)
+		.values({ id, organizationId: orgId, name: 'Scout', templateId: 'assistant', createdBy })
+	await db
+		.insert(agentVersions)
+		.values({ id: `agv-${id}`, agentId: id, number: 1, definition: { name: 'Scout' }, createdBy })
+	await db.insert(agentWebhookEndpoints).values({
+		id: `wh-${id}`,
+		agentId: id,
+		organizationId: orgId,
+		targetUserId: createdBy,
+		secretCiphertext: 'x',
+		secretIv: 'x',
+	})
+	await db.insert(agentMcpServerSecrets).values({
+		agentId: id,
+		serverName: 'docs',
+		organizationId: orgId,
+		headerName: 'X-Key',
+		ciphertext: 'x',
+		iv: 'x',
+	})
+	await db.insert(agentSkills).values({
+		id: `skill-${id}`,
+		organizationId: orgId,
+		agentId: id,
+		slug: 'brief',
+		title: 'Brief',
+		description: 'A skill',
+		body: 'Do it.',
+	})
+	return id
+}
+
+const chargeFor = (orgId: string, agentId: string, userId: string) =>
+	db.insert(ledgerEntries).values({
+		id: `charge-${tag()}`,
+		organizationId: orgId,
+		kind: 'charge',
+		microUsd: -100,
+		ref: `charge:${crypto.randomUUID()}`,
+		agentId,
+		userId,
+	})
+
+const listIsolated = (orgId: string, agentId: string, userId: string) => {
+	const name = `${agentId}.api:${tag()}.${userId}`
+	return db
+		.insert(agentInstances)
+		.values({ name, agentId, organizationId: orgId, userId })
+		.then(() => name)
+}
+
+describe('what deleting an account leaves', () => {
+	it('reduces an organization with billing history to its ledger', async () => {
+		const u = await seedUser('Jane Payer')
+		const gone = await seedUser('Former Member')
+		const orgId = await seedOrg("Jane Payer's org", u.id, { ledger: true })
+		await db
+			.update(organization)
+			.set({ logo: 'https://img.test/jane.png' })
+			.where(eq(organization.id, orgId))
+		await db
+			.update(orgBilling)
+			.set({ timezone: 'America/Denver' })
+			.where(eq(orgBilling.organizationId, orgId))
+		const agentId = await seedFullAgent(orgId, u.id)
+		await chargeFor(orgId, agentId, u.id)
+		await chargeFor(orgId, agentId, gone.id)
+		const isolated = await listIsolated(orgId, agentId, u.id)
+		await db.insert(invitation).values({
+			id: `inv-${tag()}`,
+			organizationId: orgId,
+			email: 'friend@example.com',
+			expiresAt: FUTURE(),
+			inviterId: gone.id,
+		})
+		await db.insert(contentReports).values({
+			id: `rep-${tag()}`,
+			organizationId: orgId,
+			reporterId: gone.id,
+			conversationId: agentId,
+			messageId: 'm1',
+			reason: 'other',
+			details: 'private words',
+		})
+		await db
+			.insert(pushDevices)
+			.values({ id: `pd-${tag()}`, userId: u.id, platform: 'ios', token: tag() })
+		await db.insert(pushSubscriptions).values({
+			id: `ps-${tag()}`,
+			userId: u.id,
+			endpoint: `https://push.test/${tag()}`,
+			p256dh: 'x',
+			auth: 'x',
+		})
+		await db.insert(notificationPreferences).values({ userId: u.id })
+		await db.insert(verification).values([
+			{
+				id: `v1-${u.id}`,
+				identifier: 'hash',
+				value: JSON.stringify({ email: u.email }),
+				expiresAt: FUTURE(),
+			},
+			{
+				id: `v2-${u.id}`,
+				identifier: 'code',
+				value: JSON.stringify({ userId: u.id }),
+				expiresAt: FUTURE(),
+			},
+			{
+				id: `v3-${u.id}`,
+				identifier: 'hash',
+				value: JSON.stringify({ email: `x${u.email}` }),
+				expiresAt: FUTURE(),
+			},
+		])
+
+		destroyed.length = 0
+		const result = await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+		expect(result.retainedOrganizations).toEqual([orgId])
+		expect(sorted(destroyed)).toEqual(
+			sorted([`${agentId}.${u.id}`, `${agentId}.${gone.id}`, isolated]),
+		)
+
+		const inOrg = {
+			agents,
+			agentSkills,
+			agentWebhookEndpoints,
+			agentMcpServerSecrets,
+			orgProviderKeys,
+			invitation,
+			contentReports,
+			member,
+			agentInstances,
+		}
+		for (const [name, table] of Object.entries(inOrg))
+			expect([name, await countFor(table, eq(table.organizationId, orgId))]).toEqual([name, 0])
+		expect(await countFor(agentVersions, eq(agentVersions.agentId, agentId))).toBe(0)
+		for (const table of [pushDevices, pushSubscriptions, notificationPreferences])
+			expect(await countFor(table, eq(table.userId, u.id))).toBe(0)
+		const links = await db.select({ id: verification.id }).from(verification)
+		expect(links.map((v) => v.id).filter((id) => id.endsWith(u.id))).toEqual([`v3-${u.id}`])
+
+		expect(
+			(await db.select().from(organization).where(eq(organization.id, orgId)))[0],
+		).toMatchObject({
+			name: 'Deleted organization',
+			slug: `deleted-${orgId}`,
+			logo: null,
+			metadata: null,
+		})
+		expect(
+			(await db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)))[0],
+		).toMatchObject({
+			status: 'suspended',
+			timezone: 'UTC',
+		})
+		// The whole ledger, and nothing in it that names anyone.
+		const ledger = await db
+			.select()
+			.from(ledgerEntries)
+			.where(eq(ledgerEntries.organizationId, orgId))
+		expect(ledger).toHaveLength(3)
+		expect(JSON.stringify(ledger)).not.toMatch(/jane|@example|scout/i)
+	})
+
+	it("destroys only the leaver's threads in a shared organization, and keeps its data", async () => {
+		const leaving = await seedUser('Leaving Owner')
+		const staying = await seedUser('Staying Member')
+		const orgId = await seedOrg('Shared', leaving.id, { ledger: true })
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: orgId,
+			userId: staying.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		const agentId = await seedFullAgent(orgId, staying.id)
+		const mine = await listIsolated(orgId, agentId, leaving.id)
+		const theirs = await listIsolated(orgId, agentId, staying.id)
+		await db.insert(orgProviderKeys).values({
+			id: `key-${tag()}`,
+			organizationId: orgId,
+			provider: 'openai',
+			ciphertext: 'x',
+			iv: 'x',
+			last4: '1',
+		})
+
+		destroyed.length = 0
+		await invoke(deleteAccountOp, deps, principalOf(leaving), undefined)
+		expect(sorted(destroyed)).toEqual(sorted([mine, `${agentId}.${leaving.id}`]))
+		const kept = {
+			agents,
+			agentSkills,
+			agentWebhookEndpoints,
+			agentMcpServerSecrets,
+			orgProviderKeys,
+			member,
+		}
+		for (const [name, table] of Object.entries(kept))
+			expect([name, await countFor(table, eq(table.organizationId, orgId))]).toEqual([name, 1])
+		expect(await countFor(agentInstances, eq(agentInstances.name, theirs))).toBe(1)
+		expect((await db.select().from(organization).where(eq(organization.id, orgId)))[0]?.name).toBe(
+			'Shared',
+		)
+		expect(
+			(await db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)))[0]?.status,
+		).toBe('active')
+	})
+
+	it('destroys threads in an organization the user had already left', async () => {
+		const owner = await seedUser('Owner')
+		const u = await seedUser('Former Member')
+		const orgId = await seedOrg('Shared', owner.id)
+		const agentId = await seedFullAgent(orgId, owner.id)
+		await chargeFor(orgId, agentId, u.id)
+		destroyed.length = 0
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+		expect(destroyed).toEqual([`${agentId}.${u.id}`])
+		expect(await countFor(agents, eq(agents.id, agentId))).toBe(1)
+	})
+
+	it('keeps the account when an instance cannot be destroyed, and finishes on a retry', async () => {
+		const u = await seedUser('Retrying')
+		const staying = await seedUser('Staying Member')
+		const own = await seedOrg('Personal', u.id, { ledger: true })
+		const shared = await seedOrg('Shared', staying.id)
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: shared,
+			userId: u.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		const ownAgent = await seedFullAgent(own, u.id)
+		const sharedAgent = await seedFullAgent(shared, staying.id)
+		await seedCredentials(u.id)
+		const all = [`${ownAgent}.${u.id}`, `${sharedAgent}.${u.id}`]
+
+		// Destroys one, then fails.
+		const failing = {
+			db,
+			destroyInstances: async ({ names }: { names: string[] }) => {
+				await destroyInstances({ names: names.slice(0, 1) })
+				throw new Error('hare-agents unreachable')
+			},
+		}
+		destroyed.length = 0
+		await expect(invoke(deleteAccountOp, failing, principalOf(u), undefined)).rejects.toMatchObject(
+			{
+				httpStatus: 409,
+				message: expect.stringContaining('Try again to finish'),
+			},
+		)
+		expect(await countFor(user, eq(user.id, u.id))).toBe(1)
+		expect(await countFor(session, eq(session.userId, u.id))).toBe(1)
+		expect(await countFor(agentInstances, eq(agentInstances.userId, u.id))).toBe(1)
+
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+		expect(sorted(destroyed)).toEqual(sorted(all))
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		expect(await countFor(agentInstances, eq(agentInstances.userId, u.id))).toBe(0)
+	})
+
+	it.each([
+		['an organization that goes with them', false],
+		['one kept for its billing history', true],
+	])('deletes an archived agent and its thread in %s', async (_, ledger) => {
+		const u = await seedUser('Archiver')
+		const orgId = await seedOrg('Personal', u.id, { ledger })
+		const agentId = await seedFullAgent(orgId, u.id)
+		await db.update(agents).set({ archivedAt: NOW() }).where(eq(agents.id, agentId))
+
+		destroyed.length = 0
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		expect(await countFor(agents, eq(agents.id, agentId))).toBe(0)
+		expect(await countFor(agentVersions, eq(agentVersions.agentId, agentId))).toBe(0)
+		expect(destroyed).toContain(`${agentId}.${u.id}`)
+	})
+
+	it('destroys an agent and an organization made while the account is being deleted', async () => {
+		const u = await seedUser('Busy Tab')
+		const orgId = await seedOrg('Personal', u.id, { ledger: true })
+		const first = await seedFullAgent(orgId, u.id)
+		let late: { orgId: string; agentId: string; lateAgent: string } | undefined
+		destroyed.length = 0
+		const result = await invoke(
+			deleteAccountOp,
+			{
+				db,
+				destroyInstances: async (input: { names: string[] }) => {
+					if (!late) {
+						const lateOrg = await seedOrg('Late', u.id)
+						late = {
+							orgId: lateOrg,
+							agentId: await seedFullAgent(lateOrg, u.id),
+							lateAgent: await seedFullAgent(orgId, u.id),
+						}
+					}
+					return destroyInstances(input)
+				},
+			},
+			principalOf(u),
+			undefined,
+		)
+		expect(sorted(destroyed)).toEqual(
+			sorted([first, late!.agentId, late!.lateAgent].map((id) => `${id}.${u.id}`)),
+		)
+		expect(result).toMatchObject({
+			deletedOrganizations: [late!.orgId],
+			retainedOrganizations: [orgId],
+		})
+		expect(await countFor(agents, eq(agents.organizationId, orgId))).toBe(0)
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+	})
+
+	it("finishes former members' threads when someone joins between two attempts", async () => {
+		const u = await seedUser('Owner')
+		const gone = await seedUser('Former Member')
+		const joiner = await seedUser('Joiner')
+		const orgId = await seedOrg('Personal', u.id, { ledger: true })
+		const agentId = await seedFullAgent(orgId, u.id)
+		await chargeFor(orgId, agentId, gone.id)
+		const failing = {
+			db,
+			destroyInstances: async () => {
+				throw new Error('hare-agents unreachable')
+			},
+		}
+		await expect(invoke(deleteAccountOp, failing, principalOf(u), undefined)).rejects.toMatchObject(
+			{ httpStatus: 409 },
+		)
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: orgId,
+			userId: joiner.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		destroyed.length = 0
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+		expect(sorted(destroyed)).toEqual(sorted([`${agentId}.${u.id}`, `${agentId}.${gone.id}`]))
+		expect(await countFor(member, eq(member.organizationId, orgId))).toBe(1)
+	})
+
+	it('destroys the thread of a member who was removed without ever being charged', async () => {
+		const owner = await seedUser('Owner')
+		const u = await seedUser('Uploader')
+		const orgId = await seedOrg('Shared', owner.id)
+		const agentId = await seedFullAgent(orgId, owner.id)
+		const memberId = `member-${tag()}`
+		await db.insert(member).values({
+			id: memberId,
+			organizationId: orgId,
+			userId: u.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		await invoke(
+			removeMemberOp,
+			{ db },
+			{ ...principalOf(owner), activeOrganizationId: orgId },
+			{ memberId },
+			orgId,
+		)
+		expect(await countFor(member, eq(member.userId, u.id))).toBe(0)
+		destroyed.length = 0
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+		expect(destroyed).toEqual([`${agentId}.${u.id}`])
+	})
+
+	describe('Sign in with Apple', () => {
+		const appleUser = async (tokens: { web?: string; app?: string | null }) => {
+			const u = await seedUser('Apple User')
+			const appleId = `sub-${tag()}`
+			await db.insert(account).values({
+				id: `account-${tag()}`,
+				accountId: appleId,
+				providerId: 'apple',
+				userId: u.id,
+				refreshToken: tokens.web ?? null,
+				createdAt: NOW(),
+				updatedAt: NOW(),
+			})
+			if (tokens.app !== undefined)
+				await db
+					.insert(appleTokens)
+					.values({ userId: u.id, appleId, client: 'app', refreshToken: tokens.app })
+			return u
+		}
+
+		it('revokes the website and app tokens once the account is gone', async () => {
+			const u = await appleUser({ web: 'web-token', app: 'app-token' })
+			let usersLeft = -1
+			let asked: unknown
+			const result = await invoke(
+				deleteAccountOp,
+				{
+					...deps,
+					revokeAppleTokens: async (tokens) => {
+						asked = tokens
+						usersLeft = await countFor(user, eq(user.id, u.id))
+						return true
+					},
+				},
+				principalOf(u),
+				undefined,
+			)
+			expect(asked).toEqual([
+				{ client: 'app', refreshToken: 'app-token' },
+				{ client: 'web', refreshToken: 'web-token' },
+			])
+			expect(usersLeft).toBe(0)
+			expect(result.appleAccessRemains).toBe(false)
+			expect(await countFor(appleTokens, eq(appleTokens.userId, u.id))).toBe(0)
+		})
+
+		it.each([
+			['Apple refuses', { app: 'app-token' }, async (): Promise<boolean> => false],
+			[
+				'Apple cannot be reached',
+				{ app: 'app-token' },
+				async (): Promise<boolean> => {
+					throw new Error('network')
+				},
+			],
+			['no token was stored', {}, async (): Promise<boolean> => true],
+			[
+				'one of two is missing',
+				{ web: 'web-token', app: null },
+				async (): Promise<boolean> => true,
+			],
+		])('deletes the account and says so when %s', async (_, tokens, revokeAppleTokens) => {
+			const u = await appleUser(tokens)
+			const result = await invoke(
+				deleteAccountOp,
+				{ ...deps, revokeAppleTokens },
+				principalOf(u),
+				undefined,
+			)
+			expect(result).toMatchObject({ ok: true, appleAccessRemains: true })
+			expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		})
+
+		it('still knows of access that unlinking could not end', async () => {
+			const u = await appleUser({ app: 'app-token' })
+			await db.delete(account).where(eq(account.userId, u.id))
+			const result = await invoke(
+				deleteAccountOp,
+				{ ...deps, revokeAppleTokens: async () => false },
+				principalOf(u),
+				undefined,
+			)
+			expect(result.appleAccessRemains).toBe(true)
+		})
+
+		it('finishes the deletion when the Apple tokens cannot be read', async () => {
+			const u = await appleUser({ app: 'app-token' })
+			const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+			await env.DB.exec('alter table apple_tokens rename column client to client_away')
+			try {
+				const result = await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+				expect(result).toMatchObject({ ok: true, appleAccessRemains: true })
+				expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+			} finally {
+				await env.DB.exec('alter table apple_tokens rename column client_away to client')
+				logged.mockRestore()
+			}
+		})
+
+		it('does not revoke when the deletion itself fails', async () => {
+			const u = await appleUser({ app: 'app-token' })
+			const orgId = await seedOrg('Personal', u.id)
+			await seedFullAgent(orgId, u.id)
+			const revokeAppleTokens = vi.fn(async () => true)
+			const destroyInstances = async () => {
+				throw new Error('hare-agents unreachable')
+			}
+			await expect(
+				invoke(
+					deleteAccountOp,
+					{ db, destroyInstances, revokeAppleTokens },
+					principalOf(u),
+					undefined,
+				),
+			).rejects.toMatchObject({ httpStatus: 409 })
+			expect(revokeAppleTokens).not.toHaveBeenCalled()
+			expect(await countFor(appleTokens, eq(appleTokens.userId, u.id))).toBe(1)
+		})
+
+		it('says nothing about Apple to someone who never used it', async () => {
+			const u = await seedUser('GitHub User')
+			const result = await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+			expect(result.appleAccessRemains).toBe(false)
+		})
+	})
+
+	it('destroys every thread when the last two members delete their accounts at once', async () => {
+		const first = await seedUser('First')
+		const second = await seedUser('Second')
+		const orgId = await seedOrg('Pair', first.id, { ledger: true })
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: orgId,
+			userId: second.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		const agentId = await seedFullAgent(orgId, first.id)
+		destroyed.length = 0
+		await Promise.all(
+			[first, second].map((u) => invoke(deleteAccountOp, deps, principalOf(u), undefined)),
+		)
+		expect(new Set(destroyed)).toEqual(
+			new Set([`${agentId}.${first.id}`, `${agentId}.${second.id}`]),
+		)
+		expect(await countFor(agents, eq(agents.organizationId, orgId))).toBe(0)
+		expect(await countFor(member, eq(member.organizationId, orgId))).toBe(0)
+		expect((await db.select().from(organization).where(eq(organization.id, orgId)))[0]?.name).toBe(
+			'Deleted organization',
+		)
+	})
+})
+
 describe('DELETE /api/v1/me', () => {
 	it('returns 200 with the deleteAccount result for an authenticated user', async () => {
 		const u = await seedUser('Route User')
 		const orgId = await seedOrg('Personal', u.id)
 		await seedCredentials(u.id)
 		const app = createApi({
-			db,
+			...deps,
 			launched: false,
 			principal: async () => principalOf(u),
 		})
@@ -380,6 +937,7 @@ describe('DELETE /api/v1/me', () => {
 			ok: true,
 			deletedOrganizations: [orgId],
 			retainedOrganizations: [],
+			appleAccessRemains: false,
 		})
 		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
 	})

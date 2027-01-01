@@ -173,6 +173,7 @@ export {
 	OPERATION_ERROR_HTTP,
 	type Operation,
 	type OperationContext,
+	type AppleToken,
 	type OperationDeps,
 	OperationError,
 	type OperationErrorStatus,
@@ -261,11 +262,10 @@ export {
 	unsubscribePushOp,
 } from './push'
 export { reportMessageOp, ReportMessageOutput } from './reports'
+export { DeleteAccountOutput, deleteAccountOp } from './delete-account'
 export {
 	applyMarkup,
 	createConnectTokenOp,
-	DeleteAccountOutput,
-	deleteAccountOp,
 	getLandingDataOp,
 	getMeOp,
 	getSignInConfigOp,

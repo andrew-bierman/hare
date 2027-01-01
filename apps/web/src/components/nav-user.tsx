@@ -46,7 +46,7 @@ import {
 } from '@/components/ui/sidebar'
 import { Spinner } from '@/components/ui/spinner'
 import { useVoiceCall } from '@/components/voice-call'
-import { deleteAccount, deleteAccountErrorMessage } from '@/lib/account'
+import { APPLE_ACCESS_REMAINS, deleteAccount, deleteAccountErrorMessage } from '@/lib/account'
 import { authClient } from '@/lib/auth-client'
 import { clearOfflineCache } from '@/lib/db'
 import { endBrowserPush } from '@/lib/push'
@@ -75,9 +75,22 @@ export const DeleteAccountConfirmation = memo(function DeleteAccountConfirmation
 			<DialogHeader>
 				<DialogTitle>Delete account</DialogTitle>
 				<DialogDescription>
-					This permanently deletes your account, your personal organizations, and their agents and
-					data. Shared organizations you belong to stay available to their other members. This
-					cannot be undone.
+					This permanently deletes your account, your chats, and every organization only you belong
+					to, with its agents, files, memory, skills, schedules, webhooks and keys. This cannot be
+					undone.
+				</DialogDescription>
+				<DialogDescription>
+					Organizations with other members stay, with their agents but without your chats, the
+					webhooks that send to you, or the invitations you sent. If you are the only owner, another
+					member becomes owner.
+				</DialogDescription>
+				<DialogDescription>
+					We keep billing records: amounts, dates, models, usage and internal IDs. They do not
+					include your name, email or anything you wrote. Our{' '}
+					<a href="/privacy" target="_blank" rel="noreferrer" className="underline">
+						privacy policy
+					</a>{' '}
+					lists everything we keep.
 				</DialogDescription>
 			</DialogHeader>
 			{error ? (
@@ -141,7 +154,9 @@ export const NavUser = memo(function NavUser({
 		setDeleteError(null)
 		try {
 			try {
-				await deleteAccount()
+				const { appleAccessRemains } = await deleteAccount()
+				// Stays until it is closed: nothing else will say it again.
+				if (appleAccessRemains) toast.info(APPLE_ACCESS_REMAINS, { duration: Infinity })
 			} catch (error) {
 				setDeleteError(deleteAccountErrorMessage(error))
 				return

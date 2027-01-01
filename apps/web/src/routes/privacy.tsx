@@ -166,16 +166,83 @@ function PrivacyPage() {
 						<p>
 							We keep your information while your account is active so the service works as you
 							expect. You can edit or delete agents, chats and other content from the app or through
-							the API. You can delete your account from the account menu on the web, or under
-							Account in the apps. To request a copy of your data, contact us through the{' '}
+							the API. To request a copy of your data, contact us through the{' '}
 							<Link to="/support" className="underline underline-offset-4">
 								Support
 							</Link>{' '}
 							page.
 						</p>
 						<p>
-							We may keep limited records, such as billing ledger entries or security logs, where
-							required by law or to resolve disputes and prevent abuse.
+							<strong className="text-foreground">Deleting your account.</strong> You can delete
+							your account from the account menu on the web, or under Account in the apps. It
+							deletes:
+						</p>
+						<ul className="flex list-disc flex-col gap-2 pl-5">
+							<li>
+								your name, email address, image, sign-in methods, sessions, connected apps, and
+								devices registered for notifications;
+							</li>
+							<li>
+								all your chats, including voice transcripts, agent memory, reminders, schedules,
+								files and the accounts you connected to agents, in every organization;
+							</li>
+							<li>
+								every organization only you belong to, with its agents, skills, webhooks, provider
+								keys, connection secrets and invitations.
+							</li>
+						</ul>
+						<p>
+							If you used Sign in with Apple, we also ask Apple to end Hare&apos;s access to your
+							Apple Account. If Apple does not confirm it, or we hold no Apple token for you, your
+							account is deleted all the same, and we tell you how to remove Hare from your Apple
+							Account yourself.
+						</p>
+						<p>
+							An organization with other members stays with them, including its agents, skills and
+							keys, even those you created. If you were its only owner, another member becomes
+							owner. Webhooks that send to you, and invitations you sent, are deleted there too.
+						</p>
+						<p>
+							<strong className="text-foreground">What we keep.</strong> If an organization has
+							billing history, we keep its billing records for accounting: credit and charge
+							amounts, balances, dates, the model and amount of usage, and internal IDs for the
+							organization, agent, user and turn. They do not include your name, email or anything
+							you wrote, and the organization&apos;s own name is removed.
+						</p>
+						<p>
+							Before January 2, 2027 we kept no list of some stored data, so deleting your account
+							does not delete it: prompts and replies of runs started through the API or by older
+							workflows, and files and connections of people who were removed from an organization
+							before they had any usage there. Newer data is deleted. If this affects you, contact
+							us through the Support page.
+						</p>
+						<p>
+							Our hosting provider, Cloudflare, also holds some copies and records for a time after
+							your account is gone. We do not use them to bring back a deleted account:
+						</p>
+						<ul className="flex list-disc flex-col gap-2 pl-5">
+							<li>the means to restore databases and chats to an earlier point, for 30 days;</li>
+							<li>
+								server logs and workflow run records, which can include what a workflow step was
+								given and what it returned, for 7 days;
+							</li>
+							<li>
+								a log of the emails we sent, with the address and subject, for 31 days, and a copy
+								of each email for about 7 days;
+							</li>
+							<li>
+								a log entry for each call to an AI model, with the model, usage, cost and internal
+								IDs. Since December 22, 2026 these do not include your messages or the replies. They
+								have no end date, and deleting your account does not delete them;
+							</li>
+							<li>
+								the text and results of web searches agents made. They are stored without your name
+								or any ID, so we cannot tell whose they were. They have no end date either.
+							</li>
+						</ul>
+						<p>
+							AI providers and other services you connected keep what they already received under
+							their own policies.
 						</p>
 					</CardContent>
 				</Card>

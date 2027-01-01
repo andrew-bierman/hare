@@ -216,10 +216,10 @@ export const modelCatalog = sqliteTable('model_catalog', {
 })
 
 /**
- * The Durable Object behind each agent thread that cannot be worked out from D1: an API run's or workflow
- * step's own instance is named after a random or hashed key. Account deletion also lists a member's threads
- * here before it destroys them, and drops each row once its instance is condemned, so a deletion that stops
- * halfway can be finished. IDs only. No FKs: a row must outlive its agent, member and organization until then.
+ * Durable Object instances whose names cannot be worked out from the other tables: an API run's or workflow
+ * step's (named after a random or hashed key), a thread whose member left, and any a deletion has still to
+ * destroy. A row goes once its instance is condemned, so a deletion that stops halfway can be finished. IDs
+ * only. No FKs: a row must outlive its agent, member and organization until then.
  */
 export const agentInstances = sqliteTable(
 	'agent_instances',
@@ -236,6 +236,28 @@ export const agentInstances = sqliteTable(
 		index('agent_instances_organization_id_idx').on(t.organizationId),
 		index('agent_instances_user_id_idx').on(t.userId),
 	],
+)
+
+/**
+ * Hare's access to people's Apple Accounts that deleting their account has to end at Apple: a row per Apple ID
+ * and client (`app` or `web`, which have different client ids; Apple revokes a token only for its own). The
+ * website's token stays in `account` while it is linked, and moves here if unlinking could not revoke it.
+ * Without a `refresh_token` the access exists but only the person can end it. Not columns of `account`, which
+ * Better Auth reads whole.
+ */
+export const appleTokens = sqliteTable(
+	'apple_tokens',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		/** Apple's id for the person (`sub`), as in `account.account_id`. */
+		appleId: text('apple_id').notNull(),
+		client: text('client', { enum: ['app', 'web'] }).notNull(),
+		refreshToken: text('refresh_token'),
+		updatedAt: updatedAt(),
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.appleId, t.client] })],
 )
 
 export const webhookDeliveryStatuses = ['accepted', 'duplicate', 'rejected'] as const
@@ -446,7 +468,7 @@ export const contentReportStatuses = ['open', 'reviewing', 'resolved', 'dismisse
 
 /**
  * User-submitted moderation reports for a chat message. `conversationId` identifies the agent thread
- * being reported; `reporterId` is cleared on user deletion so moderation history survives.
+ * being reported. Deleting an account deletes the reports it filed.
  */
 export const contentReports = sqliteTable(
 	'content_reports',

@@ -7,15 +7,19 @@ import {
 	uploadAgentFileRpc,
 } from '../src/files'
 
-const { createDbMock, loadAgentAccessMock, getAgentByNameMock } = vi.hoisted(() => ({
-	createDbMock: vi.fn(() => ({})),
-	loadAgentAccessMock: vi.fn(),
-	getAgentByNameMock: vi.fn(),
-}))
+const { createDbMock, loadAgentAccessMock, isAgentMemberMock, getAgentByNameMock } = vi.hoisted(
+	() => ({
+		createDbMock: vi.fn(() => ({})),
+		loadAgentAccessMock: vi.fn(),
+		isAgentMemberMock: vi.fn(async () => true),
+		getAgentByNameMock: vi.fn(),
+	}),
+)
 
 vi.mock('@hare/data', () => ({
 	createDb: createDbMock,
 	loadAgentAccess: loadAgentAccessMock,
+	isAgentMember: isAgentMemberMock,
 }))
 
 vi.mock('agents', () => ({
@@ -45,6 +49,16 @@ const ACTIVE_AGENT = {
 describe('files RPC', () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
+	})
+
+	it('refuses someone who is no longer a member', async () => {
+		const env = { DB: {}, HareChat: {}, HARE_WEB_ORIGIN: 'https://hare.example' } as unknown as Env
+		loadAgentAccessMock.mockResolvedValueOnce(ACTIVE_AGENT)
+		isAgentMemberMock.mockResolvedValueOnce(false)
+		expect(
+			await listAgentFilesRpc({ ...VALID_OWNER, origin: 'https://hare.example' }, env),
+		).toMatchObject({ ok: false, status: 'NOT_FOUND' })
+		expect(getAgentByNameMock).not.toHaveBeenCalled()
 	})
 
 	it('rejects empty owner identifiers with BAD_REQUEST without touching DB or DO', async () => {

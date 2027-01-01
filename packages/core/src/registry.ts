@@ -55,13 +55,8 @@ import { searchOpenApiOp } from './openapi-search'
 import { getPushStatusOp, setPushPreferenceOp, subscribePushOp, unsubscribePushOp } from './push'
 import { reportMessageOp } from './reports'
 import { runAgentOp } from './runs'
-import {
-	createConnectTokenOp,
-	deleteAccountOp,
-	getLandingDataOp,
-	getMeOp,
-	getSignInConfigOp,
-} from './session'
+import { deleteAccountOp } from './delete-account'
+import { createConnectTokenOp, getLandingDataOp, getMeOp, getSignInConfigOp } from './session'
 import {
 	getAgentDefinitionOp,
 	getAgentSettingsOp,

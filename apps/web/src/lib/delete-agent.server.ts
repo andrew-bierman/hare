@@ -12,3 +12,12 @@ export async function destroyAgentInstancesViaBinding(input: {
 	}
 	return response.result
 }
+
+/** Destroys named instances, for account deletion. */
+export async function destroyInstancesViaBinding(input: {
+	names: string[]
+}): Promise<{ destroyed: number }> {
+	const response = await env.HARE_AGENTS.destroyInstances(input)
+	if (!response.ok) throw new OperationError(response.status, response.message)
+	return response.result
+}
