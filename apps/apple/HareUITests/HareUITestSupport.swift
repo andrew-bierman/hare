@@ -97,6 +97,10 @@ func select(_ element: XCUIElement) {
 	func resizeWindow(of app: XCUIApplication, to size: CGSize = CGSize(width: 1240, height: 860)) {
 		let window = app.windows.firstMatch
 		guard window.waitForExistence(timeout: 10) else { return }
+		// Up first, so there is room to grow. The list column's title bar has nothing in it to click by mistake.
+		let titleBar = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 340, dy: 26))
+		titleBar.click(
+			forDuration: 0.2, thenDragTo: titleBar.withOffset(CGVector(dx: 0, dy: 40 - window.frame.minY)))
 		let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
 			.withOffset(CGVector(dx: -3, dy: -3))
 		corner.click(
