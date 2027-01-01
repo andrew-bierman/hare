@@ -1,6 +1,6 @@
 // The Durable Object instances that hold an agent's chats, files, memory and schedules: who has one, and the
 // `agent_instances` list of those that deleting an agent or an account has to destroy.
-import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, notExists, or, type SQL, sql } from 'drizzle-orm'
 import { member } from './auth-schema'
 import { connectInstanceName } from './connect'
 import type { Db } from './index'
@@ -72,12 +72,19 @@ export async function listForDestruction(db: Db, instances: readonly AgentInstan
 		await db.insert(agentInstances).values(rows).onConflictDoNothing()
 }
 
-/** Every listed instance of these agents, organizations or users. */
+/** True for a listed instance whose agent is gone: what a deletion has still to destroy. */
+const isOrphan = (db: Db) =>
+	notExists(db.select({ id: agents.id }).from(agents).where(eq(agents.id, agentInstances.agentId)))
+
+/**
+ * The listed instances of an agent; or, for an account, all of the user's, and everyone's whose agent is gone
+ * from one of these organizations.
+ */
 export async function listedInstances(
 	db: Db,
 	of: { agentId: string } | { userId: string; organizationIds: readonly string[] },
 ): Promise<string[]> {
-	const names = (where: ReturnType<typeof eq>) =>
+	const names = (where: SQL | undefined) =>
 		db.select({ name: agentInstances.name }).from(agentInstances).where(where)
 	const found =
 		'agentId' in of
@@ -85,11 +92,43 @@ export async function listedInstances(
 			: await Promise.all([
 					names(eq(agentInstances.userId, of.userId)),
 					...chunked(of.organizationIds, IN_CHUNK).map((ids) =>
-						names(inArray(agentInstances.organizationId, ids)),
+						names(and(inArray(agentInstances.organizationId, ids), isOrphan(db))),
 					),
 				])
 	return [...new Set(found.flat().map((row) => row.name))]
 }
+
+/** Instances a deletion listed and did not get to, for the cron to finish. */
+export async function orphanedInstances(db: Db, limit: number): Promise<string[]> {
+	const rows = await db
+		.select({ name: agentInstances.name })
+		.from(agentInstances)
+		.where(isOrphan(db))
+		.limit(limit)
+	return rows.map((row) => row.name)
+}
+
+/**
+ * Lists a member's threads with an organization's agents, as a statement for the batch that removes them: once
+ * they are out, nothing else says which threads were theirs, and deleting their account must find them.
+ */
+export const listMemberThreads = (db: Db, input: { organizationId: string; userId: string }) =>
+	db
+		.insert(agentInstances)
+		.select(
+			db
+				.select({
+					// The name `connectInstanceName` gives.
+					name: sql<string>`${agents.id} || '.' || ${input.userId}`.as('name'),
+					agentId: agents.id,
+					organizationId: agents.organizationId,
+					userId: sql<string>`${input.userId}`.as('user_id'),
+					createdAt: sql<Date>`${Date.now()}`.as('created_at'),
+				})
+				.from(agents)
+				.where(eq(agents.organizationId, input.organizationId)),
+		)
+		.onConflictDoNothing()
 
 /** Drops instances from the list once they are destroyed. */
 export async function unlistInstances(db: Db, names: readonly string[]) {

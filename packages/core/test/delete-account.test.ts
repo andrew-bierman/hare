@@ -40,6 +40,7 @@ import {
 	invoke,
 	operations,
 	type Principal,
+	removeMemberOp,
 } from '../src'
 
 const db = createDb(env.DB)
@@ -164,6 +165,7 @@ const destroyInstances = async ({ names }: { names: string[] }) => {
 	return { destroyed: names.length }
 }
 const deps = { db, destroyInstances }
+const sorted = (names: string[]) => [...names].sort()
 
 const countFor = async <T>(table: T, where: unknown) => {
 	const rows = await db
@@ -470,15 +472,13 @@ describe('what deleting an account leaves', () => {
 		await db
 			.insert(pushDevices)
 			.values({ id: `pd-${tag()}`, userId: u.id, platform: 'ios', token: tag() })
-		await db
-			.insert(pushSubscriptions)
-			.values({
-				id: `ps-${tag()}`,
-				userId: u.id,
-				endpoint: `https://push.test/${tag()}`,
-				p256dh: 'x',
-				auth: 'x',
-			})
+		await db.insert(pushSubscriptions).values({
+			id: `ps-${tag()}`,
+			userId: u.id,
+			endpoint: `https://push.test/${tag()}`,
+			p256dh: 'x',
+			auth: 'x',
+		})
 		await db.insert(notificationPreferences).values({ userId: u.id })
 		await db.insert(verification).values([
 			{
@@ -504,8 +504,8 @@ describe('what deleting an account leaves', () => {
 		destroyed.length = 0
 		const result = await invoke(deleteAccountOp, deps, principalOf(u), undefined)
 		expect(result.retainedOrganizations).toEqual([orgId])
-		expect(destroyed.toSorted()).toEqual(
-			[`${agentId}.${u.id}`, `${agentId}.${gone.id}`, isolated].toSorted(),
+		expect(sorted(destroyed)).toEqual(
+			sorted([`${agentId}.${u.id}`, `${agentId}.${gone.id}`, isolated]),
 		)
 
 		const inOrg = {
@@ -564,20 +564,18 @@ describe('what deleting an account leaves', () => {
 		const agentId = await seedFullAgent(orgId, staying.id)
 		const mine = await listIsolated(orgId, agentId, leaving.id)
 		const theirs = await listIsolated(orgId, agentId, staying.id)
-		await db
-			.insert(orgProviderKeys)
-			.values({
-				id: `key-${tag()}`,
-				organizationId: orgId,
-				provider: 'openai',
-				ciphertext: 'x',
-				iv: 'x',
-				last4: '1',
-			})
+		await db.insert(orgProviderKeys).values({
+			id: `key-${tag()}`,
+			organizationId: orgId,
+			provider: 'openai',
+			ciphertext: 'x',
+			iv: 'x',
+			last4: '1',
+		})
 
 		destroyed.length = 0
 		await invoke(deleteAccountOp, deps, principalOf(leaving), undefined)
-		expect(destroyed.toSorted()).toEqual([mine, `${agentId}.${leaving.id}`].toSorted())
+		expect(sorted(destroyed)).toEqual(sorted([mine, `${agentId}.${leaving.id}`]))
 		const kept = {
 			agents,
 			agentSkills,
@@ -646,9 +644,100 @@ describe('what deleting an account leaves', () => {
 		expect(await countFor(agentInstances, eq(agentInstances.userId, u.id))).toBe(1)
 
 		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
-		expect(destroyed.toSorted()).toEqual(all.toSorted())
+		expect(sorted(destroyed)).toEqual(sorted(all))
 		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
 		expect(await countFor(agentInstances, eq(agentInstances.userId, u.id))).toBe(0)
+	})
+
+	it('destroys an agent and an organization made while the account is being deleted', async () => {
+		const u = await seedUser('Busy Tab')
+		const orgId = await seedOrg('Personal', u.id, { ledger: true })
+		const first = await seedFullAgent(orgId, u.id)
+		let late: { orgId: string; agentId: string; lateAgent: string } | undefined
+		destroyed.length = 0
+		const result = await invoke(
+			deleteAccountOp,
+			{
+				db,
+				destroyInstances: async (input: { names: string[] }) => {
+					if (!late) {
+						const lateOrg = await seedOrg('Late', u.id)
+						late = {
+							orgId: lateOrg,
+							agentId: await seedFullAgent(lateOrg, u.id),
+							lateAgent: await seedFullAgent(orgId, u.id),
+						}
+					}
+					return destroyInstances(input)
+				},
+			},
+			principalOf(u),
+			undefined,
+		)
+		expect(sorted(destroyed)).toEqual(
+			sorted([first, late!.agentId, late!.lateAgent].map((id) => `${id}.${u.id}`)),
+		)
+		expect(result).toMatchObject({
+			deletedOrganizations: [late!.orgId],
+			retainedOrganizations: [orgId],
+		})
+		expect(await countFor(agents, eq(agents.organizationId, orgId))).toBe(0)
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+	})
+
+	it("finishes former members' threads when someone joins between two attempts", async () => {
+		const u = await seedUser('Owner')
+		const gone = await seedUser('Former Member')
+		const joiner = await seedUser('Joiner')
+		const orgId = await seedOrg('Personal', u.id, { ledger: true })
+		const agentId = await seedFullAgent(orgId, u.id)
+		await chargeFor(orgId, agentId, gone.id)
+		const failing = {
+			db,
+			destroyInstances: async () => {
+				throw new Error('hare-agents unreachable')
+			},
+		}
+		await expect(invoke(deleteAccountOp, failing, principalOf(u), undefined)).rejects.toMatchObject(
+			{ httpStatus: 409 },
+		)
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: orgId,
+			userId: joiner.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		destroyed.length = 0
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+		expect(sorted(destroyed)).toEqual(sorted([`${agentId}.${u.id}`, `${agentId}.${gone.id}`]))
+		expect(await countFor(member, eq(member.organizationId, orgId))).toBe(1)
+	})
+
+	it('destroys the thread of a member who was removed without ever being charged', async () => {
+		const owner = await seedUser('Owner')
+		const u = await seedUser('Uploader')
+		const orgId = await seedOrg('Shared', owner.id)
+		const agentId = await seedFullAgent(orgId, owner.id)
+		const memberId = `member-${tag()}`
+		await db.insert(member).values({
+			id: memberId,
+			organizationId: orgId,
+			userId: u.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		await invoke(
+			removeMemberOp,
+			{ db },
+			{ ...principalOf(owner), activeOrganizationId: orgId },
+			{ memberId },
+			orgId,
+		)
+		expect(await countFor(member, eq(member.userId, u.id))).toBe(0)
+		destroyed.length = 0
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+		expect(destroyed).toEqual([`${agentId}.${u.id}`])
 	})
 
 	it('destroys every thread when the last two members delete their accounts at once', async () => {

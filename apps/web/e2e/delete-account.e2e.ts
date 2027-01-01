@@ -28,7 +28,7 @@ const sqliteFiles = (dir: string) =>
 
 /** Every table's rows as one string per table, for the tables whose rows mention `text`. */
 function tablesMentioning(file: string, text: string): string[] {
-	const db = new DatabaseSync(file, { readOnly: true })
+	const db = new DatabaseSync(file, { readOnly: true, readBigInts: true, timeout: 5_000 })
 	try {
 		const tables = db
 			.prepare(
@@ -65,7 +65,7 @@ const objectsMentioning = (text: string) =>
 const d1Mentioning = (text: string) =>
 	sqliteFiles(`${STATE}/d1`)
 		.flatMap((file) => tablesMentioning(file, text))
-		.toSorted()
+		.sort()
 
 const r2Mentioning = (text: string) =>
 	sqliteFiles(`${STATE}/r2`).flatMap((file) => tablesMentioning(file, text))
@@ -73,7 +73,8 @@ const r2Mentioning = (text: string) =>
 /** Sends one chat message, uploads one file, and makes one API run, all carrying the marker. */
 async function useAgent(options: { page: Page; orgId: string; agentId: string; marker: string }) {
 	const { page, orgId, agentId, marker } = options
-	await page.goto(`/chat/${agentId}`)
+	await page.goto(`/chat/${agentId}`, { waitUntil: 'networkidle' })
+	await expect(page.getByText('Connected', { exact: true }).first()).toBeAttached()
 	const composer = page.getByRole('textbox', { name: 'Message' })
 	await composer.fill(`chat ${marker}`)
 	await composer.press('Enter')
@@ -103,7 +104,7 @@ async function deleteAccount(page: Page, member: Member, isMobile: boolean) {
 	await page.getByRole('button', { name: new RegExp(member.user.email) }).click()
 	await page.getByRole('menuitem', { name: 'Delete account' }).click()
 	const dialog = page.getByRole('dialog', { name: 'Delete account' })
-	await expect(dialog).toContainText('We keep only billing records')
+	await expect(dialog).toContainText('We keep billing records')
 	await dialog.getByRole('button', { name: 'Delete account' }).click()
 	await expect(dialog).toBeHidden({ timeout: 30_000 })
 }

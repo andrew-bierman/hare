@@ -700,6 +700,7 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 						}),
 					}),
 				}),
+				insert: () => ({ select: () => ({ onConflictDoNothing: async () => undefined }) }),
 				delete: () => ({
 					where: () => ({
 						returning: async () => (target ? [{ id: target.id }] : []),
@@ -755,7 +756,7 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 			),
 		).resolves.toEqual({ id: 'm-2' })
 		expect(valid.batchSpy).toHaveBeenCalledTimes(1)
-		expect(valid.batchSpy.mock.calls[0]?.[0]).toHaveLength(2)
+		expect(valid.batchSpy.mock.calls[0]?.[0]).toHaveLength(3)
 	})
 
 	it('leaveOrganizationOp blocks sole owner and allows non-sole member to leave', async () => {
@@ -771,6 +772,7 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 					}),
 				}),
 			}),
+			insert: () => ({ select: () => ({ onConflictDoNothing: async () => undefined }) }),
 			delete: () => ({
 				where: () => ({
 					returning: async () => [],
@@ -804,6 +806,7 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 					}),
 				}),
 			}),
+			insert: () => ({ select: () => ({ onConflictDoNothing: async () => undefined }) }),
 			delete: () => ({
 				where: () => ({
 					returning: async () => [{ id: 'm-2' }],
@@ -824,6 +827,6 @@ describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
 			),
 		).resolves.toEqual({ organizationId: 'org-1' })
 		expect(memberBatchSpy).toHaveBeenCalledTimes(1)
-		expect(memberBatchSpy.mock.calls[0]?.[0]).toHaveLength(2)
+		expect(memberBatchSpy.mock.calls[0]?.[0]).toHaveLength(3)
 	})
 })

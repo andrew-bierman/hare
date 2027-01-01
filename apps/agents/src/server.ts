@@ -24,6 +24,7 @@ import { routeAgentRequest } from 'agents'
 import {
 	destroyAgentInstancesRpc,
 	destroyInstancesRpc,
+	destroyOrphanedInstances,
 	type DestroyInstancesRpcInput,
 	type DestroyAgentInstancesRpcInput,
 	type DestroyAgentInstancesRpcResponse,
@@ -136,6 +137,7 @@ export class HareAgents
 						new Date(controller.scheduledTime - WEBHOOK_REPLAY_RETENTION_MS),
 					),
 				),
+				step('orphaned instances', () => destroyOrphanedInstances(this.env)),
 				step('agent runs', () => tidyAgentRuns(db, controller.scheduledTime)),
 				step('agent skills archive', () => archiveStaleAgentSkills(db, controller.scheduledTime)),
 			)

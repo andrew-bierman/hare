@@ -2,6 +2,7 @@
 import { env, exports } from 'cloudflare:workers'
 import { getAgentByName } from 'agents'
 import { describe, expect, it, vi } from 'vitest'
+import { destroyOrphanedInstances } from '../src/delete-agent'
 import { agentRunInstanceName } from '../src/runs'
 import { seedAgent, seedMember } from './helpers'
 
@@ -119,5 +120,23 @@ describe('destroyInstances', () => {
 			result: { destroyed: 1 },
 		})
 		expect(await listed(agentId)).toEqual(names.slice(1))
+	})
+})
+
+describe('destroyOrphanedInstances', () => {
+	it('destroys listed instances whose agent is gone, and no others', async () => {
+		const agentId = await seedAgent()
+		const goneId = `gone-${crypto.randomUUID()}`
+		for (const id of [agentId, goneId])
+			await env.DB.prepare(
+				"insert into agent_instances (name, agent_id, organization_id, user_id) values (?, ?, 'org-1', 'user-1')",
+			)
+				.bind(`${id}.user-1`, id)
+				.run()
+		const orphan = await getAgentByName(env.HareChat, `${goneId}.user-1`)
+		await orphan.saveMemory('left behind')
+		await destroyOrphanedInstances(env)
+		expect(await listed(goneId)).toEqual([])
+		expect(await listed(agentId)).toEqual([`${agentId}.user-1`])
 	})
 })

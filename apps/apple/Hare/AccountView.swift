@@ -180,7 +180,7 @@ struct AccountView: View {
 							.accessibilityIdentifier("deleteAccountError")
 					}
 				} footer: {
-					Text("Deletes your account, your chats and every organization only you belong to. Organizations with other members stay with them. Only billing records are kept, without your name, email or anything you wrote.")
+					Text("Deletes your account, your chats and every organization only you belong to. Organizations with other members stay with them. Billing records are kept, without your name, email or anything you wrote.")
 				}
 			}
 		}
@@ -208,7 +208,7 @@ struct AccountView: View {
 			}
 			Button("Cancel", role: .cancel) {}
 		} message: {
-			Text("This permanently deletes your account, all your chats, and every organization only you belong to, with its agents, files, memory, skills, schedules, webhooks and keys. It cannot be undone.\n\nOrganizations with other members stay, with their agents but without your chats. If you are the only owner, another member becomes owner.\n\nWe keep only billing records: amounts, dates, models, usage and internal IDs. They do not include your name, email or anything you wrote.")
+			Text("This permanently deletes your account, your chats, and every organization only you belong to, with its agents, files, memory, skills, schedules, webhooks and keys. It cannot be undone.\n\nOrganizations with other members stay, with their agents but without your chats, the webhooks that send to you, or the invitations you sent. If you are the only owner, another member becomes owner.\n\nWe keep billing records: amounts, dates, models, usage and internal IDs. They do not include your name, email or anything you wrote. The privacy policy at hare.biermancollective.com/privacy lists everything we keep.")
 		}
 		.sensoryFeedback(.error, trigger: deleteError) { _, error in
 			error != nil

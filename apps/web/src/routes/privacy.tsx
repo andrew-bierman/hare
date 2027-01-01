@@ -194,7 +194,7 @@ function PrivacyPage() {
 						<p>
 							An organization with other members stays with them, including its agents, skills and
 							keys, even those you created. If you were its only owner, another member becomes
-							owner.
+							owner. Webhooks that send to you, and invitations you sent, are deleted there too.
 						</p>
 						<p>
 							<strong className="text-foreground">What we keep.</strong> If an organization has
@@ -202,6 +202,12 @@ function PrivacyPage() {
 							amounts, balances, dates, the model and amount of usage, and internal IDs for the
 							organization, agent, user and turn. They do not include your name, email or anything
 							you wrote, and the organization&apos;s own name is removed.
+						</p>
+						<p>
+							One exception: runs started through the API before January 2, 2027 were stored without
+							a record that links them to an account, so deleting your account does not delete their
+							prompts and replies. Later runs are deleted. If you used the API before then, contact
+							us through the Support page about those runs.
 						</p>
 						<p>
 							Our hosting provider, Cloudflare, keeps recovery copies of databases, workflow run

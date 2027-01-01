@@ -11,8 +11,11 @@
 //   1. List the leaver's threads in `agent_instances`, then leave the organizations others belong to.
 //   2. List every thread of the remaining organizations' agents, then delete those agents. From here nothing
 //      can open, resume or start one.
-//   3. Destroy every listed instance. A failure stops here; the list still holds what is left.
-//   4. Delete the organizations, or reduce them to their ledger, and the user, in one transaction.
+//   3. Destroy every listed instance. A failure stops here; the list still holds what is left, for a retry or,
+//      failing that, the hourly cron.
+//   4. In one transaction, delete the user if all of that still holds, and then, if the user is gone, delete
+//      their organizations or reduce them to their ledger. If it no longer holds, because another tab made an
+//      agent or someone joined meanwhile, start again.
 import {
 	type Db,
 	listedInstances,
@@ -20,19 +23,9 @@ import {
 	organizationThreads,
 	userThreads,
 } from '@hare/data'
+import { invitation, member, organization, user, verification } from '@hare/data/auth-schema'
 import {
-	account,
-	invitation,
-	member,
-	oauthAccessToken,
-	oauthConsent,
-	oauthRefreshToken,
-	organization,
-	session,
-	user,
-	verification,
-} from '@hare/data/auth-schema'
-import {
+	agentInstances,
 	agentMcpServerSecrets,
 	agents,
 	agentWebhookEndpoints,
@@ -42,11 +35,11 @@ import {
 	orgProviderKeys,
 	reconcileRuns,
 } from '@hare/data/schema'
-import { and, eq, exists, inArray, ne, notExists, or, sql } from 'drizzle-orm'
+import { and, eq, exists, inArray, ne, not, notExists, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { promoteSuccessor } from './members'
-import { defineOperation, OperationError } from './operation'
+import { defineOperation, type OperationContext, OperationError } from './operation'
 
 export const DeleteAccountOutput = z.object({
 	ok: z.literal(true),
@@ -62,7 +55,7 @@ const INCOMPLETE =
 const ID_CHUNK = 90
 /** Instances destroyed per call to hare-agents. */
 const DESTROY_CHUNK = 100
-/** Rounds of steps 1 and 2: another tab may still be creating agents, or an invite being accepted. */
+/** How often to start again for someone who keeps adding things. */
 const MAX_ROUNDS = 5
 
 const organizationsOf = async (db: Db, userId: string) =>
@@ -134,39 +127,49 @@ async function deleteAgents(db: Db, options: { organizationId: string; userId: s
 	}
 }
 
-async function hasUnfinishedOrganization(db: Db, userId: string) {
+/**
+ * Whether everything is taken apart, tested inside the statement that deletes the user: no agent in any of
+ * their organizations, nobody else in them, none besides `closing`, and no instance still listed.
+ */
+function isTakenApart(db: Db, options: { userId: string; closing: readonly string[] }) {
+	const { userId, closing } = options
 	const other = alias(member, 'other')
-	const [row] = await db
-		.select({ id: member.id })
-		.from(member)
-		.where(
-			and(
-				eq(member.userId, userId),
-				or(
-					exists(
-						db
-							.select({ id: agents.id })
-							.from(agents)
-							.where(eq(agents.organizationId, member.organizationId)),
-					),
-					exists(
-						db
-							.select({ id: other.id })
-							.from(other)
-							.where(
-								and(eq(other.organizationId, member.organizationId), ne(other.userId, userId)),
-							),
-					),
+	const own = alias(member, 'own')
+	const ownIds = db.select({ id: own.organizationId }).from(own).where(eq(own.userId, userId))
+	// One parameter, however many there are.
+	const isClosing = sql`${own.organizationId} in (select value from json_each(${JSON.stringify(closing)}))`
+	return and(
+		notExists(
+			db.select({ id: agents.id }).from(agents).where(inArray(agents.organizationId, ownIds)),
+		),
+		notExists(
+			db
+				.select({ name: agentInstances.name })
+				.from(agentInstances)
+				.where(
+					or(eq(agentInstances.userId, userId), inArray(agentInstances.organizationId, ownIds)),
 				),
-			),
-		)
-		.limit(1)
-	return Boolean(row)
+		),
+		notExists(
+			db
+				.select({ id: other.id })
+				.from(other)
+				.where(and(inArray(other.organizationId, ownIds), ne(other.userId, userId))),
+		),
+		notExists(
+			db
+				.select({ id: own.id })
+				.from(own)
+				.where(and(eq(own.userId, userId), not(isClosing))),
+		),
+	)
 }
 
-/** Step 4 for one organization. Every statement tests that nobody is left in it once the leaver has gone. */
-function closeOrganization(db: Db, options: { organizationId: string; userId: string }) {
-	const { organizationId, userId } = options
+/**
+ * Step 4 for one organization, after the user's own statement. Each tests that nobody is left in it, so none
+ * does anything while the user is still there.
+ */
+function closeOrganization(db: Db, organizationId: string) {
 	const candidate = alias(member, 'candidate')
 	const noMembers = notExists(
 		db
@@ -181,17 +184,12 @@ function closeOrganization(db: Db, options: { organizationId: string; userId: st
 			.where(eq(ledgerEntries.organizationId, organizationId)),
 	)
 	return [
-		db
-			.delete(member)
-			.where(and(eq(member.organizationId, organizationId), eq(member.userId, userId))),
-		promoteSuccessor(db, organizationId),
 		// reconcile_runs references the organization without a cascade.
 		db
 			.delete(reconcileRuns)
 			.where(and(eq(reconcileRuns.organizationId, organizationId), noMembers, noLedger)),
 		db.delete(organization).where(and(eq(organization.id, organizationId), noMembers, noLedger)),
 		// What follows only finds rows when the ledger kept the organization.
-		db.delete(agents).where(and(eq(agents.organizationId, organizationId), noMembers)),
 		db
 			.delete(orgProviderKeys)
 			.where(and(eq(orgProviderKeys.organizationId, organizationId), noMembers)),
@@ -218,6 +216,23 @@ function closeOrganization(db: Db, options: { organizationId: string; userId: st
 	]
 }
 
+/** Step 3. */
+async function destroyListed(
+	ctx: OperationContext,
+	of: { userId: string; organizationIds: string[] },
+) {
+	const names = await listedInstances(ctx.db, of)
+	if (names.length === 0) return
+	if (!ctx.destroyInstances) throw new Error('destroyInstances dependency is not configured.')
+	try {
+		for (let i = 0; i < names.length; i += DESTROY_CHUNK)
+			await ctx.destroyInstances({ names: names.slice(i, i + DESTROY_CHUNK) })
+	} catch (error) {
+		console.error('Account deletion could not destroy every agent instance', error)
+		throw new OperationError('CONFLICT', INCOMPLETE)
+	}
+}
+
 export const deleteAccountOp = defineOperation({
 	name: 'deleteAccount',
 	summary:
@@ -237,53 +252,39 @@ export const deleteAccountOp = defineOperation({
 			.limit(1)
 		const email = (row?.email ?? ctx.principal.user.email).toLowerCase()
 
-		const organizationIds = new Set<string>()
-		let round = 0
-		do {
-			if (round++ >= MAX_ROUNDS) throw new OperationError('CONFLICT', INCOMPLETE)
-			for (const id of await leaveSharedOrganizations(db, userId)) organizationIds.add(id)
-			for (const organizationId of await organizationsOf(db, userId))
-				await deleteAgents(db, { organizationId, userId })
-		} while (await hasUnfinishedOrganization(db, userId))
-
-		const own = await organizationsOf(db, userId)
-		const names = await listedInstances(db, { userId, organizationIds: own })
-		if (names.length > 0) {
-			if (!ctx.destroyInstances) throw new Error('destroyInstances dependency is not configured.')
-			try {
-				for (let i = 0; i < names.length; i += DESTROY_CHUNK)
-					await ctx.destroyInstances({ names: names.slice(i, i + DESTROY_CHUNK) })
-			} catch (error) {
-				console.error('Account deletion could not destroy every agent instance', error)
-				throw new OperationError('CONFLICT', INCOMPLETE)
-			}
-		}
-
 		// Pending sign-in links and OAuth codes hold the email or user id in a JSON value.
 		const mentions = (text: string) => sql`instr(lower(${verification.value}), ${`"${text}"`}) > 0`
-		await db.batch([
-			// Every credential minted for this user. Bearer JWTs stop resolving with the user row.
-			db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
-			db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
-			db.delete(oauthConsent).where(eq(oauthConsent.userId, userId)),
-			db.delete(session).where(eq(session.userId, userId)),
-			db.delete(account).where(eq(account.userId, userId)),
-			db
-				.delete(verification)
-				.where(
-					or(
-						eq(sql`lower(${verification.identifier})`, email),
-						mentions(email),
-						mentions(userId.toLowerCase()),
+		const organizationIds = new Set<string>()
+		for (let round = 1, deleted = false; !deleted; round++) {
+			if (round > MAX_ROUNDS) throw new OperationError('CONFLICT', INCOMPLETE)
+			for (const id of await leaveSharedOrganizations(db, userId)) organizationIds.add(id)
+			const closing = await organizationsOf(db, userId)
+			for (const organizationId of closing) await deleteAgents(db, { organizationId, userId })
+			await destroyListed(ctx, { userId, organizationIds: [...organizationIds, ...closing] })
+			await db.batch([
+				db
+					.delete(verification)
+					.where(
+						or(
+							eq(sql`lower(${verification.identifier})`, email),
+							mentions(email),
+							mentions(userId.toLowerCase()),
+						),
 					),
-				),
-			// In organizations that stay: invitations to this person, and what they wrote in message reports.
-			db.delete(invitation).where(eq(sql`lower(${invitation.email})`, email)),
-			db.delete(contentReports).where(eq(contentReports.reporterId, userId)),
-			...own.flatMap((organizationId) => closeOrganization(db, { organizationId, userId })),
-			// Push devices, browser subscriptions, notification preferences and OAuth clients cascade.
-			db.delete(user).where(eq(user.id, userId)),
-		])
+				// In organizations that stay: invitations to this person, and what they wrote in message reports.
+				db.delete(invitation).where(eq(sql`lower(${invitation.email})`, email)),
+				db.delete(contentReports).where(eq(contentReports.reporterId, userId)),
+				// Takes with it their sessions, sign-in accounts, OAuth grants, memberships, push devices,
+				// preferences, the invitations they sent and the webhooks that deliver to them.
+				db.delete(user).where(and(eq(user.id, userId), isTakenApart(db, { userId, closing }))),
+				...closing.flatMap((organizationId) => closeOrganization(db, organizationId)),
+			])
+			for (const id of closing) organizationIds.add(id)
+			// Read back rather than counted: a second request may have deleted the user first.
+			deleted =
+				(await db.select({ id: user.id }).from(user).where(eq(user.id, userId)).limit(1)).length ===
+				0
+		}
 
 		const ids = [...organizationIds]
 		const kept = new Set<string>()

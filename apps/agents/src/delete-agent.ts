@@ -10,10 +10,13 @@
 // Isolated instances created before `agent_instances` existed are listed nowhere. A workflow step's can
 // still be named from the member thread that ran the workflow; an API run's cannot.
 import {
+	type AgentInstance,
 	createDb,
 	listedInstances,
+	listForDestruction,
 	loadAgentAccess,
 	organizationThreads,
+	orphanedInstances,
 	unlistInstances,
 } from '@hare/data'
 import { getAgentByName } from 'agents'
@@ -46,9 +49,11 @@ const badRequest = (error: z.ZodError) =>
 async function destroyInstance(env: Env, name: string): Promise<string[]> {
 	const instance = await getAgentByName(env.HareChat, name)
 	// First, while it still knows its runs: a Workflow left going would call the instance back to life.
-	const stepInstances = await instance.endWorkflowRuns()
+	const steps: AgentInstance[] = await instance.endWorkflowRuns()
+	// Listed before the thread that names them goes, so a failure in between cannot lose them.
+	await listForDestruction(createDb(env.DB), steps)
 	await instance._cf_scheduleDestroy()
-	return stepInstances
+	return steps.map((step) => step.name)
 }
 
 /** Destroys the named instances and takes each off the list as it goes, so a retry has only the rest to do. */
@@ -115,4 +120,15 @@ export async function destroyInstancesRpc(
 ): Promise<DestroyAgentInstancesRpcResponse> {
 	const parsed = InstancesInput.safeParse(input)
 	return parsed.success ? destroyAll(env, parsed.data.names) : badRequest(parsed.error)
+}
+
+/** Instances destroyed per cron run. */
+const ORPHANS_PER_RUN = 200
+
+/** Finishes what a deletion that failed, and was never retried, left behind. */
+export async function destroyOrphanedInstances(env: Env) {
+	const names = await orphanedInstances(createDb(env.DB), ORPHANS_PER_RUN)
+	if (names.length === 0) return
+	const result = await destroyAll(env, names)
+	if (!result.ok) throw new Error(result.message)
 }

@@ -88,6 +88,8 @@ export {
 	claimAgentInstance,
 	listedInstances,
 	listForDestruction,
+	listMemberThreads,
+	orphanedInstances,
 	organizationThreads,
 	unlistInstances,
 	userThreads,
