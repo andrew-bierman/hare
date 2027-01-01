@@ -1055,6 +1055,50 @@ describe('MCP elicitation in proxied calls', () => {
 		await run
 	}, 30_000)
 
+	const codeDef = (overrides: Record<string, unknown> = {}) =>
+		sseElicitingDef({
+			tools: {
+				toolSearch: false,
+				codeExecution: true,
+				approval: { codeExecution: 'always' },
+				...overrides,
+			},
+		})
+
+	const codeCall = () =>
+		`${TOOL_CALL_PREFIX}execute:${JSON.stringify({
+			code: `async () => await tools.${ELICITATION_TOOL}({})`,
+		})}`
+
+	it("prompts for a call the live chat's code makes, and Stop closes the prompt", async () => {
+		sseElicitor.reset()
+		const socket = await connect(await seedAgent(codeDef()), CAPABLE)
+		sendChat(socket.ws, codeCall())
+		await promptsIn(socket.frames)
+		expect(await call(socket.ws, 'stopReply')).toBe(true)
+		await vi.waitFor(async () => expect(await call(socket.ws, 'getElicitations')).toEqual([]), {
+			timeout: 5000,
+		})
+		socket.ws.close()
+	}, 30_000)
+
+	it('keeps a background code run’s call after the reply ends, until the run is stopped', async () => {
+		sseElicitor.reset()
+		const id = await seedAgent(codeDef({ async: { enabled: true, tools: ['execute'] } }))
+		const { run, isolated } = await heldRun({
+			id,
+			idempotencyKey: 'code-in-background',
+			prompt: codeCall(),
+		})
+		// The reply ends at once; an abort tied to it would reach the server within this wait.
+		await new Promise((resolve) => setTimeout(resolve, 2000))
+		expect(await isolated.threadForTest()).toContain('handleId')
+		expect(sseElicitor.state.cancelled).toBe(0)
+		await isolated.stopIsolatedRun()
+		await vi.waitFor(() => expect(sseElicitor.state.cancelled).toBe(1), { timeout: 5000 })
+		await run
+	}, 30_000)
+
 	it("leaves the live chat's prompt open when a run's call to the same server fails", async () => {
 		onDecline = 'completes'
 		const id = await seedAgent(elicitingDef())

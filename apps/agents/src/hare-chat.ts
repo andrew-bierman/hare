@@ -3141,8 +3141,22 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/** This instance's MCP tools; a proxied turn's come from the member instance that owns them. */
+	/** The MCP tools, as both the model and code it writes call them. */
 	#mcpToolSet(): ToolSet {
-		return this.#proxiesMcp() ? this.#proxiedMcp.tools : this.mcp.getAITools()
+		// The owning instance handles prompts for the calls proxied to it.
+		if (this.#proxiesMcp()) return this.#proxiedMcp.tools
+		const tools: ToolSet = { ...this.mcp.getAITools() }
+		for (const { serverId, name: tool, annotations } of this.mcp.listTools()) {
+			const key = mcpToolKey({ serverId, name: tool })
+			const found = tools[key]
+			if (!found || (this.#elicitationModes.get(serverId) ?? 'off') === 'off') continue
+			tools[key] = {
+				...found,
+				execute: (input: unknown, options: { abortSignal?: AbortSignal }) =>
+					this.#callElicitingTool({ serverId, tool, input, signal: options.abortSignal }),
+			}
+		}
+		return tools
 	}
 
 	#mcpEntries(): Array<{ serverId: string; name: string; annotations?: McpToolAnnotations }> {
@@ -3528,15 +3542,6 @@ export class HareChat extends VoiceThink<Env> {
 				annotations: entry.annotations,
 			})
 		}
-		for (const [name, meta] of mcpMeta) {
-			const found = mcp[name]
-			if (!found || (this.#elicitationModes.get(meta.serverId) ?? 'off') === 'off') continue
-			mcp[name] = {
-				...found,
-				execute: (input: unknown, options: { abortSignal?: AbortSignal }) =>
-					this.#callElicitingTool({ ...meta, input, signal: options.abortSignal }),
-			}
-		}
 		const all: ToolSet = { ...ctx.tools, ...mcp, ...own }
 		const enabledMap: Record<string, boolean> = {
 			web_search: def.tools.webSearch,
@@ -3704,7 +3709,9 @@ export class HareChat extends VoiceThink<Env> {
 								toolCallId: options?.toolCallId ?? '',
 								serverId: null,
 								turnId: this.activeTurn?.requestId ?? null,
-								run: () => codeExecute(asyncDecision.cleanInput, options),
+								// Its own signal: the turn's aborts when the reply ends, which this run outlives.
+								run: (signal) =>
+									codeExecute(asyncDecision.cleanInput, { ...options, abortSignal: signal }),
 							})
 						}
 						return codeExecute(asyncDecision.cleanInput, options)
