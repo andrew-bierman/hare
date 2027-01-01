@@ -86,7 +86,7 @@ public struct HareCard<Content: View>: View {
 	}
 }
 
-/// Compact capsule badge for statuses, counts, and capability tags.
+/// Compact coloured label for statuses, counts, and capability tags.
 public struct HareBadge: View, Equatable {
 	private let text: String
 	private let systemImage: String?
@@ -114,9 +114,6 @@ public struct HareBadge: View, Equatable {
 		}
 		.font(HareTypography.caption2.weight(.medium))
 		.foregroundStyle(tone.foregroundColor)
-		.padding(.horizontal, HareSpacing.sm)
-		.padding(.vertical, HareSpacing.xxs)
-		.background(tone.backgroundColor, in: Capsule())
 	}
 }
 

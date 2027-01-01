@@ -32,7 +32,7 @@ struct MarkdownBlockView: View, Equatable {
 					HareAICodeBlock(code: code, languageTag: language)
 						.equatable()
 				case .table(let table):
-					MarkdownTableView(table: table)
+					HareAIMarkdownTable(table: table, inline: Self.inlineMarkdown)
 						.equatable()
 				case .blockquote(let content):
 					HStack(alignment: .top, spacing: HareSpacing.sm) {
@@ -82,7 +82,7 @@ struct MarkdownBlockView: View, Equatable {
 		}
 	}
 
-	fileprivate static func inlineMarkdown(_ source: String) -> AttributedString {
+	private static func inlineMarkdown(_ source: String) -> AttributedString {
 		MarkdownRenderCache.inlineMarkdown(source) { raw in
 			(try? AttributedString(
 				markdown: raw,
@@ -136,96 +136,6 @@ private enum MarkdownRenderCache {
 		let built = build(source)
 		inlineCache.setObject(AttributedBox(built), forKey: key)
 		return built
-	}
-}
-
-private extension HareMarkdownTableAlignment {
-	var horizontalAlignment: HorizontalAlignment {
-		switch self {
-		case .leading: .leading
-		case .center: .center
-		case .trailing: .trailing
-		}
-	}
-
-	var textAlignment: TextAlignment {
-		switch self {
-		case .leading: .leading
-		case .center: .center
-		case .trailing: .trailing
-		}
-	}
-}
-
-private struct MarkdownTableView: View, Equatable {
-	let table: HareMarkdownTable
-
-	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.table == rhs.table
-	}
-
-	var body: some View {
-		ScrollView(.horizontal, showsIndicators: false) {
-			Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-				GridRow {
-					ForEach(Array(table.headers.enumerated()), id: \.offset) { col, header in
-						let align = alignment(for: col)
-						Text(MarkdownBlockView.inlineMarkdown(header))
-							.font(HareTypography.caption.weight(.semibold))
-							.foregroundStyle(HareColors.label)
-							.multilineTextAlignment(align.textAlignment)
-							.textSelection(.enabled)
-							.padding(.horizontal, HareSpacing.sm)
-							.padding(.vertical, HareSpacing.xs)
-							.gridColumnAlignment(align.horizontalAlignment)
-					}
-				}
-				.background(HareColors.secondaryBackground.opacity(0.75))
-
-				if !table.rows.isEmpty {
-					Divider()
-						.gridCellUnsizedAxes(.horizontal)
-				}
-
-				ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
-					GridRow {
-						ForEach(Array(row.enumerated()), id: \.offset) { col, cell in
-							let align = alignment(for: col)
-							Text(MarkdownBlockView.inlineMarkdown(cell))
-								.font(HareTypography.callout)
-								.foregroundStyle(HareColors.label)
-								.multilineTextAlignment(align.textAlignment)
-								.textSelection(.enabled)
-								.padding(.horizontal, HareSpacing.sm)
-								.padding(.vertical, HareSpacing.xs)
-								.gridColumnAlignment(align.horizontalAlignment)
-						}
-					}
-					.background(
-						rowIndex.isMultiple(of: 2)
-							? Color.clear
-							: HareColors.secondaryBackground.opacity(0.35)
-					)
-					if rowIndex + 1 < table.rows.count {
-						Divider()
-							.opacity(0.45)
-							.gridCellUnsizedAxes(.horizontal)
-					}
-				}
-			}
-		}
-		.hareSurface(.ultraThin, cornerRadius: HareRadius.md)
-		.clipShape(RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
-		.overlay(
-			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-				.strokeBorder(HareColors.separator.opacity(0.4))
-		)
-		.accessibilityElement(children: .contain)
-		.accessibilityLabel("Table with \(table.headers.count) columns and \(table.rows.count) rows")
-	}
-
-	private func alignment(for column: Int) -> HareMarkdownTableAlignment {
-		table.alignments.indices.contains(column) ? table.alignments[column] : .leading
 	}
 }
 

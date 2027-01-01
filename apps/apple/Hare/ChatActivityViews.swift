@@ -25,13 +25,6 @@ struct ActivityGroupRow: View, Equatable {
 				.foregroundStyle(.secondary)
 				.accessibilityLabel(group.title)
 		}
-		.padding(.horizontal, HareSpacing.sm)
-		.padding(.vertical, HareSpacing.sm)
-		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.md)
-		.overlay(
-			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-				.strokeBorder(HareColors.separator.opacity(0.3))
-		)
 		.hareSensoryFeedback(.selection, trigger: isExpanded)
 	}
 

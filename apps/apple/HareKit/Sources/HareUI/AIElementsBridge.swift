@@ -69,7 +69,7 @@ public func hareCodeBlockTitle(for fenceTag: String?, resolvedLanguage: AICodeLa
 }
 
 /// Bridges a Markdown fenced code block onto `AIElementsSwift.AICodeBlock` with Hare theme tokens,
-/// syntax highlighting, Liquid Glass header, line-wrap/line-number controls, and `Equatable` diffing.
+/// syntax highlighting, line-wrap/line-number controls, and `Equatable` diffing.
 public struct HareAICodeBlock: View, Equatable {
 	private let code: String
 	private let languageTag: String?
@@ -160,7 +160,7 @@ public struct HareAIToolCard: View {
 
 	public var body: some View {
 		AITool(
-			title: part.name,
+			title: UIPart.toolTitle(part.name),
 			state: hareToolState(for: part.effectiveState),
 			input: inputText,
 			output: outputText,
@@ -247,8 +247,8 @@ public func hareDefaultPromptSuggestions(agentName: String) -> [HarePromptSugges
 	]
 }
 
-/// Bridges `HarePromptSuggestion` items onto `AIElementsSwift.AISuggestions` with Liquid Glass chips
-/// and `HareAIElementsTheme.standard`.
+/// Bridges `HarePromptSuggestion` items onto `AIElementsSwift.AISuggestions` with
+///  `HareAIElementsTheme.standard`.
 public struct HareAISuggestionsBar: View, Equatable {
 	private let suggestions: [HarePromptSuggestion]
 	private let layout: AISuggestionsLayout

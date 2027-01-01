@@ -28,49 +28,47 @@ private struct RunningTaskRow: View, Equatable {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: HareSpacing.xs) {
-			HStack(spacing: HareSpacing.sm) {
-				ActivityOrb(color: color, state: .tool)
-				VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-					Text(run.name)
-						.font(HareTypography.subheadline.weight(.medium))
-						.lineLimit(1)
-					if let progress = run.progress {
-						if let fraction = progress.fraction {
-							ProgressView(progress.text, value: fraction)
-								.progressViewStyle(.linear)
-								.frame(maxWidth: 220)
-						} else {
-							Text(progress.text)
-								.font(HareTypography.caption)
-								.foregroundStyle(.secondary)
-								.lineLimit(1)
+		GroupBox {
+			VStack(alignment: .leading, spacing: HareSpacing.xs) {
+				HStack(spacing: HareSpacing.sm) {
+					ActivityOrb(color: color, state: .tool)
+					VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+						Text(run.name)
+							.font(HareTypography.subheadline.weight(.medium))
+						if let progress = run.progress {
+							if let fraction = progress.fraction {
+								ProgressView(progress.text, value: fraction)
+									.progressViewStyle(.linear)
+							} else {
+								Text(progress.text)
+									.font(HareTypography.caption)
+									.foregroundStyle(.secondary)
+							}
 						}
 					}
+					Spacer(minLength: HareSpacing.xs)
+					Button("Stop", systemImage: "stop.fill") {
+						stop()
+					}
+					.buttonStyle(.bordered)
+					.controlSize(.small)
+					.disabled(stopping || session?.status != .connected)
+					.accessibilityLabel("Stop \(run.name)")
+					.accessibilityHint("Stops the running \(run.name) task")
+					.accessibilityIdentifier("runningTaskStop.\(run.id)")
 				}
-				Spacer(minLength: HareSpacing.xs)
-				Button("Stop", systemImage: "stop.fill") {
-					stop()
+				if !run.text.isEmpty {
+					Text(run.text)
+						.font(HareTypography.callout)
+						.foregroundStyle(.secondary)
+						.lineLimit(4)
 				}
-				.buttonStyle(.bordered)
-				.controlSize(.small)
-				.disabled(stopping || session?.status != .connected)
-				.accessibilityLabel("Stop \(run.name)")
-				.accessibilityHint("Stops the running \(run.name) task")
-				.accessibilityIdentifier("runningTaskStop.\(run.id)")
+				if let stopError {
+					HareInlineErrorView(stopError)
+				}
 			}
-			if !run.text.isEmpty {
-				Text(run.text)
-					.font(HareTypography.callout)
-					.foregroundStyle(.secondary)
-					.lineLimit(4)
-			}
-			if let stopError {
-				HareInlineErrorView(stopError)
-			}
+			.frame(maxWidth: .infinity, alignment: .leading)
 		}
-		.padding(HareSpacing.sm)
-		.hareSurface(.regular, cornerRadius: HareRadius.md)
 		.accessibilityElement(children: .contain)
 		.accessibilityLabel("\(run.name), \(run.progress?.text ?? "Working…")")
 		.accessibilityIdentifier("runningTask.\(run.id)")

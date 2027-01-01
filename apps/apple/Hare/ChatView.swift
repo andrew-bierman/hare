@@ -152,7 +152,6 @@ private struct ChatThread: View {
 	let onShowSettings: () -> Void
 	@Environment(AppModel.self) private var model
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-	@ScaledMetric(relativeTo: .body) private var jumpButtonSize: CGFloat = 36
 	@State private var showsConnectedApps = false
 	@State private var showsContext = false
 	@State private var showsElicitations = false
@@ -384,33 +383,28 @@ private struct ChatThread: View {
 									.frame(maxWidth: .infinity, alignment: .leading)
 							}
 							if let firstPrompt = session.elicitations.first {
-								HStack(spacing: 10) {
-									Label {
-										VStack(alignment: .leading, spacing: 2) {
-											Text("\(firstPrompt.server) is asking")
-												.font(.subheadline.weight(.medium))
-											Text(firstPrompt.message)
-												.font(.caption)
-												.foregroundStyle(.secondary)
-												.lineLimit(2)
+								GroupBox {
+									HStack(spacing: 10) {
+										Label {
+											VStack(alignment: .leading, spacing: 2) {
+												Text("\(firstPrompt.server) is asking")
+													.font(.subheadline.weight(.medium))
+												Text(firstPrompt.message)
+													.font(.caption)
+													.foregroundStyle(.secondary)
+											}
+										} icon: {
+											Image(systemName: "questionmark.bubble")
+												.foregroundStyle(.orange)
 										}
-									} icon: {
-										Image(systemName: "questionmark.bubble")
-											.foregroundStyle(.orange)
+										Spacer(minLength: 8)
+										Button("Respond", systemImage: "arrow.up.forward.square") {
+											showsElicitations = true
+										}
+										.buttonStyle(.borderedProminent)
+										.controlSize(.small)
 									}
-									Spacer(minLength: 8)
-									Button("Respond", systemImage: "arrow.up.forward.square") {
-										showsElicitations = true
-									}
-									.buttonStyle(.borderedProminent)
-									.controlSize(.small)
 								}
-								.padding(HareSpacing.sm)
-								.hareSurface(.regular, cornerRadius: HareRadius.md)
-								.overlay(
-									RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-										.strokeBorder(HareColors.warning.opacity(0.35))
-								)
 								.accessibilityElement(children: .contain)
 								.accessibilityIdentifier("elicitationInlinePrompt")
 							}
@@ -500,10 +494,9 @@ private struct ChatThread: View {
 								} label: {
 									Image(systemName: "arrow.down")
 										.font(HareTypography.body.weight(.semibold))
-										.frame(width: jumpButtonSize, height: jumpButtonSize)
 								}
 								.hareFloatingButtonStyle()
-								.shadow(radius: 4, y: 2)
+								.controlSize(.large)
 								.padding()
 								.accessibilityLabel("Jump to bottom")
 								.accessibilityHint("Scrolls to the latest message")

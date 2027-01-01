@@ -282,14 +282,8 @@ struct MessageRow: View, Equatable {
 					Spacer(minLength: 48)
 					messageContent
 						.padding(HareSpacing.md)
-						.background(
-							HareColors.accent.opacity(0.14),
-							in: RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
-						)
-						.overlay(
-							RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
-								.strokeBorder(HareColors.accent.opacity(0.22))
-						)
+						// SwiftUI has no message bubble, so this one fill is drawn by hand.
+						.background(.fill.tertiary, in: .rect(cornerRadius: HareRadius.lg))
 				}
 			} else {
 				messageContent

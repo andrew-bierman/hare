@@ -22,34 +22,29 @@ public func hareCitationSources(from parts: [UIPart]) -> [AICitationSource] {
 	return AISourcesGrouper.deduplicated(rawSources)
 }
 
-/// Bridges multiple `UIPart.source` citations onto `AIElementsSwift.AISources` with Liquid Glass styling,
-/// domain grouping (`All` / `By domain`), and `Equatable` diffing.
+/// Bridges multiple `UIPart.source` citations onto `AIElementsSwift.AISources` with
+/// domain grouping (`All` / `By Domain`) and `Equatable` diffing.
 public struct HareAISourcesDisclosure: View, Equatable {
 	private let sources: [AICitationSource]
 	private let initiallyExpanded: Bool
-	private let maxDomainBadges: Int
 
 	public init(
 		parts: [UIPart],
-		initiallyExpanded: Bool = false,
-		maxDomainBadges: Int = 3
+		initiallyExpanded: Bool = false
 	) {
 		self.sources = hareCitationSources(from: parts)
 		self.initiallyExpanded = initiallyExpanded
-		self.maxDomainBadges = maxDomainBadges
 	}
 
 	nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
 		lhs.sources == rhs.sources
 			&& lhs.initiallyExpanded == rhs.initiallyExpanded
-			&& lhs.maxDomainBadges == rhs.maxDomainBadges
 	}
 
 	public var body: some View {
 		AISources(
 			sources: sources,
-			initiallyExpanded: initiallyExpanded,
-			maxDomainBadges: maxDomainBadges
+			initiallyExpanded: initiallyExpanded
 		)
 		.hareAIElementsTheme()
 	}

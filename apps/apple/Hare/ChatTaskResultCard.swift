@@ -20,22 +20,22 @@ struct TaskResultCard: View, Equatable {
 	}
 
 	var body: some View {
-		DisclosureGroup(isExpanded: $isExpanded) {
-			let body = task.body(from: text)
-			if body.isEmpty {
-				EmptyView()
-			} else {
-				MarkdownBlockView(text: body)
-					.frame(maxWidth: .infinity, alignment: .leading)
+		GroupBox {
+			DisclosureGroup(isExpanded: $isExpanded) {
+				let body = task.body(from: text)
+				if body.isEmpty {
+					EmptyView()
+				} else {
+					MarkdownBlockView(text: body)
+						.frame(maxWidth: .infinity, alignment: .leading)
+				}
+			} label: {
+				Label(task.title, systemImage: icon)
+					.font(HareTypography.subheadline.weight(.medium))
+					.foregroundStyle(task.isFailed ? HareColors.error : HareColors.label)
+					.accessibilityLabel(task.title)
 			}
-		} label: {
-			Label(task.title, systemImage: icon)
-				.font(HareTypography.subheadline.weight(.medium))
-				.foregroundStyle(task.isFailed ? HareColors.error : HareColors.label)
-				.accessibilityLabel(task.title)
 		}
-		.padding(HareSpacing.sm)
-		.hareSurface(.regular, cornerRadius: HareRadius.md)
 		.accessibilityIdentifier("taskResultCard")
 	}
 
