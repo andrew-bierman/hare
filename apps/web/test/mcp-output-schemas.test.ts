@@ -16,7 +16,7 @@ import {
 	operations,
 	type Principal,
 } from '@hare/core'
-import { createDb } from '@hare/data'
+import { createDb, unlistInstances } from '@hare/data'
 import {
 	account as accountTable,
 	member as memberTable,
@@ -253,6 +253,10 @@ describe('MCP output schemas', () => {
 						},
 					],
 				}) as unknown as ReturnType<NonNullable<OperationDeps['readMcpConnections']>>,
+			destroyInstances: async ({ names }) => {
+				await unlistInstances(db, names)
+				return { destroyed: names.length }
+			},
 			workflows: {
 				start: () => Promise.resolve(workflowRun),
 				list: () => Promise.resolve([workflowRunSummary]),
