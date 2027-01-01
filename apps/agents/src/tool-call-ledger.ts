@@ -14,6 +14,8 @@ const MAY_HAVE_RUN = {
 const KEEP_MS = 24 * 60 * 60 * 1000
 
 interface Call {
+	/** The user message being answered: an approval continues its reply in a new turn. */
+	message: string
 	/** The turn's operation id, which a recovered turn keeps. */
 	turn: string
 	toolCallId: string
@@ -34,7 +36,7 @@ export class ToolCallLedger {
 	#table() {
 		if (this.#ready) return
 		void this.#sql`CREATE TABLE IF NOT EXISTS hare_tool_calls (
-			turn TEXT NOT NULL, tool_call_id TEXT NOT NULL, tool TEXT NOT NULL, input_hash TEXT NOT NULL,
+			message TEXT NOT NULL, turn TEXT NOT NULL, tool_call_id TEXT NOT NULL, tool TEXT NOT NULL, input_hash TEXT NOT NULL,
 			instance TEXT NOT NULL, finished INTEGER NOT NULL DEFAULT 0, output TEXT,
 			interrupted INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL)`
 		this.#ready = true
@@ -42,16 +44,16 @@ export class ToolCallLedger {
 
 	/**
 	 * Records a call that is about to run, or returns what to answer instead of running it: the same call
-	 * was made before this turn was interrupted.
+	 * was made for this message before an interruption.
 	 */
-	start({ turn, toolCallId, tool, input }: Call): { output: unknown } | undefined {
+	start({ message, turn, toolCallId, tool, input }: Call): { output: unknown } | undefined {
 		this.#table()
 		const hash = createHash('sha256').update(stableJson(input)).digest('hex')
 		// A running call of another instance was cut off, whether or not recovery has said so yet. The same
 		// id again is that call itself being driven, such as after an approval.
 		const [before] = this.#sql<{ finished: number; output: string | null }>`
 			SELECT finished, output FROM hare_tool_calls
-			WHERE turn = ${turn} AND tool = ${tool} AND input_hash = ${hash}
+			WHERE message = ${message} AND tool = ${tool} AND input_hash = ${hash}
 				AND (interrupted = 1 OR (finished = 0 AND instance <> ${this.#instance} AND tool_call_id <> ${toolCallId}))
 			ORDER BY finished DESC LIMIT 1`
 		if (before)
@@ -59,8 +61,8 @@ export class ToolCallLedger {
 		const now = Date.now()
 		void this.#sql`DELETE FROM hare_tool_calls WHERE started_at < ${now - KEEP_MS}`
 		void this.#sql`
-			INSERT INTO hare_tool_calls (turn, tool_call_id, tool, input_hash, instance, started_at)
-			VALUES (${turn}, ${toolCallId}, ${tool}, ${hash}, ${this.#instance}, ${now})`
+			INSERT INTO hare_tool_calls (message, turn, tool_call_id, tool, input_hash, instance, started_at)
+			VALUES (${message}, ${turn}, ${toolCallId}, ${tool}, ${hash}, ${this.#instance}, ${now})`
 		return undefined
 	}
 
@@ -72,10 +74,16 @@ export class ToolCallLedger {
 			WHERE turn = ${turn} AND tool_call_id = ${toolCallId} AND interrupted = 0`
 	}
 
-	/** From here on, a call this turn has already made is not run again. */
-	interrupted(turn: string) {
+	/** From here on, a call already made for this message is not run again. */
+	interrupted(message: string) {
 		this.#table()
-		void this.#sql`UPDATE hare_tool_calls SET interrupted = 1 WHERE turn = ${turn}`
+		void this.#sql`UPDATE hare_tool_calls SET interrupted = 1 WHERE message = ${message}`
+	}
+
+	/** A reply the person asked for afresh, such as a regenerate: its calls are new ones. */
+	startOver(message: string, turn: string) {
+		this.#table()
+		void this.#sql`DELETE FROM hare_tool_calls WHERE message = ${message} AND turn <> ${turn}`
 	}
 }
 

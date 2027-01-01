@@ -19,7 +19,7 @@ import {
 	BIG_JSON_WORD,
 	ECHO_PREFIX,
 	FAIL_AFTER_TOOL_PREFIX,
-	INSIST_PREFIX,
+	SCRIPT_PREFIX,
 	FAIL_ONCE_PREFIX,
 	FAIL_WORD,
 	HUNG_MODEL,
@@ -77,7 +77,6 @@ const summaryEfforts = new Map<string, Array<ReturnType<typeof creditsReasoningE
 /** The AI Gateway log id the stub models report, set per test through the stub agent. */
 const gatewayLogStub = { logId: '' }
 
-/** Holds the main stub stream open until a test releases it, so a test can act mid-turn. */
 const sideEffects = new Map<string, number>()
 
 function toolCallStream(
@@ -105,6 +104,22 @@ function toolCallStream(
 	})
 }
 
+function sideEffectTool(needsApproval: boolean) {
+	return tool({
+		description: 'Does something in the world, then waits if told to',
+		inputSchema: z.object({ id: z.string(), hang: z.boolean().optional() }),
+		needsApproval,
+		execute: async ({ id, hang }) => {
+			const count = (sideEffects.get(id) ?? 0) + 1
+			sideEffects.set(id, count)
+			// Only the first run hangs: it is the one the interruption cuts off.
+			if (hang && count === 1) await new Promise(() => {})
+			return `effect ${count} done`
+		},
+	})
+}
+
+/** Holds the main stub stream open until a test releases it, so a test can act mid-turn. */
 let streamHold: { promise: Promise<void>; release: () => void } | null = null
 
 /** Captured tool metadata from the most recent stub stream call, keyed by agent instance name. */
@@ -374,15 +389,13 @@ function stubModel(
 			}
 
 			const last = options.prompt.at(-1)
-			const insisted = textOf(options.prompt.filter((m) => m.role === 'user').at(-1))
-			if (
-				last?.role === 'tool' &&
-				insisted.startsWith(INSIST_PREFIX) &&
-				toolResultText(last).includes('The tool call was interrupted')
-			) {
-				return Promise.resolve({
-					stream: toolCallStream(insisted.slice(INSIST_PREFIX.length), finishMetadata),
-				})
+			const scriptAt = options.prompt.map((m) => m.role).lastIndexOf('user')
+			const asked = options.prompt[scriptAt]
+			if (asked && textOf(asked).startsWith(SCRIPT_PREFIX)) {
+				const calls = JSON.parse(textOf(asked).slice(SCRIPT_PREFIX.length)) as string[]
+				const made = options.prompt.slice(scriptAt).filter((m) => m.role === 'tool').length
+				const next = calls[made]
+				if (next) return Promise.resolve({ stream: toolCallStream(next, finishMetadata) })
 			}
 			if (last?.role === 'tool') {
 				const asked = textOf(options.prompt.filter((m) => m.role === 'user').at(-1))
@@ -414,10 +427,6 @@ function stubModel(
 			const text = textOf(last)
 			streamPrompts.push(text)
 			const failsAfterTool = text.startsWith(FAIL_AFTER_TOOL_PREFIX)
-			if (text.startsWith(INSIST_PREFIX))
-				return Promise.resolve({
-					stream: toolCallStream(text.slice(INSIST_PREFIX.length), finishMetadata),
-				})
 			if (text.startsWith(TOOL_CALL_PREFIX) || failsAfterTool) {
 				const rest = failsAfterTool ? 'huge_tool:{}' : text.slice(TOOL_CALL_PREFIX.length)
 				const sep = rest.indexOf(':')
@@ -693,7 +702,6 @@ export class HareChat extends ProductionHareChat {
 		return [...streamPrompts]
 	}
 
-	/** How often the stub models were called, across every instance in this isolate. */
 	sideEffectsForTest(id: string) {
 		return sideEffects.get(id) ?? 0
 	}
@@ -702,6 +710,7 @@ export class HareChat extends ProductionHareChat {
 		return JSON.stringify(this.messages)
 	}
 
+	/** How often the stub models were called, across every instance in this isolate. */
 	stubCallsForTest() {
 		return { ...stubCalls }
 	}
@@ -873,17 +882,8 @@ export class HareChat extends ProductionHareChat {
 	override getTools() {
 		return {
 			...super.getTools(),
-			side_effect: tool({
-				description: 'Does something in the world, then waits if told to',
-				inputSchema: z.object({ id: z.string(), hang: z.boolean().optional() }),
-				execute: async ({ id, hang }) => {
-					const count = (sideEffects.get(id) ?? 0) + 1
-					sideEffects.set(id, count)
-					// Only the first run hangs: it is the one the interruption cuts off.
-					if (hang && count === 1) await new Promise(() => {})
-					return `effect ${count} done`
-				},
-			}),
+			side_effect: sideEffectTool(false),
+			ask_effect: sideEffectTool(true),
 			huge_tool: tool({
 				description: 'Returns a large string to exercise the tool-result size cap',
 				inputSchema: z.object({}),

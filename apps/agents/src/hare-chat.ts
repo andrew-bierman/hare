@@ -4446,6 +4446,8 @@ export class HareChat extends VoiceThink<Env> {
 			channel: this.activeTurn?.channel,
 			voiceChannel: VOICE_CHANNEL,
 		})
+		const asked = this.#answering()
+		if (turn && asked && !ctx.continuation) this.#toolCalls.startOver(asked, turn)
 		const loaded = await this.#load()
 		const { def, row } = loaded
 		this.#turnMaxSteps = def.loop.maxSteps
@@ -4765,6 +4767,7 @@ export class HareChat extends VoiceThink<Env> {
 		const mcp = this.#mcpEntries().find((entry) => mcpToolKey(entry) === tool)
 		if (READ_ONLY_TOOL_NAMES.has(tool) || mcp?.annotations?.readOnlyHint === true) return
 		const answer = this.#toolCalls.start({
+			message: this.#answering() ?? turn,
 			turn,
 			toolCallId: ctx.toolCallId,
 			tool,
@@ -4774,8 +4777,13 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	override async onChatRecovery(ctx: ChatRecoveryContext) {
-		this.#toolCalls.interrupted(ctx.requestId)
+		this.#toolCalls.interrupted(this.#answering() ?? ctx.requestId)
 		return super.onChatRecovery(ctx)
+	}
+
+	/** The id of the user message the current reply answers. */
+	#answering() {
+		return this.messages.filter((message) => message.role === 'user').at(-1)?.id
 	}
 
 	/**
