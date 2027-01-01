@@ -515,7 +515,8 @@ func attachScreenshot(_ name: String, of app: XCUIApplication, in test: XCTestCa
 	#if os(macOS)
 		let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
 	#else
-		let attachment = XCTAttachment(screenshot: app.screenshot())
+		// The app's own screenshot is cut off when an iPad is on its side.
+		let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
 	#endif
 	attachment.name = name
 	attachment.lifetime = .keepAlways
