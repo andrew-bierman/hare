@@ -1068,6 +1068,16 @@ export class HareChat extends ProductionHareChat {
 		}
 	}
 
+	#progressMs: [number, number] | undefined
+
+	setVoiceProgressForTest(first: number, every: number) {
+		this.#progressMs = [first, every]
+	}
+
+	protected override voiceProgressMs(): [number, number] {
+		return this.#progressMs ?? super.voiceProgressMs()
+	}
+
 	liveConnectionsForTest() {
 		return this.#live.map(({ url, headers, received, closed }) => ({
 			url,

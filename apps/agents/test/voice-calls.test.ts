@@ -735,6 +735,83 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 		ws.close()
 	})
 
+	const SLOW_REPLY = 'word '.repeat(30).trim()
+
+	/** A dual-mode Gemini call, and the task its live model hands to Think. */
+	async function handOff(task: string) {
+		const def = definition({
+			voice: { enabled: true, mode: 'dual', live: { model: 'google/gemini-live-1' } },
+		})
+		const { orgId, agentId, stub } = await seedVoiceAgent(def)
+		await addKey(orgId)
+		await stub.setVoiceProgressForTest(100, 100)
+		const call = await startCall(agentId)
+		await call.seen('status', { status: 'listening' })
+		await stub.liveSendForTest(0, {
+			toolCall: { functionCalls: [{ id: 'fc-1', name: 'delegate_to_think', args: { task } }] },
+		})
+		const sent = async () =>
+			(await stub.liveConnectionsForTest())[0]!.received.map(
+				(f) =>
+					JSON.parse(f) as {
+						toolResponse?: { functionResponses: unknown[] }
+						clientContent?: { turns: { parts: { text: string }[] }[] }
+					},
+			)
+		const responses = async () =>
+			(await sent()).flatMap((f) => f.toolResponse?.functionResponses ?? [])
+		const notices = async () =>
+			(await sent()).flatMap((f) => f.clientContent?.turns[0]?.parts[0]?.text ?? [])
+		return { ...call, stub, responses, notices }
+	}
+
+	it('acknowledges a handed-off task at once, reports progress, then says the result', async () => {
+		const logs = captureConsole()
+		const { ws, stub, responses, notices } = await handOff(`tell me ${SLOW_WORD}`)
+
+		await vi.waitFor(async () =>
+			expect(await responses()).toMatchObject([{ id: 'fc-1', response: { status: 'started' } }]),
+		)
+		// The acknowledgement is spoken and the turn ends; the task is still running.
+		expect((await notices()).some((n) => n.includes('has finished'))).toBe(false)
+		await stub.liveSendForTest(0, { serverContent: { turnComplete: true } })
+		await vi.waitFor(
+			async () => expect((await notices()).join()).toContain('is still running after'),
+			{ timeout: 15_000 },
+		)
+		await vi.waitFor(
+			async () =>
+				expect((await notices()).join()).toContain(`Tell the caller the result now: ${SLOW_REPLY}`),
+			{ timeout: 15_000 },
+		)
+		expect(await responses()).toHaveLength(1)
+		expect(logs.text()).toContain('Voice task started')
+		expect(logs.text()).toMatch(/Voice task finished .*ms: \d+.*callEnded: false/)
+		ws.close()
+	})
+
+	it('finishes a handed-off task into the thread when the caller hangs up first', async () => {
+		const logs = captureConsole()
+		const { ws, stub, send, responses } = await handOff(`tell me ${SLOW_WORD}`)
+		await vi.waitFor(async () => expect(await responses()).toHaveLength(1))
+		send('end_call')
+		await vi.waitFor(async () =>
+			expect((await stub.liveConnectionsForTest())[0]!.closed).toBe(true),
+		)
+		ws.close()
+
+		await vi.waitFor(() => expect(logs.text()).toMatch(/Voice task finished .*callEnded: true/), {
+			timeout: 15_000,
+		})
+		await runInDurableObject(stub, async (instance) => {
+			const last = instance.messages.at(-1)!
+			expect(last.role).toBe('assistant')
+			expect(last.parts).toContainEqual(
+				expect.objectContaining({ type: 'text', text: 'word '.repeat(30) }),
+			)
+		})
+	})
+
 	it('runs a GPT-Live call: its own protocol, and delegations answered by Think', async () => {
 		const def = definition({
 			voice: {

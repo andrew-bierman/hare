@@ -353,6 +353,11 @@ function voiceRate(price: Record<string, number> | undefined, kind: 'stt' | 'tts
 /** The schedule callback reminders run; platform schedules use others and stay out of the model's reach. */
 const REMINDER_CALLBACK = 'runReminder'
 const VOICE_CHANNEL = 'voice'
+/** How soon a task a live call handed off is first reported on, and how often after that. */
+const VOICE_PROGRESS_FIRST_MS = 10_000
+const VOICE_PROGRESS_EVERY_MS = 20_000
+/** Marks text a live model is given that the caller did not say. */
+const APP_NOTICE = '[Notice from the app, not said by the caller]'
 /** `metadata.source` of the message that carries a background task's result. */
 const TASK_MESSAGE_SOURCE = 'task'
 
@@ -1584,27 +1589,13 @@ export class HareChat extends VoiceThink<Env> {
 		const onFatalError = () => {
 			void this.#endLiveCall(connection.id)
 		}
-		// Neither the caller talking nor hanging up cancels a delegated task.
-		const askThink = (task: string) => {
-			const answer = (async () => {
-				let text = ''
-				for await (const delta of streamTurnText((callback) =>
-					this.runTurn({ mode: 'stream', input: task, channel: VOICE_CHANNEL, callback }),
-				)) {
-					text += delta
-				}
-				return (loaded.def.voice.plainSpeech ? speakable(text) : text) ?? text
-			})()
-			this.#delegated++
-			this.ctx.waitUntil(
-				answer
-					.catch(() => {})
-					.finally(() => {
-						this.#delegated--
-					}),
-			)
-			return answer
-		}
+		const askThink = (task: string) =>
+			this.#handOff(connection.id, task, {
+				model: live.model,
+				plainSpeech: loaded.def.voice.plainSpeech,
+				// GPT-Live is given the result as the answer to its own delegation.
+				announce: api !== 'openai-live',
+			})
 		const session: LiveCall =
 			api === 'openai-live'
 				? new GptLiveSession({
@@ -1636,26 +1627,13 @@ export class HareChat extends VoiceThink<Env> {
 							const active = this.#calls.get(connection.id)
 							if (active) this.#touchCall(active)
 							if (mode === 'dual' && name === DELEGATE_TOOL_NAME) {
-								// The wait running out does not cancel the task either.
-								const answer = askThink(
+								// Answered at once so the call is never silent; the result follows as a notice.
+								void askThink(
 									typeof args.task === 'string' ? args.task : JSON.stringify(args),
-								)
-								let timer: ReturnType<typeof setTimeout> | undefined
-								const waited = new Promise<null>((resolve) => {
-									timer = setTimeout(() => resolve(null), live.dual.thinkTimeoutMs)
-								})
-								const spoken = await Promise.race([answer, waited]).finally(() =>
-									clearTimeout(timer),
-								)
-								// The session drops a response to a call it cancelled, so say that answer separately.
-								if (spoken !== null && !signal.aborted) return { answer: spoken || 'Done.' }
-								void answer.then(
-									(late) => this.#announce(connection.id, late),
-									(error: unknown) => console.error('A delegated voice task failed', error),
-								)
+								).catch(() => {})
 								return {
-									status: 'still running',
-									note: 'You will be given the result when it is ready.',
+									status: 'started',
+									note: 'You do not have the result yet. If you have not just done so, tell the caller in a few words that you are on it. Progress and the result will arrive as notices from the app; do not call this again for the same request, and do not guess the answer.',
 								}
 							}
 							const found = this.getTools()[name]
@@ -1679,6 +1657,97 @@ export class HareChat extends VoiceThink<Env> {
 			for (const text of pending.pendingText) session.sendText(text, 'caller')
 			if (pending.interrupted) session.interrupt()
 		}
+	}
+
+	/**
+	 * Runs a task a live call handed to Think. Neither the caller talking nor hanging up cancels it, and its
+	 * reply lands in the thread either way. While it runs the call is told how it is going; when it ends, the
+	 * call that asked is told, or whatever call is open by then.
+	 */
+	#handOff(
+		connectionId: string,
+		task: string,
+		options: { model: string; plainSpeech: boolean; announce: boolean },
+	): Promise<string> {
+		const id = crypto.randomUUID().slice(0, 8)
+		const startedAt = Date.now()
+		const seconds = () => Math.round((Date.now() - startedAt) / 1000)
+		const calls = new Set<string>()
+		let step = ''
+		console.warn('Voice task started', { task: id, model: options.model })
+		this.#delegated++
+
+		const [firstMs, everyMs] = this.voiceProgressMs()
+		let timer: ReturnType<typeof setTimeout>
+		const report = () => {
+			this.#liveCalls
+				.get(connectionId)
+				?.sendProgress(
+					`${APP_NOTICE} The task you handed off is still running after ${seconds()} seconds${
+						step ? `; the latest step is ${step}` : ''
+					}. It is not finished. Tell the caller in one short sentence that you are still on it.`,
+				)
+			timer = setTimeout(report, everyMs)
+		}
+		timer = setTimeout(report, firstMs)
+
+		const answer = (async () => {
+			let text = ''
+			for await (const delta of streamTurnText((callback) =>
+				this.runTurn({
+					mode: 'stream',
+					input: task,
+					channel: VOICE_CHANNEL,
+					callback: {
+						...callback,
+						onEvent: (json) => {
+							const chunk = JSON.parse(json) as { type?: string; toolName?: unknown }
+							if (chunk.type?.startsWith('tool-') && typeof chunk.toolName === 'string') {
+								step = chunk.toolName.replaceAll('_', ' ')
+								calls.add((chunk as { toolCallId?: string }).toolCallId ?? step)
+							}
+							return callback.onEvent(json)
+						},
+					},
+				}),
+			)) {
+				text += delta
+			}
+			return (options.plainSpeech ? speakable(text) : text) ?? text
+		})()
+
+		const finish = (result: string, error?: unknown) => {
+			clearTimeout(timer)
+			this.#delegated--
+			const asking = this.#calls.has(connectionId)
+			const details = {
+				task: id,
+				model: options.model,
+				ms: Date.now() - startedAt,
+				toolCalls: calls.size,
+				callEnded: !asking,
+			}
+			if (error === undefined) console.warn('Voice task finished', details)
+			else console.error('Voice task failed', details, error)
+			const targets = !asking ? [...this.#calls.keys()] : options.announce ? [connectionId] : []
+			for (const target of targets) this.#announce(target, result)
+		}
+		this.ctx.waitUntil(
+			answer.then(
+				(text) => finish(text.trim() || 'It finished without a written answer.'),
+				(error: unknown) =>
+					finish(
+						'It failed before finishing, so there is no result. The chat has no answer.',
+						error,
+					),
+			),
+		)
+		return answer
+	}
+
+	/** First and repeat delay of the spoken progress on a handed-off task; a seam for tests. */
+	protected voiceProgressMs(): [number, number] {
+		return [VOICE_PROGRESS_FIRST_MS, VOICE_PROGRESS_EVERY_MS]
 	}
 
 	/** What a live model, which keeps no thread of its own, needs to know: what the agent remembers and said. */
@@ -2115,7 +2184,7 @@ export class HareChat extends VoiceThink<Env> {
 		const live = this.#liveCalls.get(connectionId)
 		if (live) {
 			live.sendText(
-				`A task you were working on has finished. Tell the caller the result: ${spoken}`,
+				`${APP_NOTICE} A task you were working on has finished. Tell the caller the result now: ${spoken}`,
 			)
 			return
 		}

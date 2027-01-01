@@ -54,6 +54,8 @@ export interface LiveCall {
 	sendAudio(pcm16k: ArrayBuffer): void
 	/** Text from the caller's keyboard, or, by default, from the app for the model to act on. */
 	sendText(text: string, from?: 'caller' | 'app'): void
+	/** How a handed-off task is going; dropped rather than said over someone. */
+	sendProgress(text: string): void
 	interrupt(): void
 	close(): void
 }
@@ -151,6 +153,11 @@ export class GptLiveSession implements LiveCall {
 		for (const part of splitForAppend(content, { maxParts: 1 })) {
 			this.#sendRaw(gptLiveAppendFrame({ kind: 'thinking', content: part, delegationId: null }))
 		}
+	}
+
+	sendProgress(text: string): void {
+		if (this.#status === 'speaking' || this.#userText) return
+		this.sendText(text, 'app')
 	}
 
 	/**

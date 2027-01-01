@@ -877,11 +877,6 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						label: 'Delegation instructions',
 						multiline: true,
 					},
-					{
-						path: 'voice.live.dual.thinkTimeoutMs',
-						label: 'Wait for the answer (ms)',
-						step: 1_000,
-					},
 				],
 			},
 			{

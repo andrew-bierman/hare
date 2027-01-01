@@ -892,7 +892,7 @@
 							"type": "object",
 							"properties": {
 								"delegationInstructions": {
-									"default": "On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. Never say something is done, saved, sent or found until delegate_to_think has returned it. Then say the result briefly.",
+									"default": "On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. It answers at once that the task has started; progress and the result arrive later as notices from the app. Pass each on briefly. Never say something is done, saved, sent or found until the result has arrived.",
 									"type": "string",
 									"maxLength": 1000
 								},

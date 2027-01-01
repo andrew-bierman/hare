@@ -442,4 +442,37 @@ describe('LiveVoiceSession', () => {
 		send(audio)
 		expect(binary).toHaveLength(2)
 	})
+
+	it('holds a notice from the app until the reply being spoken has ended', async () => {
+		const upstream = new FakeWebSocket()
+		const { connection } = makeConnection()
+		const session = new LiveVoiceSession({
+			api: 'google-live',
+			model: 'gemini-live-1',
+			speaker: 'Aoede',
+			instructions: 'Be brief.',
+			leg: { kind: 'byok', provider: 'google', apiKey: 'AIza-secret' },
+			connection,
+			tools: [],
+			onToolCall: async () => ({}),
+			connect: async () => upstream as unknown as WebSocket,
+		})
+		await vi.waitFor(() => expect(upstream.sent.length).toBe(1))
+		const server = (payload: unknown) => upstream.emit('message', { data: JSON.stringify(payload) })
+		server({ setupComplete: {} })
+		server({ serverContent: { outputTranscription: { text: 'On it.' } } })
+
+		session.sendProgress('still running')
+		session.sendText('the result')
+		await new Promise((resolve) => setTimeout(resolve, 400))
+		expect(upstream.sent.filter((f) => f.includes('clientContent'))).toEqual([])
+
+		server({ serverContent: { turnComplete: true } })
+		await vi.waitFor(() =>
+			expect(upstream.sent.filter((f) => f.includes('clientContent'))).toHaveLength(1),
+		)
+		// The stale progress note is dropped; only the result is said.
+		expect(upstream.sent.at(-1)).toContain('the result')
+		session.close()
+	})
 })

@@ -63,11 +63,13 @@ export const LIVE_VAD_MODES = ['server_vad', 'semantic_vad', 'disabled'] as cons
 export type LiveVadMode = (typeof LIVE_VAD_MODES)[number]
 
 export const DEFAULT_DUAL_DELEGATION_INSTRUCTIONS =
-	'On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. Never say something is done, saved, sent or found until delegate_to_think has returned it. Then say the result briefly.'
+	'On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. It answers at once that the task has started; progress and the result arrive later as notices from the app. Pass each on briefly. Never say something is done, saved, sent or found until the result has arrived.'
 
-/** The first default. Saved versions hold a copy of it, and with it the voice claimed work it never delegated. */
-const RETIRED_DUAL_DELEGATION_INSTRUCTIONS =
-	'For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.'
+/** Earlier defaults. Saved versions hold a copy of theirs, which would not match how the tool now answers. */
+const RETIRED_DUAL_DELEGATION_INSTRUCTIONS: ReadonlySet<string> = new Set([
+	'For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.',
+	'On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. Never say something is done, saved, sent or found until delegate_to_think has returned it. Then say the result briefly.',
+])
 
 /** Which server-initiated prompts (`elicitation/create`) an MCP server may show in chat. */
 export const MCP_ELICITATION_MODES = ['off', 'form', 'url', 'all'] as const
@@ -348,11 +350,12 @@ export const AgentDefinitionV1 = z
 									.string()
 									.max(1_000)
 									.overwrite((text) =>
-										text === RETIRED_DUAL_DELEGATION_INSTRUCTIONS
+										RETIRED_DUAL_DELEGATION_INSTRUCTIONS.has(text)
 											? DEFAULT_DUAL_DELEGATION_INSTRUCTIONS
 											: text,
 									)
 									.default(DEFAULT_DUAL_DELEGATION_INSTRUCTIONS),
+								/** Unused: a handed-off task is acknowledged at once. Kept so saved versions load. */
 								thinkTimeoutMs: z.number().int().min(5_000).max(120_000).default(30_000),
 							})
 							.prefault({}),

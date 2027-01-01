@@ -2257,7 +2257,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "section-voice-3": {
       "children": [
         "voice.live.dual.delegationInstructions",
-        "voice.live.dual.thinkTimeoutMs",
       ],
       "props": {
         "footer": "Used only in Dual-Model (Live + Think) mode, where the realtime voice model delegates complex reasoning and tools to Think on the voice channel.",
@@ -3170,22 +3169,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "TextField",
-    },
-    "voice.live.dual.thinkTimeoutMs": {
-      "props": {
-        "disabled": false,
-        "hint": null,
-        "integer": true,
-        "label": "Wait for the answer (ms)",
-        "max": 120000,
-        "min": 5000,
-        "scale": 1,
-        "step": 1000,
-        "value": {
-          "$bindState": "/definition/voice/live/dual/thinkTimeoutMs",
-        },
-      },
-      "type": "Stepper",
     },
     "voice.live.ephemeral.allowWebRtc": {
       "props": {
@@ -5610,7 +5593,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "keyterms": [],
         "live": {
           "dual": {
-            "delegationInstructions": "On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. Never say something is done, saved, sent or found until delegate_to_think has returned it. Then say the result briefly.",
+            "delegationInstructions": "On this call you are the voice, and delegate_to_think is your only way to act. Chat and general knowledge you answer yourself. For anything else (saving or recalling memory, files, reminders, messages, searching, checking live or private data, multi-step work) first say in a few words that you are on it, then call delegate_to_think with the full request, every time, even if it was done before. It answers at once that the task has started; progress and the result arrive later as notices from the app. Pass each on briefly. Never say something is done, saved, sent or found until the result has arrived.",
             "thinkTimeoutMs": 30000,
           },
           "ephemeral": {
