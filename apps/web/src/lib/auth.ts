@@ -7,7 +7,6 @@ import { MCP_SCOPES, promoteSuccessor } from '@hare/core'
 import {
 	createDb,
 	type Db,
-	describeError,
 	listForDestruction,
 	listMemberThreads,
 	organizationThreads,
@@ -25,7 +24,7 @@ import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { and, asc, count, eq, isNull, notExists, or, sql } from 'drizzle-orm'
 import { decodeJwt } from 'jose'
 import { createAppleClientSecret } from './apple-client-secret'
-import { exchangeAppleAppCode, revokeAppleTokens } from './apple-tokens'
+import { endUnlinkedAppleAccess, exchangeAppleAppCode, logAppleFailure } from './apple-tokens'
 import { emailSignIn, type WaitUntil } from './email-sign-in'
 import { fetchGithubUserInfo } from './github-user-info'
 
@@ -260,10 +259,6 @@ async function moveSessionsOffOrg(options: {
 		.where(toMove)
 }
 
-/** Without the values of a failed query, which would put a token in the log. */
-const logAppleFailure = (message: string, error: unknown) =>
-	console.error(message, JSON.stringify(describeError(error)))
-
 /** A member holds exactly one role; Better Auth would also store a list ("admin,member"), which nothing reads. */
 function requireSingleRole(role: string) {
 	if (role !== 'owner' && role !== 'admin' && role !== 'member')
@@ -440,47 +435,6 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 				})
 		} catch (error) {
 			logAppleFailure('Could not keep the Apple token of an app sign-in', error)
-		}
-	}
-
-	/** Ends Hare's access at Apple once the sign-in is unlinked. What is left is recorded for account deletion. */
-	const endUnlinkedAppleAccess = async (unlinked: {
-		userId: string
-		accountId: string
-		refreshToken?: string | null
-	}) => {
-		const { userId, accountId: appleId, refreshToken } = unlinked
-		try {
-			const ofAppleId = and(eq(appleTokens.userId, userId), eq(appleTokens.appleId, appleId))
-			// Before asking Apple, so that nothing is lost if this stops halfway.
-			if (refreshToken)
-				await db
-					.insert(appleTokens)
-					.values({ userId, appleId, client: 'web', refreshToken })
-					.onConflictDoUpdate({
-						target: [appleTokens.userId, appleTokens.appleId, appleTokens.client],
-						set: { refreshToken, updatedAt: new Date() },
-					})
-			const rows = await db.select().from(appleTokens).where(ofAppleId)
-			// Linked before the app's sign-ins were recorded.
-			if (rows.length === 0)
-				await db
-					.insert(appleTokens)
-					.values({ userId, appleId, client: 'app' })
-					.onConflictDoNothing()
-			for (const { client, refreshToken: token } of rows) {
-				if (!token || !(await revokeAppleTokens(env, [{ client, refreshToken: token }]))) continue
-				// Only that token: they may have linked it again meanwhile.
-				await db
-					.delete(appleTokens)
-					.where(
-						and(ofAppleId, eq(appleTokens.client, client), eq(appleTokens.refreshToken, token)),
-					)
-			}
-		} catch (error) {
-			logAppleFailure('Could not revoke the Apple tokens of an unlinked sign-in', error)
-			// It may not have been saved, so this is the last chance. Apple accepts a second request.
-			if (refreshToken) await revokeAppleTokens(env, [{ client: 'web', refreshToken }])
 		}
 	}
 
@@ -666,7 +620,7 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 				delete: {
 					after: async (unlinked) => {
 						if (unlinked.providerId !== 'apple') return
-						const revoking = endUnlinkedAppleAccess(unlinked)
+						const revoking = endUnlinkedAppleAccess({ db, env, unlinked })
 						if (options.waitUntil) options.waitUntil(revoking)
 						else await revoking
 					},

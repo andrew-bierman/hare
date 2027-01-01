@@ -2,7 +2,10 @@
 // Apple asks for that when an account is deleted, and accepts a token only with the client id it was issued
 // to: the bundle id for the native app, the Services ID for the website.
 // https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple
-import type { AppleToken } from '@hare/core'
+import type { AppleToken, UnlinkedAccount } from '@hare/core'
+import { type Db, describeError } from '@hare/data'
+import { appleTokens } from '@hare/data/schema'
+import { and, eq } from 'drizzle-orm'
 import { decodeJwt } from 'jose'
 import { createAppleClientSecret } from './apple-client-secret'
 import type { AppleConfigEnv } from './apple-config'
@@ -108,4 +111,45 @@ export async function revokeAppleTokens(
 		),
 	)
 	return revoked.every(Boolean)
+}
+
+/** Without the values of a failed query, which would put a token in the log. */
+export const logAppleFailure = (message: string, error: unknown) =>
+	console.error(message, JSON.stringify(describeError(error)))
+
+/** Ends Hare's access at Apple once the sign-in is unlinked. What is left is recorded for account deletion. */
+export async function endUnlinkedAppleAccess(options: {
+	db: Db
+	env: AppleTokenEnv
+	unlinked: UnlinkedAccount
+}): Promise<void> {
+	const { db, env, unlinked } = options
+	const { userId, accountId: appleId, refreshToken } = unlinked
+	try {
+		const ofAppleId = and(eq(appleTokens.userId, userId), eq(appleTokens.appleId, appleId))
+		// Before asking Apple, so that nothing is lost if this stops halfway.
+		if (refreshToken)
+			await db
+				.insert(appleTokens)
+				.values({ userId, appleId, client: 'web', refreshToken })
+				.onConflictDoUpdate({
+					target: [appleTokens.userId, appleTokens.appleId, appleTokens.client],
+					set: { refreshToken, updatedAt: new Date() },
+				})
+		const rows = await db.select().from(appleTokens).where(ofAppleId)
+		// Linked before the app's sign-ins were recorded.
+		if (rows.length === 0)
+			await db.insert(appleTokens).values({ userId, appleId, client: 'app' }).onConflictDoNothing()
+		for (const { client, refreshToken: token } of rows) {
+			if (!token || !(await revokeAppleTokens(env, [{ client, refreshToken: token }]))) continue
+			// Only that token: they may have linked it again meanwhile.
+			await db
+				.delete(appleTokens)
+				.where(and(ofAppleId, eq(appleTokens.client, client), eq(appleTokens.refreshToken, token)))
+		}
+	} catch (error) {
+		logAppleFailure('Could not revoke the Apple tokens of an unlinked sign-in', error)
+		// It may not have been saved, so this is the last chance. Apple accepts a second request.
+		if (refreshToken) await revokeAppleTokens(env, [{ client: 'web', refreshToken }])
+	}
 }
