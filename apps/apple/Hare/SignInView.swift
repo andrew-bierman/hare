@@ -115,6 +115,7 @@ private struct GitHubSignInButton: View {
 					.lineLimit(1)
 					.minimumScaleFactor(0.5)
 			}
+			.padding(.horizontal, HareSpacing.sm)
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
 		}
 		.buttonStyle(GitHubSignInButtonStyle())
