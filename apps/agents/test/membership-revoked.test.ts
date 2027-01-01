@@ -9,9 +9,11 @@ import { expect, it, vi } from 'vitest'
 import {
 	call,
 	connect,
+	connectToken,
 	definition,
 	done,
 	ledgerOf,
+	ORIGIN,
 	seedAgent,
 	seedBillingOrg,
 	seedMember,
@@ -69,19 +71,20 @@ it('should refuse a message on an open socket once the member was removed, and c
 	expect(String(last?.body)).toMatch(/not a member/i)
 	await chat.expectNoSpend()
 
-	// The connect token is still valid for minutes: a new socket is refused the same way.
-	const again = await connect(chat.agentId)
-	const retry = sendChat(again.ws, 'and now?')
-	await done(again.frames, retry.request)
-	expect(again.frames.filter((frame) => frame.id === retry.request).at(-1)?.error).toBe(true)
-	await chat.expectNoSpend()
+	// The connect token is still valid for minutes, but opens no new socket.
+	const name = connectInstanceName(chat.agentId, USER)
+	const token = await connectToken({ oid: chat.orgId, aid: chat.agentId, do: name })
+	const again = await exports.default.fetch(
+		`https://hare-agents.test/agents/hare-chat/${name}?hare_token=${token}`,
+		{ headers: { Upgrade: 'websocket', Origin: ORIGIN } },
+	)
+	expect(again.status).toBe(403)
 
 	await seedMember({ orgId: chat.orgId, userId: USER, role: 'member' })
 	expect(await streamedText(chat.frames, sendChat(chat.ws, 'back').request)).toBe(
 		STUB_REPLY.join(''),
 	)
 	chat.ws.close()
-	again.ws.close()
 })
 
 it("should not run a removed member's scheduled task, webhook event or API run", async () => {

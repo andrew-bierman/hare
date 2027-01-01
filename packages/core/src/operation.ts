@@ -241,6 +241,11 @@ export interface OperationDeps {
 		orgId: string
 		agentId: string
 	}) => Promise<{ destroyed: number }>
+	/**
+	 * Destroys the named Durable Object instances (implemented by hare-web via HARE_AGENTS) and takes them off
+	 * the `agent_instances` list. Throws when any is left.
+	 */
+	destroyInstances?: (input: { names: string[] }) => Promise<{ destroyed: number }>
 	now?: () => number
 }
 

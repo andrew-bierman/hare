@@ -180,7 +180,7 @@ struct AccountView: View {
 							.accessibilityIdentifier("deleteAccountError")
 					}
 				} footer: {
-					Text("Deleting your account is permanent. Your personal organizations and their data are removed; shared organizations stay with their other members.")
+					Text("Deletes your account, your chats and every organization only you belong to. Organizations with other members stay with them. Only billing records are kept, without your name, email or anything you wrote.")
 				}
 			}
 		}
@@ -208,7 +208,7 @@ struct AccountView: View {
 			}
 			Button("Cancel", role: .cancel) {}
 		} message: {
-			Text("This permanently deletes your account and cannot be undone. Organizations you own personally, with their data, will be deleted; shared organizations remain available to their other members.")
+			Text("This permanently deletes your account, all your chats, and every organization only you belong to, with its agents, files, memory, skills, schedules, webhooks and keys. It cannot be undone.\n\nOrganizations with other members stay, with their agents but without your chats. If you are the only owner, another member becomes owner.\n\nWe keep only billing records: amounts, dates, models, usage and internal IDs. They do not include your name, email or anything you wrote.")
 		}
 		.sensoryFeedback(.error, trigger: deleteError) { _, error in
 			error != nil

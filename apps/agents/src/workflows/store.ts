@@ -175,6 +175,14 @@ export class WorkflowRunStore {
 			FROM hare_workflow_steps WHERE run_id = ${runId} AND step_id = ${stepId} LIMIT 1`[0]
 	}
 
+	/** Every agent step that has started, with whose run it belongs to. */
+	startedAgentSteps() {
+		return this.#sql<{ runId: string; stepId: string; agentId: string; userId: string }>`
+			SELECT s.run_id AS runId, s.step_id AS stepId, s.agent_id AS agentId, r.user_id AS userId
+			FROM hare_workflow_steps s JOIN hare_workflow_runs r ON r.run_id = s.run_id
+			WHERE s.agent_id IS NOT NULL AND s.started_at IS NOT NULL`
+	}
+
 	/** Marks a step under way. The caller has checked that its run is active. */
 	begin(options: {
 		runId: string

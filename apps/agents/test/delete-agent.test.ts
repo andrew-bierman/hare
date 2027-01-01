@@ -1,7 +1,16 @@
 // Destroying an agent's Durable Object instances: every member's instance, via the SDK's destroy().
 import { env, exports } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { getAgentByName } from 'agents'
+import { describe, expect, it, vi } from 'vitest'
+import { agentRunInstanceName } from '../src/runs'
 import { seedAgent, seedMember } from './helpers'
+
+const listed = async (agentId: string) =>
+	(
+		await env.DB.prepare('select name from agent_instances where agent_id = ?')
+			.bind(agentId)
+			.all<{ name: string }>()
+	).results.map((row) => row.name)
 
 describe('destroyAgentInstances', () => {
 	it('destroys every member instance of the agent, and only that agent', async () => {
@@ -62,5 +71,53 @@ describe('destroyAgentInstances', () => {
 			status: 'NOT_FOUND',
 			message: 'Agent not found.',
 		})
+	})
+
+	it("destroys an API run's own instance, which only the list can name", async () => {
+		const agentId = await seedAgent()
+		const run = { agentId, userId: 'user-1', idempotencyKey: 'to-destroy' }
+		const ran = await exports.default.runAgent({ ...run, orgId: 'org-1', prompt: 'hello' })
+		expect(ran.ok).toBe(true)
+		const name = await agentRunInstanceName(run)
+		expect(await listed(agentId)).toEqual([name])
+		const turns = async () => (await getAgentByName(env.HareChat, name)).getTurns()
+		expect(await turns()).not.toEqual([])
+
+		expect(await exports.default.destroyAgentInstances({ orgId: 'org-1', agentId })).toEqual({
+			ok: true,
+			result: { destroyed: 2 },
+		})
+		expect(await listed(agentId)).toEqual([])
+		// The teardown runs in an alarm about a second later.
+		await vi.waitFor(async () => expect(await turns()).toEqual([]), {
+			timeout: 15_000,
+			interval: 1_500,
+		})
+	})
+
+	it('refuses an API run for someone who is not a member, and lists nothing', async () => {
+		const agentId = await seedAgent()
+		expect(
+			await exports.default.runAgent({ orgId: 'org-1', agentId, userId: 'stranger', prompt: 'hi' }),
+		).toMatchObject({ ok: false, status: 'FORBIDDEN' })
+		expect(await listed(agentId)).toEqual([])
+	})
+})
+
+describe('destroyInstances', () => {
+	it('destroys the named instances and takes them off the list', async () => {
+		const agentId = await seedAgent()
+		const names = [`${agentId}.user-1`, `${agentId}.user-2`]
+		for (const name of names)
+			await env.DB.prepare(
+				"insert into agent_instances (name, agent_id, organization_id, user_id) values (?, ?, 'org-1', 'user-1')",
+			)
+				.bind(name, agentId)
+				.run()
+		expect(await exports.default.destroyInstances({ names: names.slice(0, 1) })).toEqual({
+			ok: true,
+			result: { destroyed: 1 },
+		})
+		expect(await listed(agentId)).toEqual(names.slice(1))
 	})
 })

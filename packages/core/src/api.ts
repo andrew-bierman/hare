@@ -80,13 +80,8 @@ import {
 	UpdateNotificationPreferencesInput,
 	updateNotificationPreferencesOp,
 } from './notifications'
-import {
-	createConnectTokenOp,
-	deleteAccountOp,
-	getLandingDataOp,
-	getMeOp,
-	getSignInConfigOp,
-} from './session'
+import { deleteAccountOp } from './delete-account'
+import { createConnectTokenOp, getLandingDataOp, getMeOp, getSignInConfigOp } from './session'
 import { CreateLiveSessionBody, createLiveSessionOp } from './live-session'
 import {
 	getPushStatusOp,

@@ -72,6 +72,7 @@ describe('DeleteAccountConfirmation markup', () => {
 		expect(html).toContain('Delete account')
 		expect(html).toContain('permanently deletes your account')
 		expect(html).toContain('cannot be undone')
+		expect(html).toContain('We keep only billing records')
 		expect(html).toContain('Cancel')
 		expect(html).toContain('Delete account')
 		expect(html).not.toContain('role="alert"')

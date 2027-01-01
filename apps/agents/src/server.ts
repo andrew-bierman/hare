@@ -23,6 +23,8 @@ import {
 import { routeAgentRequest } from 'agents'
 import {
 	destroyAgentInstancesRpc,
+	destroyInstancesRpc,
+	type DestroyInstancesRpcInput,
 	type DestroyAgentInstancesRpcInput,
 	type DestroyAgentInstancesRpcResponse,
 } from './delete-agent'
@@ -152,6 +154,11 @@ export class HareAgents
 		input: DestroyAgentInstancesRpcInput,
 	): Promise<DestroyAgentInstancesRpcResponse> {
 		return destroyAgentInstancesRpc(input, this.env)
+	}
+
+	/** Workers RPC entrypoint: destroy named Durable Object instances, for account deletion. */
+	destroyInstances(input: DestroyInstancesRpcInput): Promise<DestroyAgentInstancesRpcResponse> {
+		return destroyInstancesRpc(input, this.env)
 	}
 
 	/** Workers RPC entrypoint: the per-turn subrequest budget, for hare-web's settings screens. */

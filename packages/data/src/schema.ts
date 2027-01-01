@@ -444,7 +444,7 @@ export const contentReportStatuses = ['open', 'reviewing', 'resolved', 'dismisse
 
 /**
  * User-submitted moderation reports for a chat message. `conversationId` identifies the agent thread
- * being reported; `reporterId` is cleared on user deletion so moderation history survives.
+ * being reported. Deleting an account deletes the reports it filed.
  */
 export const contentReports = sqliteTable(
 	'content_reports',
