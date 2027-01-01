@@ -4,7 +4,8 @@ import Foundation
 public enum HareLaunch {
 	/// `-HareStubData YES` (Debug only) runs on `StubHareClient`'s sample data, for screenshots and UI work.
 	/// `-HareStubMcpServers YES` adds connected apps, `-HareStubThread YES` a sample thread, and
-	/// `-HareStubDeleteAccountFails YES` refuses deletion.
+	/// `-HareStubDeleteAccountFails YES` refuses deletion. `-HareStubWideThread YES` is a thread of long words,
+	/// wide code, a wide table and long tool output.
 	/// `-HareStubActivity sample` fills Home with a busy week; `unsupported` acts as a server without activity.
 	/// `-HareStubFirstReplyFails YES` fails the first reply in a thread; a retry works.
 	/// `-HareStubMascot fox` gives the sample agents that mascot instead of the orb, in the finish of
@@ -15,6 +16,8 @@ public enum HareLaunch {
 			if defaults.bool(forKey: "HareStubData") {
 				var thread: [UIMessage] = if defaults.bool(forKey: "HareStubLongThread") {
 					StubHareClient.longSampleThread
+				} else if defaults.bool(forKey: "HareStubWideThread") {
+					StubHareClient.wideSampleThread
 				} else if defaults.bool(forKey: "HareStubThread") {
 					StubHareClient.sampleThread
 				} else {

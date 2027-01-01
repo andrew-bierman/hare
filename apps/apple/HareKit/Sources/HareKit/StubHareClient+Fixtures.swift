@@ -187,4 +187,55 @@ extension StubHareClient {
 		)
 		return result
 	}()
+
+	/// Content that breaks careless layouts: long words, wide code, a wide table and long tool output.
+	/// For `-HareStubWideThread YES`, used by the overflow tests.
+	public static let wideSampleThread: [UIMessage] = [
+		UIMessage.user(
+			"Why does NSPersistentCloudKitContainerSchemaInitializationOptionsConfiguration fail on "
+				+ "https://example.com/releases/2027/01/a-very-long-path-without-any-natural-place-to-break-it?",
+			id: "wide-1"),
+		UIMessage(id: "wide-2", role: .assistant, parts: [
+			["type": "reasoning", "text": """
+				Compare the schema with the last release first, then check whether the container identifier changed \
+				between the development and the production environment.
+				"""],
+			["type": "tool-tool_a1b2c3_search_release_notes_and_migration_guides", "toolCallId": "wide-call-1",
+				"state": "output-available",
+				"input": ["query": "NSPersistentCloudKitContainer schema initialization options configuration failure"],
+				"output": ["stdout": .string(
+					(1...40).map { "[\($0)/40] CompileSwift normal arm64 /Sources/Features/Synchronization/File\($0).swift" }
+						.joined(separator: "\n"))]],
+			["type": "tool-web_search", "toolCallId": "wide-call-2", "state": "output-error", "input": [:],
+				"errorText": "The request to search.example.com timed out after 30 seconds, and the two retries failed."],
+			["type": "text", "text": """
+				## The container identifier changed between environments
+
+				| Environment | Container identifier | Status | Last checked |
+				| --- | --- | --- | --- |
+				| Development | iCloud.com.example.development | Works | Today at 09:41 |
+				| Production | iCloud.com.example.production.release | Fails on first launch | Yesterday at 18:20 |
+
+				```swift
+				let options = NSPersistentCloudKitContainerOptions(containerIdentifier: "iCloud.com.example.production.release")
+				container.persistentStoreDescriptions.first?.cloudKitContainerOptions = options
+				```
+
+				1. Set the identifier for **every** build configuration.
+				2. Run `initializeCloudKitSchema(options:)` once, then remove it.
+				"""],
+			["type": "source-url", "sourceId": "wide-source-1", "url": "https://developer.example.com/documentation/coredata",
+				"title": "Mirroring a Core Data store with CloudKit, including schema initialization"],
+			["type": "source-url", "sourceId": "wide-source-2", "url": "https://forums.example.org/thread/123456",
+				"title": "Schema initialization fails in production"],
+		]),
+		UIMessage.user("Send that to the team.", id: "wide-3"),
+		UIMessage(id: "wide-4", role: .assistant, parts: [
+			["type": "text", "text": "I can post it once you approve."],
+			["type": "tool-send_message", "toolCallId": "wide-call-3", "state": "approval-requested",
+				"input": ["channel": "#platform-synchronization-and-storage",
+					"text": "The container identifier changed between environments. Set it for every build configuration."],
+				"approval": ["id": "wide-approval-1"]],
+		]),
+	]
 }
