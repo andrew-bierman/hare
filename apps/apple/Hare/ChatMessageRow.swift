@@ -167,12 +167,6 @@ struct ActivityGroup: Identifiable, Equatable {
 			"Activity"
 		}
 	}
-
-	/// Alternating columns for the two-column activity card reflow.
-	func cardColumn(for item: IdentifiedPart) -> Int? {
-		guard let index = items.firstIndex(where: { $0.id == item.id }) else { return nil }
-		return index % 2
-	}
 }
 
 enum ReportState: Equatable {

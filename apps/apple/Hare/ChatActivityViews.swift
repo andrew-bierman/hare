@@ -5,11 +5,6 @@ import SwiftUI
 struct ActivityGroupRow: View, Equatable {
 	let group: ActivityGroup
 	@State private var isExpanded = false
-	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
-	@Environment(\.layoutDirection) private var layoutDirection
-	#if os(iOS)
-		@Environment(\.horizontalSizeClass) private var sizeClass
-	#endif
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
 		lhs.group == rhs.group
@@ -17,8 +12,13 @@ struct ActivityGroupRow: View, Equatable {
 
 	var body: some View {
 		DisclosureGroup(isExpanded: $isExpanded) {
-			activityItems
-				.padding(.top, HareSpacing.xs)
+			VStack(alignment: .leading, spacing: HareSpacing.sm) {
+				ForEach(group.items) { item in
+					PartView(part: item.part)
+						.equatable()
+				}
+			}
+			.padding(.top, HareSpacing.xs)
 		} label: {
 			Label(group.title, systemImage: group.symbolName)
 				.font(HareTypography.caption.weight(.medium))
@@ -26,151 +26,6 @@ struct ActivityGroupRow: View, Equatable {
 				.accessibilityLabel(group.title)
 		}
 		.hareSensoryFeedback(.selection, trigger: isExpanded)
-	}
-
-	/// Cards reflow into two columns on regular-width displays. Accessibility Dynamic Type stays in
-	/// one column, and `AnyLayout` keeps each card's identity and state across a width change.
-	private var activityItems: some View {
-		let layout: AnyLayout = usesSingleColumn
-			? AnyLayout(VStackLayout(alignment: .leading, spacing: ChatLayoutMetrics.cardSpacing))
-			: AnyLayout(ActivityCardLayout(
-				spacing: ChatLayoutMetrics.cardSpacing,
-				minimumColumnWidth: ChatLayoutMetrics.minimumCardColumnWidth,
-				layoutDirection: layoutDirection
-			))
-		return layout {
-			ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
-				PartView(part: item.part)
-					.equatable()
-					.frame(maxHeight: .infinity, alignment: .topLeading)
-					.cardColumn(index % 2)
-			}
-		}
-	}
-
-	private var usesSingleColumn: Bool {
-		if dynamicTypeSize.isAccessibilitySize { return true }
-		#if os(iOS)
-			return sizeClass == .compact
-		#else
-			return false
-		#endif
-	}
-}
-
-/// The column an activity card belongs to in the two-column reflow; nil spans the full width.
-private struct CardColumnKey: LayoutValueKey {
-	nonisolated static let defaultValue: Int? = nil
-}
-
-private extension View {
-	func cardColumn(_ column: Int?) -> some View {
-		layoutValue(key: CardColumnKey.self, value: column)
-	}
-}
-
-/// Row-major two-column layout for activity cards. Each row takes its tallest card's height, children
-/// without a column span the full width, and narrow proposals fall back to a single column.
-struct ActivityCardLayout: Layout {
-	private struct Placement {
-		let index: Int
-		let frame: CGRect
-	}
-
-	private struct Plan {
-		let placements: [Placement]
-		let width: CGFloat
-		let height: CGFloat
-	}
-
-	let spacing: CGFloat
-	let minimumColumnWidth: CGFloat
-	let layoutDirection: LayoutDirection
-
-	nonisolated func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-		let plan = makePlan(width: proposal.width, subviews: subviews)
-		return CGSize(width: proposal.width ?? plan.width, height: plan.height)
-	}
-
-	nonisolated func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-		let plan = makePlan(width: bounds.width, subviews: subviews)
-		for placement in plan.placements {
-			let x = layoutDirection == .rightToLeft
-				? bounds.maxX - placement.frame.maxX
-				: bounds.minX + placement.frame.minX
-			subviews[placement.index].place(
-				at: CGPoint(x: x, y: bounds.minY + placement.frame.minY),
-				proposal: ProposedViewSize(width: placement.frame.width, height: placement.frame.height)
-			)
-		}
-	}
-
-	nonisolated private func makePlan(width proposedWidth: CGFloat?, subviews: Subviews) -> Plan {
-		let columnCount = max(1, subviews.reduce(1) { count, subview in
-			let column = subview[CardColumnKey.self]
-			return max(count, (column ?? 0) + 1)
-		})
-		let width = proposedWidth.flatMap { $0.isFinite ? $0 : nil }
-		let fitsColumns = columnCount > 1
-			&& (width ?? 0) >= minimumColumnWidth * CGFloat(columnCount) + spacing * CGFloat(columnCount - 1)
-
-		guard fitsColumns, let finiteWidth = width else {
-			return singleColumnPlan(width: width, subviews: subviews)
-		}
-
-		let columnWidth = (finiteWidth - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)
-		var placements: [Placement] = []
-		var row: [(index: Int, column: Int)] = []
-		var y: CGFloat = 0
-
-		func flushRow() {
-			guard !row.isEmpty else { return }
-			let heights = row.map {
-				subviews[$0.index].sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height
-			}
-			let rowHeight = heights.max() ?? 0
-			for entry in row {
-				placements.append(Placement(
-					index: entry.index,
-					frame: CGRect(
-						x: CGFloat(entry.column) * (columnWidth + spacing),
-						y: y,
-						width: columnWidth,
-						height: rowHeight
-					)
-				))
-			}
-			row.removeAll(keepingCapacity: true)
-			y += rowHeight + spacing
-		}
-
-		for index in subviews.indices {
-			if let column = subviews[index][CardColumnKey.self], (0..<columnCount).contains(column) {
-				if row.contains(where: { $0.column == column }) { flushRow() }
-				row.append((index: index, column: column))
-			} else {
-				flushRow()
-				let size = subviews[index].sizeThatFits(ProposedViewSize(width: finiteWidth, height: nil))
-				placements.append(Placement(index: index, frame: CGRect(x: 0, y: y, width: finiteWidth, height: size.height)))
-				y += size.height + spacing
-			}
-		}
-		flushRow()
-		return Plan(placements: placements, width: finiteWidth, height: max(0, y - spacing))
-	}
-
-	nonisolated private func singleColumnPlan(width: CGFloat?, subviews: Subviews) -> Plan {
-		var placements: [Placement] = []
-		var y: CGFloat = 0
-		var widest: CGFloat = 0
-		for index in subviews.indices {
-			let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
-			let rowWidth = width ?? size.width
-			widest = max(widest, rowWidth)
-			placements.append(Placement(index: index, frame: CGRect(x: 0, y: y, width: rowWidth, height: size.height)))
-			y += size.height + spacing
-		}
-		return Plan(placements: placements, width: widest, height: max(0, y - spacing))
 	}
 }
 
@@ -225,7 +80,6 @@ struct ChatToolRow: View, Equatable {
 					.foregroundStyle(approved ? HareColors.success : HareColors.secondaryLabel)
 			}
 		}
-		.frame(maxHeight: .infinity, alignment: .topLeading)
 		.sensoryFeedback(trigger: tool.approved) { _, approved in
 			guard let approved else { return nil }
 			return approved ? .success : .warning
