@@ -9,7 +9,7 @@
 				"id": "id-01",
 				"init": {
 					"method": "POST",
-					"body": "{\"messages\":[{\"id\":\"id-02\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"call:ask_helper:{\\\"task\\\":\\\"hi\\\"}\"}]}],\"trigger\":\"submit-message\"}"
+					"body": "{\"messages\":[{\"id\":\"id-02\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"call:delegate:{\\\"worker\\\":\\\"helper\\\",\\\"tasks\\\":[\\\"hi\\\"]}\"}]}],\"trigger\":\"submit-message\"}"
 				}
 			}
 		},
@@ -80,7 +80,7 @@
 			"frame": {
 				"type": "cf_agent_use_chat_response",
 				"id": "id-01",
-				"body": "{\"type\":\"tool-input-available\",\"toolCallId\":\"id-06\",\"toolName\":\"ask_helper\",\"input\":{\"task\":\"hi\"},\"providerMetadata\":{\"cloudflareAgents\":{\"executor\":\"turn\"}}}",
+				"body": "{\"type\":\"tool-input-available\",\"toolCallId\":\"id-06\",\"toolName\":\"delegate\",\"input\":{\"worker\":\"helper\",\"tasks\":[\"hi\"]},\"providerMetadata\":{\"cloudflareAgents\":{\"executor\":\"turn\"}}}",
 				"done": false,
 				"seq": 2
 			}
@@ -105,7 +105,7 @@
 					"kind": "started",
 					"runId": "agent-tool:id-06",
 					"agentType": "HareChat",
-					"inputPreview": "{\"__hareSubAgent\":true,\"task\":\"hi\",\"subAgentId\":\"agent-id-07\",\"parentAgentId\":\"agent-id-03\",\"userId\":\"user-1\",\"orgId\":\"org-1\"}",
+					"inputPreview": "hi",
 					"order": 0,
 					"display": {
 						"name": "Helper"
@@ -116,126 +116,9 @@
 		{
 			"dir": "in",
 			"frame": {
-				"type": "agent-tool-event",
-				"parentToolCallId": "id-06",
-				"sequence": 1,
-				"event": {
-					"kind": "chunk",
-					"runId": "agent-tool:id-06",
-					"body": "{\"type\":\"start\",\"messageId\":\"id-08\"}"
-				}
-			}
-		},
-		{
-			"dir": "in",
-			"frame": {
-				"type": "agent-tool-event",
-				"parentToolCallId": "id-06",
-				"sequence": 2,
-				"event": {
-					"kind": "chunk",
-					"runId": "agent-tool:id-06",
-					"body": "{\"type\":\"start-step\"}"
-				}
-			}
-		},
-		{
-			"dir": "in",
-			"frame": {
-				"type": "agent-tool-event",
-				"parentToolCallId": "id-06",
-				"sequence": 3,
-				"event": {
-					"kind": "chunk",
-					"runId": "agent-tool:id-06",
-					"body": "{\"type\":\"text-start\",\"id\":\"t\"}"
-				}
-			}
-		},
-		{
-			"dir": "in",
-			"frame": {
-				"type": "agent-tool-event",
-				"parentToolCallId": "id-06",
-				"sequence": 4,
-				"event": {
-					"kind": "chunk",
-					"runId": "agent-tool:id-06",
-					"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"Hello \"}"
-				}
-			}
-		},
-		{
-			"dir": "in",
-			"frame": {
-				"type": "agent-tool-event",
-				"parentToolCallId": "id-06",
-				"sequence": 5,
-				"event": {
-					"kind": "chunk",
-					"runId": "agent-tool:id-06",
-					"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"from Hare.\"}"
-				}
-			}
-		},
-		{
-			"dir": "in",
-			"frame": {
-				"type": "agent-tool-event",
-				"parentToolCallId": "id-06",
-				"sequence": 6,
-				"event": {
-					"kind": "chunk",
-					"runId": "agent-tool:id-06",
-					"body": "{\"type\":\"text-end\",\"id\":\"t\"}"
-				}
-			}
-		},
-		{
-			"dir": "in",
-			"frame": {
-				"type": "agent-tool-event",
-				"parentToolCallId": "id-06",
-				"sequence": 7,
-				"event": {
-					"kind": "chunk",
-					"runId": "agent-tool:id-06",
-					"body": "{\"type\":\"finish-step\"}"
-				}
-			}
-		},
-		{
-			"dir": "in",
-			"frame": {
-				"type": "agent-tool-event",
-				"parentToolCallId": "id-06",
-				"sequence": 8,
-				"event": {
-					"kind": "chunk",
-					"runId": "agent-tool:id-06",
-					"body": "{\"type\":\"finish\",\"finishReason\":\"stop\"}"
-				}
-			}
-		},
-		{
-			"dir": "in",
-			"frame": {
-				"type": "agent-tool-event",
-				"parentToolCallId": "id-06",
-				"sequence": 9,
-				"event": {
-					"kind": "finished",
-					"runId": "agent-tool:id-06",
-					"summary": "Hello from Hare."
-				}
-			}
-		},
-		{
-			"dir": "in",
-			"frame": {
 				"type": "cf_agent_use_chat_response",
 				"id": "id-01",
-				"body": "{\"type\":\"tool-output-available\",\"toolCallId\":\"id-06\",\"output\":\"Hello from Hare.\"}",
+				"body": "{\"type\":\"tool-output-available\",\"toolCallId\":\"id-06\",\"output\":{\"runId\":\"agent-tool:id-06\",\"status\":\"running\"}}",
 				"done": false,
 				"seq": 4
 			}
@@ -265,7 +148,7 @@
 			"frame": {
 				"type": "cf_agent_use_chat_response",
 				"id": "id-01",
-				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"Hello from Hare.\"}",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"{\\\"runId\\\":\\\"agent-tool:id-06\\\",\\\"status\\\":\\\"running\\\"}\"}",
 				"done": false,
 				"seq": 7
 			}
@@ -311,7 +194,7 @@
 						"parts": [
 							{
 								"type": "text",
-								"text": "call:ask_helper:{\"task\":\"hi\"}"
+								"text": "call:delegate:{\"worker\":\"helper\",\"tasks\":[\"hi\"]}"
 							}
 						],
 						"metadata": {
@@ -326,13 +209,19 @@
 								"type": "step-start"
 							},
 							{
-								"type": "tool-ask_helper",
+								"type": "tool-delegate",
 								"toolCallId": "id-06",
 								"state": "output-available",
 								"input": {
-									"task": "hi"
+									"worker": "helper",
+									"tasks": [
+										"hi"
+									]
 								},
-								"output": "Hello from Hare.",
+								"output": {
+									"runId": "agent-tool:id-06",
+									"status": "running"
+								},
 								"callProviderMetadata": {
 									"cloudflareAgents": {
 										"executor": "turn"
@@ -344,7 +233,7 @@
 							},
 							{
 								"type": "text",
-								"text": "Hello from Hare.",
+								"text": "{\"runId\":\"agent-tool:id-06\",\"status\":\"running\"}",
 								"state": "done"
 							}
 						]
@@ -364,6 +253,388 @@
 					"id-02"
 				]
 			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "agent-tool-event",
+				"parentToolCallId": "id-06",
+				"sequence": 1,
+				"event": {
+					"kind": "chunk",
+					"runId": "agent-tool:id-06",
+					"body": "{\"type\":\"data-agent-progress\",\"id\":\"id-07\",\"transient\":true,\"data\":{\"message\":\"Step 1\"}}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "agent-tool-event",
+				"parentToolCallId": "id-06",
+				"sequence": 2,
+				"event": {
+					"kind": "chunk",
+					"runId": "agent-tool:id-06",
+					"body": "{\"type\":\"start\",\"messageId\":\"id-08\"}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "agent-tool-event",
+				"parentToolCallId": "id-06",
+				"sequence": 3,
+				"event": {
+					"kind": "chunk",
+					"runId": "agent-tool:id-06",
+					"body": "{\"type\":\"start-step\"}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "agent-tool-event",
+				"parentToolCallId": "id-06",
+				"sequence": 4,
+				"event": {
+					"kind": "chunk",
+					"runId": "agent-tool:id-06",
+					"body": "{\"type\":\"text-start\",\"id\":\"t\"}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "agent-tool-event",
+				"parentToolCallId": "id-06",
+				"sequence": 5,
+				"event": {
+					"kind": "chunk",
+					"runId": "agent-tool:id-06",
+					"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"Hello \"}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "agent-tool-event",
+				"parentToolCallId": "id-06",
+				"sequence": 6,
+				"event": {
+					"kind": "chunk",
+					"runId": "agent-tool:id-06",
+					"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"from Hare.\"}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "agent-tool-event",
+				"parentToolCallId": "id-06",
+				"sequence": 7,
+				"event": {
+					"kind": "chunk",
+					"runId": "agent-tool:id-06",
+					"body": "{\"type\":\"text-end\",\"id\":\"t\"}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "agent-tool-event",
+				"parentToolCallId": "id-06",
+				"sequence": 8,
+				"event": {
+					"kind": "chunk",
+					"runId": "agent-tool:id-06",
+					"body": "{\"type\":\"finish-step\"}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "agent-tool-event",
+				"parentToolCallId": "id-06",
+				"sequence": 9,
+				"event": {
+					"kind": "chunk",
+					"runId": "agent-tool:id-06",
+					"body": "{\"type\":\"finish\",\"finishReason\":\"stop\"}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "agent-tool-event",
+				"parentToolCallId": "id-06",
+				"sequence": 1800000000000,
+				"event": {
+					"kind": "finished",
+					"runId": "agent-tool:id-06",
+					"summary": "Hello from Hare."
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [
+					{
+						"id": "id-02",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "call:delegate:{\"worker\":\"helper\",\"tasks\":[\"hi\"]}"
+							}
+						],
+						"metadata": {
+							"channel": "web"
+						}
+					},
+					{
+						"id": "id-04",
+						"role": "assistant",
+						"parts": [
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "tool-delegate",
+								"toolCallId": "id-06",
+								"state": "output-available",
+								"input": {
+									"worker": "helper",
+									"tasks": [
+										"hi"
+									]
+								},
+								"output": {
+									"runId": "agent-tool:id-06",
+									"status": "running"
+								},
+								"callProviderMetadata": {
+									"cloudflareAgents": {
+										"executor": "turn"
+									}
+								}
+							},
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "text",
+								"text": "{\"runId\":\"agent-tool:id-06\",\"status\":\"running\"}",
+								"state": "done"
+							}
+						]
+					},
+					{
+						"id": "id-09",
+						"role": "user",
+						"metadata": {
+							"source": "task",
+							"runId": "agent-tool:id-06",
+							"name": "Helper",
+							"status": "completed"
+						},
+						"parts": [
+							{
+								"type": "text",
+								"text": "Background task \"Helper\" (run agent-tool:id-06) finished:\n\nHello from Hare."
+							}
+						]
+					}
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-10",
+				"body": "{\"type\":\"start\",\"messageId\":\"id-11\"}",
+				"done": false,
+				"seq": 0
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-10",
+				"body": "{\"type\":\"start-step\"}",
+				"done": false,
+				"seq": 1
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-10",
+				"body": "{\"type\":\"text-start\",\"id\":\"t\"}",
+				"done": false,
+				"seq": 2
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-10",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"Hello \"}",
+				"done": false,
+				"seq": 3
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-10",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"from Hare.\"}",
+				"done": false,
+				"seq": 4
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-10",
+				"body": "{\"type\":\"text-end\",\"id\":\"t\"}",
+				"done": false,
+				"seq": 5
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-10",
+				"body": "{\"type\":\"finish-step\"}",
+				"done": false,
+				"seq": 6
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-10",
+				"body": "{\"type\":\"finish\",\"finishReason\":\"stop\"}",
+				"done": false,
+				"seq": 7
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [
+					{
+						"id": "id-02",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "call:delegate:{\"worker\":\"helper\",\"tasks\":[\"hi\"]}"
+							}
+						],
+						"metadata": {
+							"channel": "web"
+						}
+					},
+					{
+						"id": "id-04",
+						"role": "assistant",
+						"parts": [
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "tool-delegate",
+								"toolCallId": "id-06",
+								"state": "output-available",
+								"input": {
+									"worker": "helper",
+									"tasks": [
+										"hi"
+									]
+								},
+								"output": {
+									"runId": "agent-tool:id-06",
+									"status": "running"
+								},
+								"callProviderMetadata": {
+									"cloudflareAgents": {
+										"executor": "turn"
+									}
+								}
+							},
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "text",
+								"text": "{\"runId\":\"agent-tool:id-06\",\"status\":\"running\"}",
+								"state": "done"
+							}
+						]
+					},
+					{
+						"id": "id-09",
+						"role": "user",
+						"metadata": {
+							"source": "task",
+							"runId": "agent-tool:id-06",
+							"name": "Helper",
+							"status": "completed"
+						},
+						"parts": [
+							{
+								"type": "text",
+								"text": "Background task \"Helper\" (run agent-tool:id-06) finished:\n\nHello from Hare."
+							}
+						]
+					},
+					{
+						"id": "id-11",
+						"role": "assistant",
+						"parts": [
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "text",
+								"text": "Hello from Hare.",
+								"state": "done"
+							}
+						]
+					}
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-10",
+				"body": "",
+				"done": true,
+				"outcome": "completed"
+			}
 		}
 	],
 	"replies": [
@@ -377,19 +648,42 @@
 						"type": "step-start"
 					},
 					{
-						"type": "tool-ask_helper",
+						"type": "tool-delegate",
 						"toolCallId": "id-06",
 						"state": "output-available",
 						"input": {
-							"task": "hi"
+							"worker": "helper",
+							"tasks": [
+								"hi"
+							]
 						},
-						"output": "Hello from Hare.",
+						"output": {
+							"runId": "agent-tool:id-06",
+							"status": "running"
+						},
 						"callProviderMetadata": {
 							"cloudflareAgents": {
 								"executor": "turn"
 							}
 						}
 					},
+					{
+						"type": "step-start"
+					},
+					{
+						"type": "text",
+						"text": "{\"runId\":\"agent-tool:id-06\",\"status\":\"running\"}",
+						"state": "done"
+					}
+				]
+			}
+		},
+		{
+			"request": "id-10",
+			"message": {
+				"id": "id-11",
+				"role": "assistant",
+				"parts": [
 					{
 						"type": "step-start"
 					},
