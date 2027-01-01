@@ -492,7 +492,7 @@ describe('daily spend and paginated ledger entries', () => {
 			at: new Date(NOW),
 		})
 
-		const api = apiFor({ userId: fx.userId })
+		const api = apiFor({ userId: fx.userId, now: () => NOW })
 		const page0 = await callJson<{
 			items: Array<{
 				ref: string
@@ -546,6 +546,15 @@ describe('daily spend and paginated ledger entries', () => {
 		)
 		const otherApi = apiFor({ userId: otherOrg.userId })
 		expect((await callJson(otherApi, 'GET', `/orgs/${fx.orgId}/usage/ledger`)).status).toBe(403)
+
+		// Default UTC org daily spend buckets accurately without Intl round-trips.
+		const utcDaily = await callJson<{
+			timeZone: string
+			days: Array<{ date: string; spendMicroUsd: number }>
+		}>(api, 'GET', `/orgs/${fx.orgId}/usage/daily?days=3`)
+		expect(utcDaily.status).toBe(200)
+		expect(utcDaily.body.timeZone).toBe('UTC')
+		expect(utcDaily.body.days.find((d) => d.date === '2026-07-15')?.spendMicroUsd).toBe(150_000)
 	})
 })
 

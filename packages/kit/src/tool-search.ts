@@ -13,6 +13,49 @@ export const SEARCH_TOOL_NAMES = ['search_tools', 'call_tool'] as const
 
 const MAX_RESULTS = 5
 
+const SEARCH_TOOLS_INPUT_SCHEMA = z.object({
+	query: z.string().describe('What you want to do, in a few words'),
+})
+
+const CALL_TOOL_INPUT_SCHEMA = z.object({
+	name: z.string().describe("The tool's name, from search_tools"),
+	input: z.record(z.string(), z.unknown()).describe("The tool's input, matching its input schema"),
+})
+
+type CompiledSchema = ReturnType<typeof asSchema>
+
+const toolSchemaCache = new WeakMap<
+	Tool,
+	{
+		rawSchema: unknown
+		compiled: CompiledSchema
+		jsonSchema?: Promise<CompiledSchema['jsonSchema']>
+	}
+>()
+
+function cachedToolSchema(found: Tool) {
+	const existing = toolSchemaCache.get(found)
+	if (existing && existing.rawSchema === found.inputSchema) return existing
+	const entry: {
+		rawSchema: unknown
+		compiled: CompiledSchema
+		jsonSchema?: Promise<CompiledSchema['jsonSchema']>
+	} = {
+		rawSchema: found.inputSchema,
+		compiled: asSchema(found.inputSchema),
+	}
+	toolSchemaCache.set(found, entry)
+	return entry
+}
+
+function cachedToolJsonSchema(found: Tool) {
+	const entry = cachedToolSchema(found)
+	if (!entry.jsonSchema) {
+		entry.jsonSchema = Promise.resolve(entry.compiled.jsonSchema)
+	}
+	return entry.jsonSchema
+}
+
 /**
  * `search_tools` and `call_tool` over the catalog `catalog()` returns when
  * they run. Their definitions never change, so the model's tool list does not
@@ -30,15 +73,13 @@ export function createToolSearchTools(
 				"Search the tools you can use now: web search and fetch, reminders, the user's connected apps (MCP servers), and any others this agent has turned on. " +
 				'Returns up to five matches with their input schema; run one with call_tool. ' +
 				'Tools stay fixed during a turn, so do not re-search a schema you already fetched in the current turn unless a call failed or you need a new capability; between user messages they can change, so search again on a new message.',
-			inputSchema: z.object({
-				query: z.string().describe('What you want to do, in a few words'),
-			}),
+			inputSchema: SEARCH_TOOLS_INPUT_SCHEMA,
 			execute: async ({ query }) => ({
 				tools: await Promise.all(
 					rankTools(query, catalog()).map(async ([name, found]) => ({
 						name,
 						description: descriptionOf(found),
-						inputSchema: await asSchema(found.inputSchema).jsonSchema,
+						inputSchema: await cachedToolJsonSchema(found),
 					})),
 				),
 			}),
@@ -46,12 +87,7 @@ export function createToolSearchTools(
 		call_tool: tool({
 			description:
 				'Run a tool that search_tools returned. Pass its exact name and an input that matches its input schema.',
-			inputSchema: z.object({
-				name: z.string().describe("The tool's name, from search_tools"),
-				input: z
-					.record(z.string(), z.unknown())
-					.describe("The tool's input, matching its input schema"),
-			}),
+			inputSchema: CALL_TOOL_INPUT_SCHEMA,
 			needsApproval: async ({ name, input }, options) => {
 				const found = catalog()[name]
 				if (!found) return false
@@ -65,7 +101,7 @@ export function createToolSearchTools(
 				if (!found) {
 					throw new Error(`There is no tool named ${name} now. Use search_tools to find one.`)
 				}
-				const schema = asSchema(found.inputSchema)
+				const schema = cachedToolSchema(found).compiled
 				const parsed = schema.validate
 					? await schema.validate(input)
 					: { success: true as const, value: input }
@@ -122,7 +158,10 @@ export function rankTools(query: string, entries: Record<string, Tool>): Array<[
 	const words = tokens(query).filter((word) => word.length >= 2 && !STOP_WORDS.has(word))
 	if (words.length === 0) return []
 	const matches: Array<{ name: string; entry: Tool; score: number }> = []
-	for (const [name, entry] of Object.entries(entries)) {
+	for (const name in entries) {
+		if (!Object.hasOwn(entries, name)) continue
+		const entry = entries[name]
+		if (!entry) continue
 		const { nameWords, descriptionWords } = cachedToolWords(name, entry)
 		let score = 0
 		for (const word of words) {

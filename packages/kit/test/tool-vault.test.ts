@@ -373,7 +373,93 @@ describe('sqlToolOutputVault', () => {
 			now: 1234,
 		})
 		expect(calls.some((c) => c.includes('CREATE TABLE IF NOT EXISTS hare_tool_outputs'))).toBe(true)
+		expect(calls.some((c) => c.startsWith('DELETE FROM hare_tool_outputs'))).toBe(false)
 		expect(vault.get(saved.id)?.body).toBe('line 1\nline 2')
+
+		const beforeToolCallLookup = calls.length
 		expect(vault.get('tc-sql-1')?.id).toBe(saved.id)
+		// Non-`to_*` toolCallId lookup skips the `WHERE id = ?` PK probe and queries `tool_call_id` directly.
+		expect(calls.slice(beforeToolCallLookup)).toHaveLength(1)
+		expect(calls.at(-1)).toContain('WHERE tool_call_id = ?')
+	})
+
+	it('prunes only once stored rows exceed maxRows and handles Unicode length-changing search safely', () => {
+		const calls: string[] = []
+		const stored = new Map<string, Record<string, unknown>>()
+		const fakeSql: Sql = <T>(
+			strings: TemplateStringsArray,
+			...values: (string | number | boolean | null)[]
+		) => {
+			const text = strings.join('?').replace(/\s+/g, ' ').trim()
+			calls.push(text)
+			if (text.startsWith('INSERT INTO hare_tool_outputs')) {
+				const [
+					id,
+					toolCallId,
+					toolName,
+					turnId,
+					contentType,
+					body,
+					totalChars,
+					totalLines,
+					truncatedAtStore,
+					createdAt,
+				] = values
+				stored.set(String(id), {
+					id,
+					toolCallId,
+					toolName,
+					turnId,
+					contentType,
+					body,
+					totalChars,
+					totalLines,
+					truncatedAtStore,
+					createdAt,
+				})
+				return [] as T[]
+			}
+			if (text.includes('SELECT COUNT(*) AS count')) {
+				return [{ count: stored.size }] as T[]
+			}
+			return [] as T[]
+		}
+
+		const vault = sqlToolOutputVault(fakeSql, { maxRows: 2 })
+		vault.save({ toolCallId: 'c1', toolName: 't', contentType: 'text', body: 'one', now: 1 })
+		vault.save({ toolCallId: 'c2', toolName: 't', contentType: 'text', body: 'two', now: 2 })
+		expect(calls.some((c) => c.startsWith('DELETE FROM hare_tool_outputs'))).toBe(false)
+
+		vault.save({ toolCallId: 'c3', toolName: 't', contentType: 'text', body: 'three', now: 3 })
+		expect(calls.filter((c) => c.startsWith('DELETE FROM hare_tool_outputs'))).toHaveLength(1)
+
+		// Turkish dotted capital İ expands on toLowerCase(), exercising the per-line fallback cleanly.
+		const unicodeRecord: ToolOutputRecord = {
+			id: 'to_unicode00001',
+			toolCallId: 'tc-unicode',
+			toolName: 'search',
+			turnId: null,
+			contentType: 'text',
+			body: 'İstanbul header\nplain line\nTarget Needle here',
+			totalChars: 45,
+			totalLines: 3,
+			truncatedAtStore: false,
+			createdAt: 1,
+		}
+		const unicodeSearch = readToolOutputSlice({ record: unicodeRecord, query: 'target needle' })
+		expect(unicodeSearch.matchCount).toBe(1)
+		expect(unicodeSearch.content).toBe('3: Target Needle here')
+
+		// Surrogate-pair boundary pagination in mode: 'chars' without splitting emoji.
+		const emojiBody = `ab🚀cd`
+		const emojiRecord: ToolOutputRecord = {
+			...unicodeRecord,
+			body: emojiBody,
+			totalChars: emojiBody.length,
+			totalLines: 1,
+		}
+		const cutBeforeHigh = readToolOutputSlice({ record: emojiRecord, offset: 1, limit: 2 })
+		expect(cutBeforeHigh.content).toBe('b')
+		expect(cutBeforeHigh.endOffset).toBe(2)
 	})
 })
