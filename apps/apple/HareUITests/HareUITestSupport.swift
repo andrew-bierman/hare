@@ -9,6 +9,8 @@ enum HareUITestSupport {
 	static let signedInArguments = [
 		"-HareStubData", "YES",
 		"-HareResetDraft", "YES",
+		// A Mac otherwise restores the last run's windows, which may be none.
+		"-ApplePersistenceIgnoreState", "YES",
 		"-AppleLanguages", "(en)",
 		"-AppleLocale", "en_US",
 	]
@@ -479,7 +481,12 @@ func assertNoConnectedAppsBanner(
 /// Keeps a screenshot in the result bundle, for a flow worth looking at even when it passes.
 @MainActor
 func attachScreenshot(_ name: String, of app: XCUIApplication, in test: XCTestCase) {
-	let attachment = XCTAttachment(screenshot: app.screenshot())
+	// On a Mac the app's own screenshot is the whole desktop.
+	#if os(macOS)
+		let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+	#else
+		let attachment = XCTAttachment(screenshot: app.screenshot())
+	#endif
 	attachment.name = name
 	attachment.lifetime = .keepAlways
 	test.add(attachment)
