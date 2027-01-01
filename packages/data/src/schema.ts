@@ -236,6 +236,19 @@ export const agentInstances = sqliteTable(
 	],
 )
 
+/**
+ * The refresh token Apple issued to the native app for a person, which Apple needs to end Hare's access when
+ * the account goes. The website's is in `account`; the two have different client ids, and Apple revokes a
+ * token only for the client it was issued to. Not a column of `account`, which Better Auth reads whole.
+ */
+export const appleAppTokens = sqliteTable('apple_app_tokens', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	refreshToken: text('refresh_token').notNull(),
+	updatedAt: updatedAt(),
+})
+
 export const webhookDeliveryStatuses = ['accepted', 'duplicate', 'rejected'] as const
 
 /**
