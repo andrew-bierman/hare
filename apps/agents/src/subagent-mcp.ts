@@ -26,7 +26,16 @@ export interface McpOwner {
 	): Promise<Array<Pick<McpServerStatus, 'name' | 'state' | 'error'>>>
 	callMcpTool(
 		orgId: string,
-		input: { serverId: string; name: string; args: Record<string, unknown> },
+		input: {
+			serverId: string
+			name: string
+			args: Record<string, unknown>
+			/**
+			 * Live chat instance that may show a prompt when the server asks for input; null when no one can
+			 * answer. Omitted keeps the owner's own chat as the destination.
+			 */
+			promptTo?: string | null
+		},
 	): Promise<unknown>
 }
 

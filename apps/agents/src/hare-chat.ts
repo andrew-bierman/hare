@@ -1,5 +1,6 @@
 // The hosted chat agent (plan §5). Hook bodies follow Tern `src/agent/tern.ts`; every setting comes from the
 // agent's active definition version in D1, read each turn, so a saved version applies from the next turn.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import {
 	type ChatRecoveryConfig,
 	type ChatResponseResult,
@@ -58,6 +59,7 @@ import {
 	ELICITATION_CLIENT_PARAM,
 	ELICITATION_FRAME,
 	ELICITATION_TIMEOUT_MS,
+	type ElicitationRequest,
 	elicitationAllows,
 	elicitationCapability,
 	effectiveCompaction,
@@ -230,7 +232,7 @@ import {
 	type GatewayMetadata,
 	resolveGatewayId,
 } from './gateway'
-import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
+import { type ElicitationAnswer, ElicitationBroker, type ElicitationReply } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { GPT_LIVE_DELEGATION_INSTRUCTIONS, GptLiveSession, type LiveCall } from './gptlive-session'
@@ -386,6 +388,40 @@ const isApiChannel = (channel: string | undefined) =>
  * cron schedules are UTC only. `series` keeps two reminders with the same text apart when one is re-armed.
  */
 type ReminderPayload = { description: string; cron?: string; timezone?: string; series?: string }
+
+/** The answer to a proxied MCP call whose server asks for input no one can give. */
+const MCP_INPUT_UNAVAILABLE = 'This tool needs input, which is not available in this run.'
+
+/**
+ * An MCP tool-error result carrying that answer, so a proxied or sandboxed call sees it as a failed tool.
+ * It keeps what the server said: over SSE the failure may have nothing to do with the refused prompt.
+ */
+function refusedInput(failure: unknown) {
+	const said = failure instanceof Error ? failure.message : String(failure)
+	return {
+		isError: true,
+		content: [{ type: 'text', text: `${MCP_INPUT_UNAVAILABLE} The server said: ${said}` }],
+	}
+}
+
+/** What an in-flight MCP call may do when its server asks for input. */
+interface McpCallContext {
+	orgId: string
+	/** Live chat instance that may show the prompt; null when nobody can answer. */
+	promptTo: string | null
+	/** Set once the server asks for input during a call that cannot prompt. */
+	refused?: boolean
+}
+
+/** The live chat another member instance asks to show a proxied call's prompt. */
+interface McpPromptChat {
+	askProxiedElicitation(
+		orgId: string,
+		serverId: string,
+		request: ElicitationRequest,
+	): Promise<ElicitationReply>
+	cancelProxiedElicitation(orgId: string, serverId: string): Promise<void>
+}
 
 /** What a failed MCP tool call said. */
 function toolErrorText(result: { content?: unknown }) {
@@ -703,6 +739,10 @@ export class HareChat extends VoiceThink<Env> {
 	#turnMaxSteps: number | undefined
 	/** Each server's `elicitation` setting, as of the last MCP sync. */
 	#elicitationModes = new Map<string, McpElicitationMode>()
+	/** Where an in-flight proxied MCP call may show a prompt, while its connection's handler runs. */
+	readonly #mcpCall = new AsyncLocalStorage<McpCallContext>()
+	/** Calls in flight per server, for server requests that arrive outside a call's async context (SSE). */
+	readonly #activeMcpCalls = new Map<string, Set<McpCallContext>>()
 	#elicitations = new ElicitationBroker({
 		canPrompt: () => !this.getConnections(ELICITATION_CLIENT_PARAM)[Symbol.iterator]().next().done,
 		publish: (pending) => {
@@ -2781,12 +2821,32 @@ export class HareChat extends VoiceThink<Env> {
 		const handler =
 			(kind: 'form' | 'url') =>
 			async (request: { params: unknown }, serverId: string, signal?: AbortSignal) => {
+				const call = this.#mcpCall.getStore() ?? this.#activeMcpCall(serverId)
+				if (call?.promptTo === null) {
+					call.refused = true
+					return { action: 'decline' as const }
+				}
 				const mode = this.#elicitationModes.get(serverId) ?? 'off'
 				const parsed = elicitationAllows(mode, kind) ? parseElicitation(request.params) : null
 				if (!parsed) return { action: 'decline' as const }
+				if (call?.promptTo && call.promptTo !== this.name) {
+					const chat = await this.#memberChat(call.promptTo)
+					return chat.askProxiedElicitation(call.orgId, serverId, parsed)
+				}
 				return this.#elicitations.ask({ server: serverId, request: parsed, signal })
 			}
 		this.mcp.configureElicitationHandlers({ form: handler('form'), url: handler('url') })
+	}
+
+	/**
+	 * The call a server's request belongs to. A request that arrives on the connection's own stream (legacy
+	 * SSE, or a streamable-HTTP GET stream) is outside the call's async context; while a call on that server
+	 * is in flight, prefer one that cannot prompt, so an isolated run never reaches the member's chat.
+	 */
+	#activeMcpCall(serverId: string): McpCallContext | undefined {
+		const active = this.#activeMcpCalls.get(serverId)
+		if (!active?.size) return undefined
+		return [...active].find((call) => call.promptTo === null) ?? [...active][0]
 	}
 
 	/**
@@ -2799,28 +2859,47 @@ export class HareChat extends VoiceThink<Env> {
 		tool,
 		input,
 		signal,
+		context,
 	}: {
 		serverId: string
 		tool: string
 		input: unknown
 		signal?: AbortSignal
+		context?: McpCallContext
 	}) {
-		const cancel = () => this.#elicitations.cancel(serverId)
-		signal?.addEventListener('abort', cancel)
-		try {
-			const result = await this.mcp.callTool(
-				{ serverId, name: tool, arguments: input as Record<string, unknown> },
-				{ signal, timeout: ELICITATION_TIMEOUT_MS + 60_000 },
-			)
-			if (result.isError) throw new Error(toolErrorText(result))
-			return result
-		} catch (error) {
-			// A call that ended (timed out, say) takes its prompt with it.
-			cancel()
-			throw error
-		} finally {
-			signal?.removeEventListener('abort', cancel)
-		}
+		const call: McpCallContext = context ?? { orgId: '', promptTo: this.name }
+		const active = this.#activeMcpCalls.get(serverId) ?? new Set<McpCallContext>()
+		if (!this.#activeMcpCalls.has(serverId)) this.#activeMcpCalls.set(serverId, active)
+		active.add(call)
+		return this.#mcpCall.run(call, async () => {
+			const cancel = () => {
+				this.#elicitations.cancel(serverId)
+				if (!call.promptTo || call.promptTo === this.name) return
+				void this.#memberChat(call.promptTo)
+					.then((chat) => chat.cancelProxiedElicitation(call.orgId, serverId))
+					.catch((error: unknown) => console.warn('Cancelling a proxied MCP prompt failed', error))
+			}
+			signal?.addEventListener('abort', cancel)
+			try {
+				const result = await this.mcp.callTool(
+					{ serverId, name: tool, arguments: input as Record<string, unknown> },
+					{ signal, timeout: ELICITATION_TIMEOUT_MS + 60_000 },
+				)
+				// A success stands even after a refused prompt: the tool did its work, and calling it a
+				// failure invites a repeat.
+				if (result.isError) throw new Error(toolErrorText(result))
+				return result
+			} catch (error) {
+				// A call that ended (timed out, say) takes its prompt with it.
+				cancel()
+				if (call.refused) return refusedInput(error)
+				throw error
+			} finally {
+				signal?.removeEventListener('abort', cancel)
+				active.delete(call)
+				if (active.size === 0) this.#activeMcpCalls.delete(serverId)
+			}
+		})
 	}
 
 	/** The prompts MCP servers are waiting on, for a client that connects while one is open. */
@@ -3016,6 +3095,16 @@ export class HareChat extends VoiceThink<Env> {
 			await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
 	}
 
+	/** Whether this run, or the live chat this facet belongs to, is an isolated run. */
+	#isIsolatedTree(): boolean {
+		return this.#isIsolatedRun() || this.parentPath.some((step) => step.name.includes('.api:'))
+	}
+
+	/** The live chat instance that may show a proxied call's prompt, or null when nobody can answer. */
+	#promptChat(): string | null {
+		return this.#isIsolatedTree() ? null : (this.parentPath[0]?.name ?? this.name)
+	}
+
 	/** Whether this turn's MCP tools are reached through the member instance that owns them. */
 	#proxiesMcp(): boolean {
 		return (
@@ -3067,9 +3156,10 @@ export class HareChat extends VoiceThink<Env> {
 			])
 			this.#proxiedMcpStatus = statuses
 			const descriptors = raw.filter((d) => allowed.has(d.serverId))
+			const promptTo = this.#promptChat()
 			const tools = proxiedMcpTools({
 				descriptors,
-				call: (input) => client.callMcpTool(owner.orgId, input),
+				call: (input) => client.callMcpTool(owner.orgId, { ...input, promptTo }),
 			})
 			this.#proxiedMcp = { descriptors, tools }
 		} catch (error) {
@@ -3128,22 +3218,65 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Runs one MCP tool for a sub-agent facet. Not `@callable()`: a browser must not get around the
-	 * approval decision the facet makes before calling.
+	 * Runs one MCP tool for a sub-agent facet or isolated run. Not `@callable()`: a browser must not get
+	 * around the approval decision the facet makes before calling.
 	 */
 	async callMcpTool(
 		orgId: string,
-		{ serverId, name, args }: { serverId: string; name: string; args: Record<string, unknown> },
+		{
+			serverId,
+			name,
+			args,
+			promptTo,
+		}: {
+			serverId: string
+			name: string
+			args: Record<string, unknown>
+			promptTo?: string | null
+		},
 	) {
 		const { def } = await this.#loadForFacet(orgId)
 		const server = def.mcp.servers.find((s) => s.name === serverId)
 		if (!server || server.approval === 'never' || this.#mcpProblem(server.url))
 			throw new Error(`MCP server ${serverId} is not available`)
-		if (server.elicitation !== 'off')
-			return this.#callElicitingTool({ serverId, tool: name, input: args })
+		if (server.elicitation !== 'off') {
+			return this.#callElicitingTool({
+				serverId,
+				tool: name,
+				input: args,
+				context: { orgId, promptTo: promptTo === undefined ? this.name : promptTo },
+			})
+		}
 		const result = await this.mcp.callTool({ serverId, name, arguments: args })
 		if (result.isError) throw new Error(toolErrorText(result))
 		return result
+	}
+
+	/** Another member instance's live chat, to show or cancel a proxied call's prompt. */
+	async #memberChat(name: string): Promise<McpPromptChat> {
+		const chat = await getAgentByName(this.env.HareChat, name)
+		return chat as unknown as McpPromptChat
+	}
+
+	/**
+	 * For a proxied call, over Durable Object RPC only: shows the server's prompt in this live chat. Not
+	 * `@callable()`: callers on another member instance ask here, and the member answers on this socket.
+	 */
+	async askProxiedElicitation(
+		orgId: string,
+		serverId: string,
+		request: ElicitationRequest,
+	): Promise<ElicitationReply> {
+		const { row } = await this.#load()
+		if (row.organizationId !== orgId) throw new Error('Agent not found')
+		return this.#elicitations.ask({ server: serverId, request })
+	}
+
+	/** For a proxied call that ended: clears its prompt here, as the calling instance's cancel would. */
+	async cancelProxiedElicitation(orgId: string, serverId: string): Promise<void> {
+		const { row } = await this.#load()
+		if (row.organizationId !== orgId) throw new Error('Agent not found')
+		this.#elicitations.cancel(serverId)
 	}
 
 	/**
