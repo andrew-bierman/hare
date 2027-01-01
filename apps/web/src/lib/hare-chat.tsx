@@ -214,7 +214,13 @@ function HareAgentTokenProvider({
 			agentId={agentId}
 			userId={userId}
 			token={tokenQuery.data}
-			onClose={() => void queryClient.invalidateQueries({ queryKey: ['connect-token', agentId] })}
+			// Keep the mint in flight if a socket retry closes again before it arrives.
+			onClose={() =>
+				void queryClient.invalidateQueries(
+					{ queryKey: ['connect-token', agentId] },
+					{ cancelRefetch: false },
+				)
+			}
 		>
 			{children}
 		</HareAgentSocketProvider>
@@ -265,8 +271,7 @@ function HareAgentSocketProvider({
 				return
 			}
 			if (event.target && socketRef.current && event.target !== socketRef.current) return
-			// Stop this dropped socket from retrying with its old token before the replacement arrives.
-			socketRef.current?.close()
+			// The old socket keeps retrying until a different token arrives to replace it.
 			onClose()
 		},
 		// Connection changes (a sign-in finishing in its popup, a server failing) arrive as broadcasts.
