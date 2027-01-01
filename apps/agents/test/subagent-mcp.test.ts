@@ -6,6 +6,7 @@ import { connectInstanceName } from '@hare/data/connect'
 import type { McpServerStatus, SubAgentMcpStatus } from '@hare/definition'
 import { getAgentByName } from 'agents'
 import { describe, expect, it, vi } from 'vitest'
+import { agentRunInstanceName } from '../src/runs'
 import { proxiedMcpTools } from '../src/subagent-mcp'
 import {
 	call,
@@ -226,10 +227,94 @@ describe('a sub-agent with an OAuth MCP server', () => {
 			})
 			return secured.toolCalls.slice(before)
 		}
-		// An isolated run has no sign-in of its own, so neither does its copy.
-		expect(await callsFrom('isolated')).toEqual([])
+		// The isolated run proxies the member's main instance too, so it and its copy both reach the server.
+		expect(await callsFrom('isolated')).toEqual(['secure_ping'])
 		expect(await callsFrom('main')).toEqual(['secure_ping'])
 	})
+
+	it("lets an isolated run use the member's signed-in server without holding its own token", async () => {
+		const id = await seedAgent(
+			definition({
+				tools: { toolSearch: false },
+				mcp: { servers: [{ name: 'secure', url: secured.url, approval: 'always' }] },
+			}),
+		)
+		const owner = await agent(id)
+		await signIn((await owner.connectMcpServer('secure')).authUrl)
+		await vi.waitFor(async () => expect((await owner.getMcpStatus())[0]?.state).toBe('ready'))
+
+		const before = secured.toolCalls.length
+		const res = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: id,
+			userId: 'user-1',
+			thread: 'isolated',
+			idempotencyKey: 'isolated-mcp-run',
+			prompt: `${TOOL_CALL_PREFIX}${TOOL}:{}`,
+		})
+		expect(res).toMatchObject({ ok: true, result: { status: 'completed' } })
+		expect(secured.toolCalls.slice(before)).toEqual(['secure_ping'])
+
+		const isolated = await getAgentByName(
+			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
+			await agentRunInstanceName({
+				agentId: id,
+				userId: 'user-1',
+				idempotencyKey: 'isolated-mcp-run',
+			}),
+		)
+		expect((await isolated.lastTurnToolsForTest()).tools).toContain(TOOL)
+		// The token stays on the member's main instance.
+		expect(await isolated.mcpServerIdsForTest()).toEqual([])
+		expect(await owner.mcpServerIdsForTest()).toEqual(['secure'])
+	}, 30_000)
+
+	it('keeps off servers off and ask servers unexecuted in an isolated run', async () => {
+		const askDef = (approval: 'never' | 'ask') =>
+			definition({
+				tools: { toolSearch: false },
+				mcp: { servers: [{ name: 'secure', url: secured.url, approval }] },
+			})
+		const signInOwner = async (approval: 'never' | 'ask') => {
+			const id = await seedAgent(askDef(approval))
+			await signIn((await (await agent(id)).connectMcpServer('secure')).authUrl)
+			await vi.waitFor(async () =>
+				expect((await (await agent(id)).getMcpStatus())[0]?.state).toBe('ready'),
+			)
+			return id
+		}
+
+		const off = await signInOwner('never')
+		const offRun = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: off,
+			userId: 'user-1',
+			prompt: 'hello',
+			idempotencyKey: 'isolated-mcp-off',
+		})
+		expect(offRun).toMatchObject({ ok: true, result: { status: 'completed' } })
+		const offIsolated = await getAgentByName(
+			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
+			await agentRunInstanceName({
+				agentId: off,
+				userId: 'user-1',
+				idempotencyKey: 'isolated-mcp-off',
+			}),
+		)
+		expect((await offIsolated.lastTurnToolsForTest()).tools).not.toContain(TOOL)
+
+		const ask = await signInOwner('ask')
+		const before = secured.toolCalls.length
+		const askRun = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: ask,
+			userId: 'user-1',
+			prompt: `${TOOL_CALL_PREFIX}${TOOL}:{}`,
+			idempotencyKey: 'isolated-mcp-ask',
+		})
+		expect(askRun).toMatchObject({ ok: true, result: { status: 'completed', text: '' } })
+		expect(secured.toolCalls.slice(before)).toEqual([])
+	}, 30_000)
 
 	it('refuses a sign-in for an agent that is not one of the sub-agents', async () => {
 		const { parent } = await seedPair()
