@@ -26,7 +26,7 @@ import {
 	parseOpenAIServerFrame,
 } from './openai-live-protocol'
 import { loudness } from './speech'
-import { warnIfSlow } from './voice-timing'
+import { warnIfSlow, watchForStalls } from './voice-timing'
 
 const SETUP_TIMEOUT_MS = 10_000
 const MIC_IDLE_MS = 1_000
@@ -104,6 +104,7 @@ export class LiveVoiceSession {
 	#socket: WebSocket | null = null
 	#ready = false
 	#ended = false
+	readonly #stopWatching: () => void
 	#setupTimer: Timer | undefined
 	#idleTimer: Timer | undefined
 	#pendingAudio: ArrayBuffer[] = []
@@ -135,6 +136,7 @@ export class LiveVoiceSession {
 
 	constructor(opts: LiveVoiceSessionOptions) {
 		this.#opts = opts
+		this.#stopWatching = watchForStalls(opts.model)
 		void this.#connect()
 	}
 
@@ -226,6 +228,7 @@ export class LiveVoiceSession {
 	close(): void {
 		if (this.#ended) return
 		this.#ended = true
+		this.#stopWatching()
 		// Hanging up mid-reply keeps what was said.
 		this.#commitHeard(this.#heard + this.#heardDuringReply)
 		const assistantTrimmed = this.#assistantText.trim()
