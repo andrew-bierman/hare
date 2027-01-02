@@ -417,7 +417,7 @@ final class FreezeProbe: XCTestCase {
 		] + extra
 		app.launch()
 		defer { app.terminate() }
-		XCTAssertTrue(app.staticTexts["Final message at the very bottom of the thread."].firstMatch.waitForExistence(timeout: 20))
+		XCTAssertTrue(app.staticTexts[extra.contains("-XFixedRows") ? "stub-long-24" : "Final message at the very bottom of the thread."].firstMatch.waitForExistence(timeout: 20))
 		func flick() {
 			let x = app.windows.firstMatch.frame.width > 700 ? 0.7 : 0.5
 			#if os(macOS)
@@ -428,7 +428,11 @@ final class FreezeProbe: XCTestCase {
 			#endif
 		}
 		let jump = app.buttons["Jump to bottom"]
-		if scrollFirst { flick(); XCTAssertTrue(jump.waitForExistence(timeout: 8)) }
+		func reveal() {
+			for _ in 0..<4 { flick(); if jump.waitForExistence(timeout: 4) { return } }
+			XCTFail("no arrow after 4 flicks")
+		}
+		if scrollFirst { reveal() }
 		if let type {
 			let composer = waitForMessageComposer(in: app)
 			composer.tap(); composer.typeText(type)
@@ -436,8 +440,7 @@ final class FreezeProbe: XCTestCase {
 		}
 		if send { app.buttons["Send"].tap() }
 		for _ in 0..<3 {
-			flick()
-			XCTAssertTrue(jump.waitForExistence(timeout: 8))
+			reveal()
 			jump.tap()
 			XCTAssertTrue(waitForDisappearance(of: jump))
 		}
@@ -468,5 +471,11 @@ final class FreezeProbe: XCTestCase {
 	@MainActor func testSM() { go(size: "AccessibilityM") }
 	@MainActor func testSStdXXXL() { go(size: "XXXL") }
 	@MainActor func testRFixed() { go(["-XFixedRows", "YES"]) }
+	@MainActor func testPNoCode() { go(["-XNoCode", "YES"]) }
+	@MainActor func testPNoActivity() { go(["-XNoActivity", "YES"]) }
+	@MainActor func testPNoMenu() { go(["-XNoMenu", "YES"]) }
+	@MainActor func testPNoBubble() { go(["-XNoBubble", "YES"]) }
+	@MainActor func testPNoSelect() { go(["-XNoSelect", "YES"]) }
+	@MainActor func testPNoMd() { go(["-XNoMd", "YES"]) }
 	@MainActor func testRText() { go(["-XTextRows", "YES"]) }
 }

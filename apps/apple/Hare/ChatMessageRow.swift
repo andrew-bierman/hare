@@ -275,9 +275,15 @@ struct MessageRow: View, Equatable {
 		}
 	}
 
-	private var bubble: some View {
+	@ViewBuilder private var bubble: some View {
+		if xprobe("XNoMenu") { bubbleCore } else { bubbleWithMenu }
+	}
+
+	private var bubbleCore: some View {
 		Group {
-			if isUser {
+			if isUser, xprobe("XNoBubble") {
+				messageContent.frame(maxWidth: .infinity, alignment: .leading)
+			} else if isUser {
 				HStack {
 					Spacer(minLength: 48)
 					messageContent
@@ -298,6 +304,10 @@ struct MessageRow: View, Equatable {
 					.contentShape(Rectangle())
 			}
 		}
+	}
+
+	private var bubbleWithMenu: some View {
+		bubbleCore
 		.contextMenu {
 			Button("Copy", systemImage: "doc.on.doc") {
 				Pasteboard.copy(message.text)

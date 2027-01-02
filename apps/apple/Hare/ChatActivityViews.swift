@@ -16,6 +16,10 @@ struct ActivityGroupRow: View, Equatable {
 	}
 
 	var body: some View {
+		if xprobe("XNoActivity") { Text(group.title) } else { fullBody }
+	}
+
+	private var fullBody: some View {
 		DisclosureGroup(isExpanded: $isExpanded) {
 			activityItems
 				.padding(.top, HareSpacing.xs)

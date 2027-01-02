@@ -7,7 +7,7 @@ else U=$(xcrun simctl list devices available | sed -n "/-- iOS $IOS/,/^--.*$/p" 
 O=(); for t in "$@"; do O+=("-only-testing:HareUITests/FreezeProbe/$t"); done; touch out/frozen
 ( n=0; while [ ! -f out/done ]; do p=$(pgrep -f "/Hare.app/(Contents/MacOS/)?Hare" | tail -1); c=0; [ -n "$p" ] && c=$(ps -o %cpu= -p $p | tr -d ' '); c=${c%.*}; if [ "${c:-0}" -gt 90 ]; then n=$((n+1)); else n=0; fi
   if [ $n -ge 8 ]; then ps -o args= -p $p | grep -oE "XLabel [A-Za-z]+" >> out/frozen; sample $p 1 -file out/sample-$(date +%s).txt >/dev/null 2>&1; kill -9 $p; n=0; fi; sleep 2; done ) &
-cd apps/apple; xcodebuild test -project Hare.xcodeproj -scheme Hare -destination "$D" -derivedDataPath "$RUNNER_TEMP/dd" "${O[@]}" -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 240 $S > ../../out/log.txt 2>&1; rc=$?; cd ../..; touch out/done
+cd apps/apple; xcodebuild test -project Hare.xcodeproj -scheme Hare -destination "$D" -derivedDataPath "$RUNNER_TEMP/dd" "${O[@]}" -test-timeouts-enabled YES -test-iterations ${ITER:-1} -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 240 $S > ../../out/log.txt 2>&1; rc=$?; cd ../..; touch out/done
 { echo "### $DEV $IOS rc=$rc"; grep -E "error:" out/log.txt | grep -v "HareUITests.FreezeProbe" | head -4 | cut -c1-250
 for t in "$@"; do f=$(grep -c "XLabel $t\$" out/frozen); echo "RESULT $DEV $IOS $t frozen=$f $(grep -oE "FreezeProbe $t\]' (passed|failed) \([0-9.]+" out/log.txt | sed "s/.*' //" | tr '\n' ';') $(grep -E "FreezeProbe $t\] :" out/log.txt | sed 's/.*\] : //' | head -1 | cut -c1-90)"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
 cp -R /Users/Shared/harelogs out/ ; true

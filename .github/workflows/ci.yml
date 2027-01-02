@@ -5,17 +5,15 @@ jobs:
     name: ${{ matrix.n }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env: { ITER: 2 }
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { n: rows, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testRFixed testRText testScrollOnly }
-          - { n: toggles, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testSNoneOfThem testSPlain testSNoAnchor }
-          - { n: sizesA, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testSXXL testSXL testSL }
-          - { n: sizesB, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testSM testSStdXXXL testFullStdXXXL }
-          - { n: ios27, os: xcode-27, dev: iPhone 18 Pro, ios: '27.', t: testScrollOnly testSXL testRFixed }
-          - { n: ipad, os: macos-latest, dev: iPad Pro 13-inch .M5., ios: '26.5', t: testScrollOnly testSM }
-          - { n: mac, os: macos-latest, dev: Mac, ios: '-', t: testScrollOnly testFull }
+          - { n: partsA, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testPNoCode testPNoActivity testPNoMenu }
+          - { n: partsB, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testPNoBubble testPNoSelect testPNoMd }
+          - { n: base, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testRFixed testScrollOnly testSPlain }
+          - { n: sizesC, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testSL testSM testSStdXXXL }
     steps:
       - uses: actions/checkout@v4
       - run: scripts/freeze-bench.sh "${{ matrix.dev }}" "${{ matrix.ios }}" ${{ matrix.t }}
