@@ -162,6 +162,7 @@ private struct ChatThread: View {
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var scrollPolicy = ChatScrollController()
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
+	@State private var window = ChatWindow()
 	private var agentName: String { agent.name }
 
 	private var bottomAccessoryKey: String {
@@ -226,6 +227,13 @@ private struct ChatThread: View {
 		RetryAction(isEnabled: session.canRetry && aiConsentAcknowledged) { Task { await session.retry() } }
 	}
 
+	/// Draws the next earlier messages, after fetching them if the session has no more.
+	private func showEarlier() async {
+		window.hold(in: session.shown)
+		if !window.hidesEarlier(in: session.shown) { await session.loadOlder() }
+		window.extend(in: session.shown)
+	}
+
 	private func scrollToBottomWithoutAnimation(_ action: () -> Void) {
 		var transaction = Transaction()
 		transaction.disablesAnimations = true
@@ -233,7 +241,8 @@ private struct ChatThread: View {
 	}
 
 	var body: some View {
-		let shown = session.shown
+		let all = session.shown
+		let shown = window.visible(in: all)
 		let latestID = session.latestID
 		let failedID = session.failedMessageID
 		// Concrete opaque container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
@@ -304,9 +313,9 @@ private struct ChatThread: View {
 						// Not lazy: on iOS 26.5 a lazy stack can guess these rows' heights forever, and scrolling up
 						// at large text sizes froze the app. See #1338.
 						VStack(spacing: 12) {
-							if session.hasOlder {
+							if window.hidesEarlier(in: all) || session.hasOlder {
 								Button {
-									Task { await session.loadOlder() }
+									Task { await showEarlier() }
 								} label: {
 									if session.isLoadingOlder {
 										HStack(spacing: 6) {
@@ -325,7 +334,7 @@ private struct ChatThread: View {
 								// The stack isn't lazy, so appearing says nothing about being in view.
 								.onScrollVisibilityChange { isVisible in
 									if isVisible, session.hasThread, !session.isLoadingOlder, scrollPolicy.shouldAutoLoadOlder {
-										Task { await session.loadOlder() }
+										Task { await showEarlier() }
 									}
 								}
 							} else {
@@ -466,6 +475,9 @@ private struct ChatThread: View {
 							}
 						}
 					}
+					.onChange(of: scrollPolicy.scrollTargetsEnabled) { _, isReadingUp in
+						if isReadingUp { window.hold(in: session.shown) }
+					}
 					.onChange(of: session.streaming) { _, reply in
 						if scrollPolicy.following, reply != nil, scrollPolicy.isBelowBottom {
 							scrollToBottomWithoutAnimation {
@@ -496,6 +508,7 @@ private struct ChatThread: View {
 						Group {
 							if !scrollPolicy.isNearBottom {
 								Button {
+									window.reset()
 									scrollPolicy.jumpToBottom()
 									withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
 										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
@@ -556,7 +569,7 @@ private struct ChatThread: View {
 		}
 		.sheet(isPresented: $showsExport) {
 			HareAIConversationExportSheet(
-				messages: shown,
+				messages: all,
 				times: session.times,
 				title: agentName
 			) {

@@ -110,7 +110,7 @@ public final class ChatSession {
 			&& (!pendingAttachments.isEmpty || draft.contains(where: { !$0.isWhitespace }))
 	}
 
-	public static let pageSize = 50
+	public nonisolated static let pageSize = 50
 	/// How often sub-agent MCP servers are reread while one is unfinished; their sign-in completes on their own socket.
 	public nonisolated static let subAgentMcpRefreshInterval: Duration = .seconds(5)
 	/// Id prefix of the summary message a compaction shows in place of older messages.

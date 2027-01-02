@@ -391,11 +391,12 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(waitForHittable(lastLine), "The thread should follow the reply to its end")
 	}
 
-	/// Each time the reader reaches the top, one page of 50 earlier messages loads above the one being read.
+	/// Each time the reader reaches the top, up to 50 earlier messages appear above the one being read: first those the
+	/// app already has, then one page at a time from the agent.
 	@MainActor
 	func testEarlierMessagesLoadOnePageAtATimeBackToTheFirst() throws {
-		// Opens on messages 110 to 239. Questions have even numbers.
-		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "130"])
+		// The app has messages 100 to 191 and draws 142 to 191. Questions have even numbers.
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "92"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 		openAgentsTab(in: app)
@@ -403,7 +404,7 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(
 			app.staticTexts["Final message at the very bottom of the thread."].firstMatch.waitForExistence(timeout: 20))
 
-		for (reading, oldest) in [(110, 60), (60, 10), (10, 0)] {
+		for (reading, oldest) in [(142, 100), (100, 50), (50, 0)] {
 			let top = app.staticTexts["Question \(reading)"]
 			for _ in 0..<60 where !app.staticTexts["Question \(oldest)"].exists {
 				// Near the top, drag without momentum: a flick would carry on into the page that just loaded.
@@ -438,9 +439,9 @@ final class ChatAgentUITests: XCTestCase {
 		let last = app.staticTexts["Final message at the very bottom of the thread."].firstMatch
 		XCTAssertTrue(last.waitForExistence(timeout: 20))
 		Thread.sleep(forTimeInterval: 2)
-		XCTAssertFalse(app.staticTexts["Question 238"].exists, "Nothing should load before the reader asks")
+		XCTAssertFalse(app.staticTexts["Question 190"].exists, "Nothing should load before the reader asks")
 		app.buttons["Load Earlier Messages"].tap()
-		XCTAssertTrue(app.staticTexts["Question 238"].waitForExistence(timeout: 8), "The button should load a page")
+		XCTAssertTrue(app.staticTexts["Question 190"].waitForExistence(timeout: 8), "The button should load a page")
 	}
 
 	/// Flicks until the first message is on screen, so a flick that travels too little can't pass for a scroll.

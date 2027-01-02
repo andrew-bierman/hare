@@ -144,8 +144,8 @@ extension StubHareClient {
 		],
 	]
 
-	/// 240 messages: numbered questions, each answered with one of `longSampleThread`'s replies.
-	public static let pagedSampleThread: [UIMessage] = (0..<240).map { index in
+	/// 192 messages: numbered questions, each answered with one of `longSampleThread`'s replies.
+	public static let pagedSampleThread: [UIMessage] = (0..<192).map { index in
 		let message = longSampleThread[index % longSampleThread.count]
 		let id = "stub-paged-\(index)"
 		return message.role == .user
