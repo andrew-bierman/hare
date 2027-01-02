@@ -5867,7 +5867,7 @@ export class HareChat extends VoiceThink<Env> {
 		return this.#workflowRuns.cancel(runId)
 	}
 
-	/** Before this instance is destroyed, and its MCP tokens with it. Never throws. */
+	/** Before this instance is destroyed, and its MCP tokens with it. */
 	async revokeMcpAccess() {
 		await revokeMcpGrants(this.ctx.storage, this.name, this.mcp.listServers())
 	}

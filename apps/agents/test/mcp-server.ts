@@ -34,6 +34,8 @@ export interface FakeMcpServer {
 	}>
 	/** The body of each token revocation request, in order. */
 	revocations: Array<Record<string, string>>
+	/** Serves its authorization server metadata as OpenID discovery only. */
+	openIdOnly: boolean
 	/** Names of tools invoked via `tools/call`. */
 	toolCalls: string[]
 	/** Delays every MCP response by this many milliseconds, like a slow network. */
@@ -180,7 +182,8 @@ export function fakeMcpServer(options: {
 				scopes_supported: [oauthScope],
 			})
 		}
-		if (pathname.startsWith('/.well-known/oauth-authorization-server')) {
+		const metadataPath = server.openIdOnly ? 'openid-configuration' : 'oauth-authorization-server'
+		if (pathname.startsWith(`/.well-known/${metadataPath}`)) {
 			return Response.json({
 				issuer: origin,
 				authorization_endpoint: `${origin}/authorize`,
@@ -241,6 +244,7 @@ export function fakeMcpServer(options: {
 		requiredHeader: options.header ?? null,
 		tokenRequests,
 		revocations: [],
+		openIdOnly: false,
 		toolCalls,
 		latencyMs: 0,
 	}

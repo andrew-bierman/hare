@@ -52,7 +52,10 @@ async function destroyInstance(env: Env, name: string): Promise<string[]> {
 	const steps: AgentInstance[] = await instance.endWorkflowRuns()
 	// Listed before the thread that names them goes, so a failure in between cannot lose them.
 	await listForDestruction(createDb(env.DB), steps)
-	await instance.revokeMcpAccess()
+	// Best effort: nothing about revoking keeps the instance from being destroyed.
+	await instance.revokeMcpAccess().catch((error: unknown) => {
+		console.error('Could not revoke connected accounts', error instanceof Error ? error.name : '')
+	})
 	await instance._cf_scheduleDestroy()
 	return steps.map((step) => step.name)
 }
