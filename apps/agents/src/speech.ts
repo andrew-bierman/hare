@@ -18,6 +18,7 @@ import {
 	vendorClientSettings,
 	vendorModelId,
 } from './byok'
+import { describeError } from './describe-error'
 
 interface ByokSpeechOptions {
 	/** `<provider>/<model>`, as the definition stores it. */
@@ -326,7 +327,9 @@ class UtteranceSession implements TranscriberSession {
 		// A handler that throws must not leave the queue rejected, which would skip every later utterance.
 		this.#queue = this.#queue
 			.then(() => this.#emit(audio))
-			.catch((error: unknown) => console.error(`${this.#label}: a handler failed`, error))
+			.catch((error: unknown) =>
+				console.error(`${this.#label}: a handler failed`, describeError(error)),
+			)
 	}
 
 	async #emit(audio: Uint8Array): Promise<void> {
@@ -341,7 +344,7 @@ class UtteranceSession implements TranscriberSession {
 			this.#failures++
 			const refused = error.status === 401 || error.status === 403 || error.status === 404
 			if (!refused && this.#failures < MAX_FAILURES) {
-				console.error(`${error.message}; dropping an utterance`)
+				console.error(`${this.#label} failed; dropping an utterance`, describeError(cause))
 				return
 			}
 			const { onFatalError } = this.#callbacks

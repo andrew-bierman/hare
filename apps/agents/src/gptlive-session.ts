@@ -16,6 +16,7 @@ import {
 } from './gptlive-protocol'
 import type { LiveSocketConnect } from './live-voice-session'
 import { watchForStalls } from './voice-timing'
+import { describeError } from './describe-error'
 
 const SETUP_TIMEOUT_MS = 10_000
 /** How long `session.closed`, which carries the final usage, is waited for after hanging up. */
@@ -332,7 +333,7 @@ export class GptLiveSession implements LiveCall {
 					// command or moderation cutting one reply short; the session carries on, and says so with
 					// `session.closed` when it does not.
 					if (!this.#ready) this.#fail(new VoiceProviderError(event.message))
-					else console.warn('GPT-Live refused a command', event.code ?? '', event.message)
+					else console.warn('GPT-Live refused a command', describeError(event))
 					break
 			}
 		}

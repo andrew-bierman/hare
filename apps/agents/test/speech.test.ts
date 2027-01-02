@@ -2,6 +2,7 @@
 import type { TranscriptionModelV4 } from '@ai-sdk/provider'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ByokTTS, byokTranscription, UtteranceSTT } from '../src/speech'
+import { captureLogs, OUTSIDE_DESCRIBED, outsideError } from './outside-error'
 
 const KEY = 'sk-speech-secret'
 const leg = (provider: string, baseUrl?: string) =>
@@ -88,10 +89,10 @@ describe('UtteranceSTT', () => {
 	})
 
 	it('drops one failed utterance, ends the call on a refused key, and never repeats the provider', async () => {
-		const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const logs = captureLogs()
 		const failures = [500, 401]
 		const { feed, events, settle } = session(async () => {
-			throw Object.assign(new Error(`bad key ${KEY}`), { statusCode: failures.shift() })
+			throw Object.assign(outsideError(failures[0]), { statusCode: failures.shift() })
 		})
 		const speak = async () => {
 			feed(SPEECH, 5)
@@ -104,11 +105,12 @@ describe('UtteranceSTT', () => {
 		expect(events.at(-1)).toBe('fatal: Speech-to-text with openai/whisper-1 failed (HTTP 401)')
 		await speak()
 		expect(events).toHaveLength(3)
-		expect(JSON.stringify([events, log.mock.calls])).not.toContain(KEY)
+		const dropped = 'Speech-to-text with openai/whisper-1 failed; dropping an utterance'
+		expect(logs.line(dropped)[1]).toEqual({ ...OUTSIDE_DESCRIBED, code: 500 })
 	})
 
 	it('keeps transcribing after a handler throws on an utterance', async () => {
-		const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const logs = captureLogs()
 		const heard: string[] = []
 		const model = {
 			provider: 'openai.transcription',
@@ -117,7 +119,7 @@ describe('UtteranceSTT', () => {
 		const live = new UtteranceSTT({ modelId: 'openai/whisper-1', model }).createSession({
 			onUtterance: (text) => {
 				heard.push(text)
-				if (heard.length === 1) throw new Error('handler failed')
+				if (heard.length === 1) throw outsideError()
 			},
 		})
 		for (let i = 0; i < 2; i++) {
@@ -126,7 +128,9 @@ describe('UtteranceSTT', () => {
 			await vi.advanceTimersByTimeAsync(0)
 		}
 		expect(heard).toEqual(['utterance 1', 'utterance 2'])
-		expect(log).toHaveBeenCalled()
+		expect(logs.line('Speech-to-text with openai/whisper-1: a handler failed')[1]).toEqual(
+			OUTSIDE_DESCRIBED,
+		)
 	})
 
 	it('says nothing after it is closed', async () => {

@@ -1,3 +1,5 @@
+import { describeError } from './describe-error'
+
 export type SqlExec = <T = Record<string, unknown>>(
 	strings: TemplateStringsArray,
 	...values: (string | number | boolean | null)[]
@@ -91,8 +93,7 @@ export class HarePendingEventStore {
 				this.#sql`DELETE FROM hare_pending_events WHERE webhook_id = ${row.webhookId}`
 			} catch (error) {
 				if (options.isUnavailable(error)) {
-					const message = error instanceof Error ? error.message : String(error)
-					console.warn(`Held webhook event ${row.webhookId} not run: ${message}`)
+					console.warn(`Held webhook event ${row.webhookId} not run`, describeError(error))
 					this.#sql`DELETE FROM hare_pending_events WHERE webhook_id = ${row.webhookId}`
 					continue
 				}

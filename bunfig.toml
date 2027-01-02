@@ -161,7 +161,7 @@ files = ["scripts/db/check-drizzle-migrations.ts"]
 	],
 }]
 
-# apps/agents/src: D1 raw SQL + os.tmpdir() + model IDs + /tmp + TODO.
+# apps/agents/src: D1 raw SQL + os.tmpdir() + model IDs + /tmp + TODO + caught errors in the logs.
 [[lint.overrides]]
 files = ["apps/agents/src/**"]
 [lint.overrides.rules]
@@ -183,6 +183,10 @@ files = ["apps/agents/src/**"]
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.callee.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.object.name='os'][callee.property.name='tmpdir']", message = "references os.tmpdir(); use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+	{ selector = "CallExpression[callee.object.name='console'] > Identifier.arguments:not([name='details'])", message = "logs an error's own text, which can be private; pass describeError(error) from describe-error.ts." },
+	{ selector = "CallExpression[callee.object.name='console'] MemberExpression[property.name=/^(message|stack|cause|reason)$/]:not(CallExpression[callee.name='describeError'] > *)", message = "logs an error's own text, which can be private; pass describeError(error) from describe-error.ts." },
+	{ selector = "CallExpression[callee.object.name='console'] :not(CallExpression[callee.name='describeError']) > Identifier[name=/^(e|err|ex|error|cause|failure|problem|thrown|again|.*Err(or)?)$/]:not(Property > .key):not(MemberExpression > .property)", message = "logs an error's own text, which can be private; pass describeError(error) from describe-error.ts." },
+	{ selector = "CallExpression > MemberExpression.arguments[object.name='console']", message = "logs an error's own text, which can be private; pass describeError(error) from describe-error.ts." },
 ]
 
 # apps/web/src: D1 raw SQL + createServerFn + raw fetch('/api/...') + os.tmpdir() + *.server imports + model IDs + /tmp + TODO.

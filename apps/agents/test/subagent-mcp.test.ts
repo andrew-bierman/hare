@@ -623,6 +623,7 @@ describe('a sub-agent with an OAuth MCP server', () => {
 		expect(secured.toolCalls.slice(before)).toEqual(['secure_ping'])
 		expect(warn).toHaveBeenCalledWith(
 			expect.stringContaining('could not read its MCP server states'),
+			{ requestId: res.ok && res.result.requestId },
 			expect.anything(),
 		)
 		warn.mockRestore()

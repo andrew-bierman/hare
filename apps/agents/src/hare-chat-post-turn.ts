@@ -1,5 +1,6 @@
 import { createDb, notifyUser } from '@hare/data'
 import { mcpUrlProblem } from '@hare/definition'
+import { describeError } from './describe-error'
 
 export interface PushNotification {
 	title: string
@@ -49,12 +50,13 @@ export class HarePostTurnErrorStore {
 		this.#ready = true
 	}
 
-	report(kind: PostTurnErrorKind, error: unknown) {
+	report(kind: PostTurnErrorKind, error: unknown, requestId?: string) {
 		const message = error instanceof Error ? error.message : String(error)
-		// The name and message as their own argument: an error object alone logs only its stack.
-		if (kind === 'compaction') console.error('Session compaction failed', message, error)
-		else if (kind === 'push') console.error('Push notification failed', error)
-		else console.error('Post-turn hook failed', error)
+		if (kind === 'compaction')
+			console.error('Session compaction failed', { requestId }, describeError(error))
+		else if (kind === 'push')
+			console.error('Push notification failed', { requestId }, describeError(error))
+		else console.error('Post-turn hook failed', { requestId }, describeError(error))
 		const createdAt = Date.now()
 		try {
 			this.ensureTable()
@@ -63,12 +65,12 @@ export class HarePostTurnErrorStore {
 			this.#sql`DELETE FROM hare_post_turn_errors
 				WHERE id <= (SELECT COALESCE(MAX(id), 0) - ${MAX_STORED_POST_TURN_ERRORS} FROM hare_post_turn_errors)`
 		} catch (recordError) {
-			console.error('Post-turn failure could not be recorded', recordError)
+			console.error('Post-turn failure could not be recorded', describeError(recordError))
 		}
 		try {
 			this.#broadcast(JSON.stringify({ type: 'hare_post_turn_error', kind, message, createdAt }))
 		} catch (broadcastError) {
-			console.error('Post-turn failure could not be broadcast', broadcastError)
+			console.error('Post-turn failure could not be broadcast', describeError(broadcastError))
 		}
 	}
 
@@ -101,7 +103,7 @@ export class HarePostTurnErrorStore {
 			const gone = this.#sql`DELETE FROM hare_post_turn_errors WHERE kind = ${kind} RETURNING id`
 			if (gone.length > 0) this.#broadcast(CLEARED_FRAME)
 		} catch (error) {
-			console.error('Post-turn failures could not be cleared', error)
+			console.error('Post-turn failures could not be cleared', describeError(error))
 		}
 	}
 }

@@ -1,6 +1,8 @@
 import { AgentDefinitionV1 } from '@hare/definition'
+import { declareSchedules } from 'agents/internal'
 import { describe, expect, it, vi } from 'vitest'
 import { HareScheduleStore, type ScheduleBackend, type SqlExec } from '../src/hare-chat-schedules'
+import { captureLogs, OUTSIDE_DESCRIBED, outsideError } from './outside-error'
 
 vi.mock('agents/internal', () => ({
 	declareSchedules: vi.fn(async () => {}),
@@ -158,5 +160,44 @@ describe('HareScheduleStore', () => {
 
 		expect(await store.delete({ id: created.id }, def.timezone, 'owner')).toEqual({ deleted: true })
 		expect(store.list()).toHaveLength(0)
+	})
+
+	it('describes a schedule refused on start, and keeps the whole reason for the owner', async () => {
+		const saved: unknown[] = []
+		const store = new HareScheduleStore({
+			sql: ((strings: TemplateStringsArray, ...values: unknown[]) => {
+				const query = strings.join('?')
+				if (query.includes('UPDATE')) saved.push(...values)
+				if (query.includes('sqlite_master')) return [{ name: 'hare_schedules' }]
+				if (query.includes('AS hit')) return [{ hit: 1 }]
+				if (query.includes('PRAGMA')) return [{ name: 'workflow' }]
+				return query.includes('SELECT')
+					? [{ id: 'task-1', name: 'Daily', schedule: 'every 1 day', timezone: null, enabled: 1 }]
+					: []
+			}) as SqlExec,
+			getScheduler: () => ({}) as unknown as ScheduleBackend,
+			onRun: async () => {},
+		})
+		// Everything is refused but the control, and clearing the check group fails too.
+		vi.mocked(declareSchedules).mockImplementation(async (_scheduler, schedules) => {
+			if (!('control' in schedules)) throw outsideError()
+			return undefined as never
+		})
+		const logs = captureLogs()
+		try {
+			await store.reconcileOnStart('UTC')
+		} finally {
+			logs.restore()
+			vi.mocked(declareSchedules).mockImplementation(async () => undefined as never)
+		}
+		for (const message of [
+			'Reconciling scheduled tasks on start failed, checking each one',
+			'Scheduled task task-1 disabled on start',
+			'Clearing the schedule check group failed',
+			'Reconciling scheduled tasks on start failed',
+		])
+			expect(logs.line(message)[1]).toEqual(OUTSIDE_DESCRIBED)
+		expect(saved).toContain(`Schedule disabled: ${outsideError().message}`)
+		expect(saved).toContain(outsideError().message)
 	})
 })

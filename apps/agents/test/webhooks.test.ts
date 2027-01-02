@@ -13,6 +13,7 @@ import {
 } from '@hare/kit'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleWebhookRequest } from '../src/webhooks'
+import { captureLogs, OUTSIDE_DESCRIBED, outsideError } from './outside-error'
 
 function makeTestKek(): string {
 	const bytes = new Uint8Array(32)
@@ -249,7 +250,7 @@ describe('handleWebhookRequest', () => {
 		const f = await seedFixture()
 		const handleEvent = vi
 			.fn()
-			.mockRejectedValueOnce(new Error('Durable Object unavailable'))
+			.mockRejectedValueOnce(outsideError())
 			.mockResolvedValueOnce({ status: 'queued' })
 		const body = JSON.stringify({ event: 'retry' })
 		const make = () =>
@@ -261,9 +262,12 @@ describe('handleWebhookRequest', () => {
 				timestamp: nowSec,
 				body,
 			})
+		const logs = captureLogs()
 		const first = await handleWebhookRequest(await make(), makeMockEnv(f.kek, handleEvent), {
 			nowMs,
 		})
+		logs.restore()
+		expect(logs.line('Handing off webhook event failed')[1]).toEqual(OUTSIDE_DESCRIBED)
 		expect(first?.status).toBe(503)
 		expect(first?.headers.get('retry-after')).toBe('5')
 		expect(await first?.json()).toMatchObject({ error: 'UNAVAILABLE' })

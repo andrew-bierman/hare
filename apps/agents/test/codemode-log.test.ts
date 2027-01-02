@@ -16,9 +16,9 @@ describe('quietCodemodeLog', () => {
 		expect(log.mock.calls).toEqual([['codemode: a call from sandboxed code failed (TypeError)']])
 	})
 
-	it('does not trust a name that is not one word, or a thing that is not an Error', () => {
+	it('does not trust a name it does not know, or a thing that is not an Error', () => {
 		const { log, target } = logged()
-		const named = Object.assign(new Error('x'), { name: 'PRIVATE TEXT' })
+		const named = Object.assign(new Error('x'), { name: 'PRIVATE_TEXT' })
 		target.error('codemode: tools.a failed', named)
 		target.error('codemode: tools.a failed', { name: 'PRIVATE_TEXT', message: 'PRIVATE_TEXT' })
 		expect(log.mock.calls).toEqual([

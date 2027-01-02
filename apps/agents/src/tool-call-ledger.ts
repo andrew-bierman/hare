@@ -12,8 +12,9 @@
 // declared as actions; codemode's log sees only the calls inside `execute`.
 import { createHash } from 'node:crypto'
 import type { SqlExec } from './hare-chat-turns'
+import { describeError } from './describe-error'
 
-const OUTCOME_UNKNOWN = {
+export const OUTCOME_UNKNOWN = {
 	isError: true,
 	error:
 		'Not run again: this exact call was started before the reply was interrupted and never finished, so its outcome is unknown and it may have run. Say so, and ask the person before trying it again.',
@@ -21,6 +22,9 @@ const OUTCOME_UNKNOWN = {
 
 /** The operation id Think gives the turn that continues a decided run, followed by the execution id. */
 const DECIDED = 'decision-continue:'
+
+/** The turn that continues a code run once a person decides on it. */
+export const decidedTurnId = (executionId: string) => `${DECIDED}${executionId}`
 
 /** The longest result kept, as JSON: well inside what one SQLite row holds, at any encoding. */
 const MAX_OUTPUT_CHARS = 512_000
@@ -148,7 +152,7 @@ export class ToolCallLedger {
 				UPDATE hare_tool_calls SET finished = 1, output = ${keptJson(output)}
 				WHERE reply = ${reply} AND tool_call_id = ${toolCallId} AND interrupted = 0`
 		} catch (error) {
-			console.error('Recording a finished tool call failed', error)
+			console.error('Recording a finished tool call failed', describeError(error))
 		}
 	}
 

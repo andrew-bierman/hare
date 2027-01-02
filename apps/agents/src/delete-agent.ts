@@ -21,6 +21,7 @@ import {
 } from '@hare/data'
 import { getAgentByName } from 'agents'
 import { z } from 'zod'
+import { describeError } from './describe-error'
 
 const AgentInput = z.object({
 	orgId: z.string().min(1),
@@ -54,7 +55,7 @@ async function destroyInstance(env: Env, name: string): Promise<string[]> {
 	await listForDestruction(createDb(env.DB), steps)
 	// Best effort: nothing about revoking keeps the instance from being destroyed.
 	await instance.revokeMcpAccess().catch((error: unknown) => {
-		console.error('Could not revoke connected accounts', error instanceof Error ? error.name : '')
+		console.error('Could not revoke connected accounts', describeError(error))
 	})
 	await instance._cf_scheduleDestroy()
 	return steps.map((step) => step.name)
@@ -77,7 +78,7 @@ async function destroyAll(
 		results.forEach((result, i) => {
 			if (result.status === 'rejected') {
 				failures += 1
-				console.error('Destroying an agent instance failed', result.reason)
+				console.error('Destroying an agent instance failed', describeError(result.reason))
 				return
 			}
 			destroyed.push(chunk[i]!)

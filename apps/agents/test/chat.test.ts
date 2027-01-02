@@ -1,3 +1,4 @@
+import { inspect } from 'node:util'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
@@ -494,16 +495,22 @@ describe('HareChat', () => {
 					).toBe(true),
 				{ timeout: 5_000 },
 			)
-			expect(
-				errors.mock.calls.some((args) =>
-					args.some((arg) => /stub summary failure/i.test(String(arg))),
-				),
-			).toBe(true)
+			expect(inspect(errors.mock.calls, { depth: 9 })).not.toContain('stub summary failure')
 			expect(
 				errors.mock.calls.some((args) =>
 					args.some((arg) => /Session compaction failed/.test(String(arg))),
 				),
 			).toBe(true)
+			// Both lines name the turn that set it off, though its reply had ended by then.
+			const turns = await call<Array<{ requestId: string }>>(ws, 'getTurns')
+			const requestId = turns[0]!.requestId
+			const described = { error: 'Error', messageLength: 'stub summary failure'.length }
+			const lineOf = (message: string) =>
+				errors.mock.calls.find(([first]) => first === message)?.slice(1)
+			expect(lineOf('Session compaction failed')).toEqual([{ requestId }, described])
+			expect(lineOf('Session compaction summary failed')).toEqual([
+				expect.objectContaining({ requestId, ...described }),
+			])
 			expect((await stub.stubCallsForTest()).summariesFailed).toBeGreaterThan(beforeFailed)
 			await vi.waitFor(
 				async () => {
