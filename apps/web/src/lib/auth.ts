@@ -16,7 +16,7 @@ import { member, oauthClient, session } from '@hare/data/auth-schema'
 import { appleTokens, ledgerEntries, orgBilling } from '@hare/data/schema'
 import { isSelfHosted } from '@hare/kit'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { apple } from 'better-auth/social-providers'
@@ -114,6 +114,9 @@ function authorizationCodeSessionId(value: string): string | undefined {
 		return undefined
 	}
 }
+
+/** Refused to an administrator signed in as someone. */
+const LASTING_ACCESS_PATHS = new Set(['/link-social', '/oauth2/consent', '/oauth2/update-consent'])
 
 const AUTH_BASE_PATH = '/api/auth'
 export const INVITE_COOKIE = 'hare_invite'
@@ -468,6 +471,16 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 		hooks: {
 			before: createAuthMiddleware(async (ctx) => {
 				if (ctx.path.startsWith('/oauth2/')) await ensureNativeClient(db)
+				// Each of these leaves something behind that works after the impersonation: a sign-in of the
+				// administrator's own, or a consent, which is saved before the code is asked for.
+				if (LASTING_ACCESS_PATHS.has(ctx.path)) {
+					const current = await getSessionFromCtx(ctx)
+					if ((current?.session as { impersonatedBy?: string | null } | undefined)?.impersonatedBy)
+						throw new APIError('FORBIDDEN', {
+							error: 'access_denied',
+							message: 'This cannot be done while signed in as someone else.',
+						})
+				}
 				if (ctx.path === '/oauth2/token' && baseURL) {
 					const body = ctx.body as
 						| {
