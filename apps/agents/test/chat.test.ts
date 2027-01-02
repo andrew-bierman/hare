@@ -504,6 +504,13 @@ describe('HareChat', () => {
 					args.some((arg) => /Session compaction failed/.test(String(arg))),
 				),
 			).toBe(true)
+			// Both lines name the turn that set it off, though its reply had ended by then.
+			const turns = await call<Array<{ requestId: string }>>(ws, 'getTurns')
+			const requestId = turns[0]!.requestId
+			for (const line of ['Session compaction failed', 'Session compaction summary failed'])
+				expect(errors.mock.calls.find(([first]) => first === line)?.[1]).toMatchObject({
+					requestId,
+				})
 			expect((await stub.stubCallsForTest()).summariesFailed).toBeGreaterThan(beforeFailed)
 			await vi.waitFor(
 				async () => {

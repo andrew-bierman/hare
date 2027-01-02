@@ -66,6 +66,8 @@ export function fakeMcpServer(options: {
 	oauth?: boolean
 	/** Text the tool answers with; `<toolName> ok` by default. */
 	outputText?: string
+	/** Answers every call with this text as an MCP error. */
+	errorText?: string
 	/** Optional MCP annotations attached to the primary `toolName`. */
 	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
 	/** Additional custom tools to expose alongside `toolName`. */
@@ -124,6 +126,8 @@ export function fakeMcpServer(options: {
 			case 'tools/call': {
 				const called = message.params?.name ?? toolName
 				toolCalls.push(called)
+				if (options.errorText)
+					return { isError: true, content: [{ type: 'text', text: options.errorText }] }
 				return { content: [{ type: 'text', text: options.outputText ?? `${called} ok` }] }
 			}
 			case 'ping':
