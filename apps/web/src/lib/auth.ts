@@ -115,8 +115,34 @@ function authorizationCodeSessionId(value: string): string | undefined {
 	}
 }
 
-/** Refused to an administrator signed in as someone. */
-const LASTING_ACCESS_PATHS = new Set(['/link-social', '/oauth2/consent', '/oauth2/update-consent'])
+/** All an administrator signed in as someone may call: reads, and ending the impersonation. */
+const ALLOWED_WHILE_IMPERSONATING = new Set([
+	'/get-session',
+	'/sign-out',
+	'/admin/stop-impersonating',
+	'/admin/has-permission',
+	'/list-accounts',
+	'/organization/set-active',
+	'/organization/get-active-member',
+	'/organization/get-active-member-role',
+	'/organization/get-full-organization',
+	'/organization/get-organization',
+	'/organization/get-invitation',
+	'/organization/has-permission',
+	'/organization/list',
+	'/organization/list-invitations',
+	'/organization/list-members',
+	'/organization/list-user-invitations',
+	'/oauth2/get-client',
+	'/oauth2/get-clients',
+	'/oauth2/get-consent',
+	'/oauth2/get-consents',
+	'/oauth2/public-client',
+	'/oauth2/public-client-prelogin',
+	'/jwks',
+	'/ok',
+	'/error',
+])
 
 const AUTH_BASE_PATH = '/api/auth'
 export const INVITE_COOKIE = 'hare_invite'
@@ -474,9 +500,9 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 		hooks: {
 			before: createAuthMiddleware(async (ctx) => {
 				if (ctx.path.startsWith('/oauth2/')) await ensureNativeClient(db)
-				// Each of these leaves something behind that works after the impersonation: a sign-in of the
-				// administrator's own, or a consent, which is saved before the code is asked for.
-				if (LASTING_ACCESS_PATHS.has(ctx.path)) {
+				// Looking is what impersonation is for. Anything else may hand out a credential, leave a way in or
+				// change the account for good, so it is refused, and so is whatever is added later.
+				if (!ALLOWED_WHILE_IMPERSONATING.has(ctx.path)) {
 					const current = await getSessionFromCtx(ctx)
 					if ((current?.session as { impersonatedBy?: string | null } | undefined)?.impersonatedBy)
 						throw new APIError('FORBIDDEN', {
