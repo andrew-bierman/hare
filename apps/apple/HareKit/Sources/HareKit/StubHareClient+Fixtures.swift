@@ -232,7 +232,7 @@ extension StubHareClient {
 		UIMessage.user("Send that to the team.", id: "wide-3"),
 		UIMessage(id: "wide-4", role: .assistant, parts: [
 			["type": "text", "text": "I can post it once you approve."],
-			["type": "tool-send_message", "toolCallId": "wide-call-3", "state": "approval-requested",
+			["type": "tool-tool_slack1_send_message", "toolCallId": "wide-call-3", "state": "approval-requested",
 				"input": ["channel": "#platform-synchronization-and-storage",
 					"text": "The container identifier changed between environments. Set it for every build configuration."],
 				"approval": ["id": "wide-approval-1"]],
