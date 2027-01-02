@@ -616,7 +616,7 @@ final class FreezeProof: XCTestCase {
 		try? "".write(toFile: file, atomically: true, encoding: .utf8)
 		let app = XCUIApplication()
 		app.launchArguments = HareUITestSupport.signedInArguments + [
-			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "130", "-XImages", "YES",
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "92", "-XImages", "YES",
 		]
 		app.launch()
 		defer { app.terminate() }
