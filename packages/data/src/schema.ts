@@ -294,7 +294,7 @@ export const accountDeletions = sqliteTable('account_deletions', {
 	nextAttemptAt: integer('next_attempt_at', { mode: 'timestamp_ms' }).default(now).notNull(),
 	/** One run at a time: nobody else takes it before then. */
 	claimedUntil: integer('claimed_until', { mode: 'timestamp_ms' }),
-	/** The job gave up. The person asking again starts it over. */
+	/** The quick tries ran out. It is reported every run from then on, and tried once a day. */
 	failedAt: integer('failed_at', { mode: 'timestamp_ms' }),
 })
 

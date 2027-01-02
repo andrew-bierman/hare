@@ -14,6 +14,7 @@ describe('refusalFromMessage', () => {
 	it('maps every canonical refusal message back to its RefusalCode', () => {
 		const codes = Object.keys(REFUSALS) as RefusalCode[]
 		expect(codes).toEqual([
+			'account_closing',
 			'org_suspended',
 			'agent_suspended',
 			'no_balance',

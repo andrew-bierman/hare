@@ -7,7 +7,7 @@ import { describeError } from './transient'
 
 /** Longer than a cron run can last, so a claim cannot lapse under a run that is still going. */
 const LEASE_MS = 20 * 60 * 1000
-/** Runs of the job before it stops trying: about five days of them. */
+/** After this many tries it is marked failed and reported, and the job goes on once a day. */
 export const MAX_DELETION_ATTEMPTS = 10
 
 const unclaimed = (now: Date) =>
