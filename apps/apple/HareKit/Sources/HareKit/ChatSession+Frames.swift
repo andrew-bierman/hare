@@ -52,6 +52,7 @@ extension ChatSession {
 			// Turns run one at a time, so an earlier one still marked active has ended.
 			if let activeRequestID, activeRequestID != id { finish(activeRequestID) }
 			if !hasThread { Task { await loadThread() } }
+			showWaitingText()
 			// The agent replays the stream from its first chunk.
 			reducers[id] = MessageStreamReducer()
 			if activeRequestID != id { activeRequestID = id }
@@ -144,7 +145,7 @@ extension ChatSession {
 			reducer.apply(chunk)
 			reducers[id] = reducer
 			if activeRequestID != id { activeRequestID = id }
-			// A replay arrives all at once, from the start, so it never waits half shown.
+			// A replay starts the reply over, so a wait would leave it cut short on screen.
 			show(
 				reducer.message,
 				mayWait: chunk["type"]?.string?.hasSuffix("-delta") == true && frame["replay"]?.bool != true)
@@ -199,6 +200,8 @@ extension ChatSession {
 			}
 		}
 		if activeRequestID == id {
+			streamingUpdate?.cancel()
+			streamingUpdate = nil
 			activeRequestID = nil
 			streaming = nil
 		}

@@ -420,9 +420,11 @@ final class ChatAgentUITests: XCTestCase {
 
 		for (reading, oldest) in [(162, 132), (132, 102), (102, 82), (82, 52), (52, 32), (32, 2), (2, 0)] {
 			let top = app.staticTexts["Question \(reading)"]
+			var before = top.frame.minY
 			for _ in 0..<60 where !app.staticTexts["Question \(oldest)"].exists {
 				// Near the top, drag without momentum: a flick would carry on into the page that just loaded.
-				if top.frame.minY < -1500 {
+				before = top.frame.minY
+				if before < -1500 {
 					flickTranscriptUp(in: app, velocity: .fast)
 				} else {
 					dragTranscriptUp(in: app)
@@ -431,9 +433,11 @@ final class ChatAgentUITests: XCTestCase {
 			XCTAssertTrue(app.staticTexts["Question \(oldest)"].exists, "Reaching the top should load the next page")
 			// A second step would appear within this time.
 			Thread.sleep(forTimeInterval: 2)
+			// The drag moves it by up to two fifths of the screen, and the messages that appear by nothing.
+			let moved = top.frame.minY - before
 			XCTAssertTrue(
-				app.frame.intersects(top.frame),
-				"Question \(reading) should stay on screen while earlier messages appear above it, not move to \(top.frame)")
+				(-20...app.frame.height * 0.4 + 60).contains(moved),
+				"Question \(reading) should only move with the drag while earlier messages appear, not by \(moved)")
 			if oldest > 0 {
 				XCTAssertFalse(app.staticTexts["Question \(oldest - 2)"].exists, "Only one step should appear")
 			}
@@ -442,6 +446,8 @@ final class ChatAgentUITests: XCTestCase {
 		for _ in 0..<20 where !first.isHittable { flickTranscriptUp(in: app, velocity: .fast) }
 		XCTAssertTrue(first.isHittable, "Scrolling up should reach the first message of the conversation")
 		XCTAssertTrue(app.staticTexts["Start of the conversation"].exists)
+		XCTAssertLessThan(first.frame.minY, app.staticTexts["Question 2"].frame.minY)
+		XCTAssertLessThan(app.staticTexts["Question 2"].frame.minY, app.staticTexts["Question 4"].frame.minY)
 
 		app.buttons["Jump to bottom"].tap()
 		XCTAssertTrue(
@@ -494,6 +500,9 @@ final class ChatAgentUITests: XCTestCase {
 			"-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
 		] + extraArguments
 		app.launch()
+		XCTAssertTrue(
+			app.staticTexts["Final message at the very bottom of the thread."].firstMatch.waitForExistence(timeout: 30),
+			"The chat should open")
 		return app
 	}
 

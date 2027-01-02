@@ -490,6 +490,19 @@ struct ChatSessionTests {
 		task.cancel()
 	}
 
+	@Test func textStillWaitingToShowSurvivesALostConnection() async throws {
+		let session = session()
+		let (first, task) = try await connected(session)
+		session.readerIsAway = true
+		let request = try await streamPartialReply(session, first)
+		await first.push(chunk(request, ["type": "text-delta", "id": "t", "delta": " way"]))
+		await first.push(chunk(request, ["type": "text-delta", "id": "t", "delta": " there"]))
+		await first.drop()
+		await eventually { await agent.sockets.count == 2 }
+		#expect(session.shown.last?.text == "Half way there")
+		task.cancel()
+	}
+
 	/// Sends "hello" and streams the start of its reply, `reply-1`.
 	func streamPartialReply(_ session: ChatSession, _ socket: FakeSocket) async throws -> String {
 		session.draft = "hello"
