@@ -2,7 +2,7 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
 import { CONNECT_AUDIENCE } from '@hare/data/connect'
-import { agents, orgBilling } from '@hare/data/schema'
+import { agents, agentVersions, orgBilling, orgProviderKeys } from '@hare/data/schema'
 import { eq } from 'drizzle-orm'
 import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -86,6 +86,47 @@ describe('connectToken', () => {
 
 		const c = await ownerWithAgent('broke@example.com', 0)
 		await expect(issue(c.headers, c.agentId)).rejects.toMatchObject({ statusCode: 402 })
+	})
+})
+
+describe('connectToken for an org without credit', () => {
+	/** An org with no credit, an agent on `modelId`, and optionally a key for `keyProvider`. */
+	async function brokeOwner(options: { modelId: string; keyProvider?: string }) {
+		const owner = await ownerWithAgent(`byok-${crypto.randomUUID()}@example.com`, 0)
+		const versionId = `version-${crypto.randomUUID()}`
+		await db.insert(agentVersions).values({
+			id: versionId,
+			agentId: owner.agentId,
+			number: 1,
+			definition: { name: 'Helper', instructions: 'Help.', model: { id: options.modelId } },
+		})
+		await db.update(agents).set({ activeVersionId: versionId }).where(eq(agents.id, owner.agentId))
+		if (options.keyProvider) {
+			await db.insert(orgProviderKeys).values({
+				id: `key-${crypto.randomUUID()}`,
+				organizationId: owner.organizationId,
+				provider: options.keyProvider,
+				ciphertext: 'x',
+				iv: 'x',
+				last4: '1234',
+			})
+		}
+		return owner
+	}
+
+	it('signs one when the agent runs on the org’s own provider key', async () => {
+		const owner = await brokeOwner({ modelId: 'openai/gpt-5', keyProvider: 'openai' })
+		await expect(issue(owner.headers, owner.agentId)).resolves.toMatchObject({ agent: 'hare-chat' })
+	})
+
+	it('refuses one without a key', async () => {
+		const owner = await brokeOwner({ modelId: 'openai/gpt-5' })
+		await expect(issue(owner.headers, owner.agentId)).rejects.toMatchObject({ statusCode: 402 })
+	})
+
+	it('refuses one when the key does not cover the agent’s model', async () => {
+		const owner = await brokeOwner({ modelId: 'anthropic/claude-sonnet-5', keyProvider: 'openai' })
+		await expect(issue(owner.headers, owner.agentId)).rejects.toMatchObject({ statusCode: 402 })
 	})
 })
 
