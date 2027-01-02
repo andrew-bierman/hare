@@ -547,4 +547,248 @@ describe('LiveVoiceSession', () => {
 		])
 		session.close()
 	})
+
+	describe('when Gemini says go-away', () => {
+		const GO_AWAY = { goAway: { timeLeft: '180s' } }
+		const handle = (newHandle: string) => ({
+			sessionResumptionUpdate: { newHandle, resumable: true },
+		})
+		const LOUD = new Int16Array(160).fill(8_000).buffer
+
+		const startCall = async (
+			onToolCall: () => Promise<unknown> = async () => ({}),
+			connectAgain: () => Promise<void> = async () => {},
+		) => {
+			const sockets: FakeWebSocket[] = []
+			const { connection, json, binary } = makeConnection()
+			const commits: string[] = []
+			const onFatalError = vi.fn()
+			const session = new LiveVoiceSession({
+				api: 'google-live',
+				model: 'gemini-live-1',
+				speaker: 'Aoede',
+				instructions: 'Be brief.',
+				leg: { kind: 'byok', provider: 'google', apiKey: 'AIza-secret' },
+				connection,
+				tools: [],
+				onTranscriptCommit: (role, text) => commits.push(`${role}: ${text}`),
+				onToolCall,
+				onFatalError,
+				connect: async () => {
+					if (sockets.length > 0) await connectAgain()
+					const socket = new FakeWebSocket()
+					sockets.push(socket)
+					return socket as unknown as WebSocket
+				},
+			})
+			const receive = (index: number, frame: unknown) =>
+				sockets[index]!.emit('message', { data: JSON.stringify(frame) })
+			const sent = (index: number) => sockets[index]!.sent.map((frame) => JSON.parse(frame))
+			/** Waits for connection `index` to have been sent its setup, and returns that. */
+			const setup = async (index: number) => {
+				await vi.waitFor(() => expect(sockets[index]?.sent.length ?? 0).toBeGreaterThan(0))
+				return sent(index)[0].setup
+			}
+			const expectNoError = () => {
+				expect(session.ended).toBe(false)
+				expect(onFatalError).not.toHaveBeenCalled()
+				expect(json.filter((f) => f.type === 'error')).toEqual([])
+			}
+			expect((await setup(0)).sessionResumption).toEqual({})
+			receive(0, { setupComplete: {} })
+			return {
+				session,
+				sockets,
+				json,
+				binary,
+				commits,
+				onFatalError,
+				receive,
+				sent,
+				setup,
+				expectNoError,
+			}
+		}
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+		it('carries the call on over a new connection with the latest handle', async () => {
+			const call = await startCall()
+			call.receive(0, handle('h1'))
+			call.receive(0, handle('h2'))
+			call.receive(0, GO_AWAY)
+			expect(call.sockets[0]!.closed).toBe(true)
+			// Said and typed before the new connection is ready.
+			call.session.sendAudio(LOUD)
+			call.session.sendText('typed', 'caller')
+			const setup = await call.setup(1)
+			expect(setup.sessionResumption).toEqual({ handle: 'h2' })
+			expect(setup.systemInstruction).toEqual({ parts: [{ text: 'Be brief.' }] })
+			expect(call.sent(1)).toHaveLength(1)
+
+			// What the old socket still does no longer matters.
+			call.receive(0, { serverContent: { outputTranscription: { text: 'stale' } } })
+			call.sockets[0]!.emit('error', {})
+			call.sockets[0]!.emit('close', { code: 1006 })
+			call.expectNoError()
+
+			call.receive(1, { setupComplete: {} })
+			const [, audio, text] = call.sent(1)
+			expect(audio.realtimeInput.audio.data).toBe(Buffer.from(LOUD).toString('base64'))
+			expect(text.clientContent.turns[0].parts).toEqual([{ text: 'typed' }])
+			call.receive(1, {
+				serverContent: {
+					outputTranscription: { text: 'Still here.' },
+					modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data: AUDIO } }] },
+				},
+			})
+			call.receive(1, { serverContent: { turnComplete: true } })
+			expect(call.commits).toEqual(['assistant: Still here.'])
+			expect(call.json.filter((f) => f.type === 'audio_config')).toHaveLength(1)
+			expect(JSON.stringify(call.json)).not.toContain('stale')
+
+			// The next connection ends the same way an hour later.
+			call.receive(1, handle('h3'))
+			call.receive(1, GO_AWAY)
+			expect((await call.setup(2)).sessionResumption).toEqual({ handle: 'h3' })
+			call.expectNoError()
+			call.session.close()
+		})
+
+		it('first lets the reply end, and its turn be covered by a handle', async () => {
+			const call = await startCall()
+			call.receive(0, handle('h1'))
+			call.receive(0, { serverContent: { inputTranscription: { text: 'Weather?' } } })
+			call.receive(0, GO_AWAY)
+			call.receive(0, { serverContent: { outputTranscription: { text: 'Sunny.' } } })
+			call.receive(0, { serverContent: { turnComplete: true } })
+			await settle()
+			expect(call.sockets).toHaveLength(1)
+			call.receive(0, handle('h2'))
+			expect((await call.setup(1)).sessionResumption).toEqual({ handle: 'h2' })
+			expect(call.commits).toEqual(['user: Weather?', 'assistant: Sunny.'])
+			call.expectNoError()
+			call.session.close()
+		})
+
+		it('waits for a caller who is talking to fall quiet', async () => {
+			const call = await startCall()
+			call.receive(0, handle('h1'))
+			call.session.sendAudio(LOUD)
+			call.receive(0, GO_AWAY)
+			await settle()
+			expect(call.sockets).toHaveLength(1)
+			call.receive(0, handle('h2'))
+			call.session.sendAudio(new ArrayBuffer(320))
+			expect(call.sockets[0]!.closed).toBe(false)
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 1_300 })
+			try {
+				call.session.sendAudio(new ArrayBuffer(320))
+			} finally {
+				vi.useRealTimers()
+			}
+			expect((await call.setup(1)).sessionResumption).toEqual({ handle: 'h2' })
+			call.expectNoError()
+			call.session.close()
+		})
+
+		it('answers a tool call on its own connection before switching', async () => {
+			let finish: (value: unknown) => void = () => {}
+			const call = await startCall(() => new Promise((resolve) => (finish = resolve)))
+			call.receive(0, handle('h1'))
+			call.receive(0, { toolCall: { functionCalls: [{ id: 't', name: 'weather', args: {} }] } })
+			call.receive(0, { serverContent: { turnComplete: true } })
+			call.receive(0, GO_AWAY)
+			call.receive(0, handle('h2'))
+			await settle()
+			expect(call.sockets).toHaveLength(1)
+			finish({ answer: 'Sunny' })
+			await vi.waitFor(() => expect(call.sent(0).at(-1).toolResponse).toBeTruthy())
+			call.receive(0, handle('h3'))
+			expect((await call.setup(1)).sessionResumption).toEqual({ handle: 'h3' })
+			call.expectNoError()
+			call.session.close()
+		})
+
+		it.each(['close', 'error'])(
+			'resumes mid-reply when the old socket ends first (%s), and passes on the tool result',
+			async (ending) => {
+				let finish: (value: unknown) => void = () => {}
+				const call = await startCall(() => new Promise((resolve) => (finish = resolve)))
+				call.receive(0, handle('h1'))
+				call.receive(0, { serverContent: { inputTranscription: { text: 'Weather?' } } })
+				call.receive(0, GO_AWAY)
+				call.receive(0, { serverContent: { outputTranscription: { text: 'Let me' } } })
+				call.receive(0, { toolCall: { functionCalls: [{ id: 't', name: 'weather', args: {} }] } })
+				call.receive(0, { sessionResumptionUpdate: { resumable: false } })
+				call.sockets[0]!.emit(ending, { code: 1006 })
+				expect((await call.setup(1)).sessionResumption).toEqual({ handle: 'h1' })
+				expect(call.commits).toEqual(['user: Weather?', 'assistant: Let me'])
+				expect(call.json.at(-1)).toEqual({ type: 'status', status: 'thinking' })
+
+				// The tool ends while the new connection is still being set up.
+				finish({ answer: 'Sunny' })
+				await settle()
+				expect(call.sent(1)).toHaveLength(1)
+				call.receive(1, { setupComplete: {} })
+				const result = call.sent(1)[1]
+				expect(result.toolResponse).toBeUndefined()
+				expect(result.clientContent.turns[0].parts[0].text).toContain('{"answer":"Sunny"}')
+				// The answer belongs in the thread like any other.
+				call.receive(1, { serverContent: { outputTranscription: { text: 'Sunny.' } } })
+				call.receive(1, { serverContent: { turnComplete: true } })
+				expect(call.commits.at(-1)).toBe('assistant: Sunny.')
+				call.expectNoError()
+				call.session.close()
+			},
+		)
+
+		it('keeps audio that the closing socket refused', async () => {
+			const call = await startCall()
+			call.receive(0, handle('h1'))
+			call.receive(0, { serverContent: { inputTranscription: { text: 'So' } } })
+			call.receive(0, GO_AWAY)
+			call.sockets[0]!.send = () => {
+				throw new Error('closed')
+			}
+			call.session.sendAudio(LOUD)
+			await call.setup(1)
+			call.receive(1, { setupComplete: {} })
+			expect(call.sent(1)[1].realtimeInput.audio.data).toBe(Buffer.from(LOUD).toString('base64'))
+			call.expectNoError()
+			call.session.close()
+		})
+
+		it('ends the call when there is no handle, the new connection fails, or no go-away came', async () => {
+			const noHandle = await startCall()
+			noHandle.receive(0, GO_AWAY)
+			expect(noHandle.session.ended).toBe(false)
+			noHandle.sockets[0]!.emit('close', { code: 1000 })
+			expect(noHandle.onFatalError).toHaveBeenCalledTimes(1)
+
+			const refused = await startCall(undefined, async () => {
+				throw new Error('refused')
+			})
+			refused.receive(0, handle('h1'))
+			refused.receive(0, GO_AWAY)
+			await vi.waitFor(() => expect(refused.onFatalError).toHaveBeenCalledTimes(1))
+
+			const unannounced = await startCall()
+			unannounced.receive(0, handle('h1'))
+			unannounced.sockets[0]!.emit('close', { code: 1011 })
+			expect(unannounced.onFatalError).toHaveBeenCalledTimes(1)
+			expect(unannounced.sockets).toHaveLength(1)
+		})
+
+		it('hangs up cleanly while the new connection is opening', async () => {
+			let open: () => void = () => {}
+			const call = await startCall(undefined, () => new Promise((resolve) => (open = resolve)))
+			call.receive(0, handle('h1'))
+			call.receive(0, GO_AWAY)
+			call.session.close()
+			open()
+			await vi.waitFor(() => expect(call.sockets[1]?.closed).toBe(true))
+			expect(call.sockets[1]!.sent).toEqual([])
+			expect(call.onFatalError).not.toHaveBeenCalled()
+		})
+	})
 })

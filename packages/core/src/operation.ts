@@ -136,6 +136,8 @@ export interface WorkflowRunner {
 
 /** A refresh token Apple issued, and which of Hare's two Apple clients it belongs to. */
 export type AppleToken = { client: 'app' | 'web'; refreshToken: string }
+/** A sign-in that was just unlinked. `accountId` is the provider's id for the person. */
+export type UnlinkedAccount = { userId: string; accountId: string; refreshToken?: string | null }
 
 export interface OperationDeps {
 	db: Db
@@ -251,6 +253,8 @@ export interface OperationDeps {
 	destroyInstances?: (input: { names: string[] }) => Promise<{ destroyed: number }>
 	/** Asks Apple to end Hare's access to an Apple Account. True only when it confirmed every token. */
 	revokeAppleTokens?: (tokens: AppleToken[]) => Promise<boolean>
+	/** Ends Hare's access at Apple once an Apple sign-in is unlinked; what is left waits for account deletion. */
+	endUnlinkedAppleAccess?: (unlinked: UnlinkedAccount) => Promise<void>
 	now?: () => number
 }
 
