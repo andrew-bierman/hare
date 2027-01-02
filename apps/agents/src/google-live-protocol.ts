@@ -121,6 +121,8 @@ export type GeminiLiveAgentEvent =
 	| { type: 'turn-end' }
 	| { type: 'tool-call'; calls: Array<{ id: string; name: string; args: Record<string, unknown> }> }
 	| { type: 'tool-cancel'; ids: string[] }
+	/** The handle that resumes the session as it is now; null while it cannot be resumed from this point. */
+	| { type: 'resumption'; handle: string | null }
 	| { type: 'go-away' }
 
 export interface GeminiFunctionDeclaration {
@@ -237,6 +239,8 @@ export function liveSetupFrame(options: {
 	tools?: readonly GeminiFunctionDeclaration[]
 	vad?: GeminiLiveVadConfig
 	transcriptionEnabled?: boolean
+	/** Carries on the session this handle came from instead of starting a new one. */
+	resumptionHandle?: string | null
 }): string {
 	const vad = options.vad
 	const activityHandling =
@@ -281,6 +285,8 @@ export function liveSetupFrame(options: {
 			realtimeInputConfig,
 			...(options.transcriptionEnabled !== false ? { inputAudioTranscription: {} } : {}),
 			outputAudioTranscription: {},
+			// Sent even without a handle: it asks the server for handles.
+			sessionResumption: options.resumptionHandle ? { handle: options.resumptionHandle } : {},
 		},
 	})
 }
@@ -364,6 +370,11 @@ export function parseLiveServerFrame(data: string | ArrayBuffer): GeminiLiveAgen
 	if (isRecord(frame.toolCallCancellation) && Array.isArray(frame.toolCallCancellation.ids)) {
 		const ids = frame.toolCallCancellation.ids.filter((id): id is string => typeof id === 'string')
 		if (ids.length > 0) events.push({ type: 'tool-cancel', ids })
+	}
+	if (isRecord(frame.sessionResumptionUpdate)) {
+		const { resumable, newHandle } = frame.sessionResumptionUpdate
+		const handle = resumable === true && typeof newHandle === 'string' && newHandle
+		events.push({ type: 'resumption', handle: handle || null })
 	}
 	if (isRecord(frame.goAway)) events.push({ type: 'go-away' })
 	return events

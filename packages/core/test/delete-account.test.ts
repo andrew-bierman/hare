@@ -197,6 +197,34 @@ describe('deleteAccount operation', () => {
 		})
 	})
 
+	it('refuses while an administrator is signed in as the account', async () => {
+		const u = await seedUser('Impersonated')
+		const admin = await seedUser('Admin')
+		const impersonation = `session-${tag()}`
+		await db.insert(session).values({
+			id: impersonation,
+			token: `token-${tag()}`,
+			userId: u.id,
+			impersonatedBy: admin.id,
+			expiresAt: FUTURE(),
+			updatedAt: NOW(),
+		})
+		await expect(invoke(deleteAccountOp, deps, principalOf(u), undefined)).rejects.toMatchObject({
+			httpStatus: 403,
+		})
+		expect(await countFor(user, eq(user.id, u.id))).toBe(1)
+		// A refused request records nothing, or the account would be closed and the job would delete it.
+		expect(await countFor(accountDeletions, eq(accountDeletions.userId, u.id))).toBe(0)
+
+		// Once it has run out, it says nothing about who is asking.
+		await db
+			.update(session)
+			.set({ expiresAt: new Date(Date.now() - 1000) })
+			.where(eq(session.id, impersonation))
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+	})
+
 	it('deletes a personal user, personal org, agent, session, and OAuth credentials', async () => {
 		const u = await seedUser('Personal User')
 		const orgId = await seedOrg('Personal', u.id)

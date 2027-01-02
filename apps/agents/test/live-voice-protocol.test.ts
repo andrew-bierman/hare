@@ -132,6 +132,29 @@ describe('google-live full-duplex protocol', () => {
 		})
 	})
 
+	it('asks for resumption handles, and resumes with one', () => {
+		const resumption = (resumptionHandle?: string | null) =>
+			JSON.parse(liveSetupFrame({ model: 'gemini-live-1', resumptionHandle })).setup
+				.sessionResumption
+		expect(resumption()).toEqual({})
+		expect(resumption(null)).toEqual({})
+		expect(resumption('h1')).toEqual({ handle: 'h1' })
+	})
+
+	it.each([
+		[{ newHandle: 'h1', resumable: true }, 'h1'],
+		[{ newHandle: '', resumable: false }, null],
+		[{ newHandle: 'h1' }, null],
+		[{ resumable: true }, null],
+		[{ newHandle: 7, resumable: true }, null],
+	])('reads the resumption update %j before a go-away in the same frame', (update, handle) => {
+		const frame = { goAway: { timeLeft: '180s' }, sessionResumptionUpdate: update }
+		expect(parseLiveServerFrame(JSON.stringify(frame))).toEqual([
+			{ type: 'resumption', handle },
+			{ type: 'go-away' },
+		])
+	})
+
 	it('parses audio, transcripts, barge-in, tool calls, and cancellation', () => {
 		const audioB64 = Buffer.from(new Uint8Array([1, 2, 3, 4])).toString('base64')
 		const events = parseLiveServerFrame(
