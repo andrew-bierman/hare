@@ -128,8 +128,7 @@ struct AgentMemoryEditorForm: View {
 				}
 			}
 		}
-		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-		.frame(maxWidth: .infinity)
+		.readableListWidth()
 		.task(id: enabled) {
 			guard enabled, text == nil, let session else { return }
 			do {

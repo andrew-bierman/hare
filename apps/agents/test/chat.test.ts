@@ -60,6 +60,7 @@ import {
 	SLOW_WORD,
 	STUB_REPLY,
 	TOOL_CALL_PREFIX,
+	TOOL_CALLS_PREFIX,
 	TOOL_LOOP_WORD,
 	WHICH_MODEL,
 } from './stub'
@@ -2379,6 +2380,55 @@ describe('Sub-agents', () => {
 		const parentId = await seedNamed('Lead', worker({ maxConcurrent: 5 }))
 		const reply = await ask(parentId, spawn(['one', 'two', 'three']))
 		expect(reply).not.toContain('"status":"completed"')
+	})
+
+	it('applies a worker maxConcurrent below the shared limit', async () => {
+		const parentId = await seedNamed('Lead', worker({ maxConcurrent: 1 }))
+		const reply = await ask(parentId, spawn(['one', 'two']))
+		expect(reply).toContain('Worker "scout" can run at most 1 concurrent task.')
+		expect(reply).not.toContain('"status":"running"')
+	})
+
+	it('counts a worker maxConcurrent across messages', async () => {
+		const parentId = await seedNamed('Lead', worker({ maxConcurrent: 1 }))
+		const { ws, frames } = await connect(parentId)
+		const { request } = sendChat(ws, spawn([`answer ${SLOW_WORD}`]))
+		const runId = runIdIn(await streamedText(frames, request))
+		frames.length = 0
+		const reply = await streamedText(frames, sendChat(ws, spawn(['second'])).request)
+		expect(reply).toContain('Worker "scout" can run at most 1 concurrent task.')
+		expect(reply).not.toContain('"status":"running"')
+		await taskResult(ws, runId)
+		ws.close()
+	})
+
+	it('frees a worker maxConcurrent slot when its run ends', async () => {
+		const parentId = await seedNamed('Lead', worker({ maxConcurrent: 1 }))
+		const { ws, frames } = await connect(parentId)
+		const first = sendChat(ws, spawn([`answer ${SLOW_WORD}`]))
+		const runId = runIdIn(await streamedText(frames, first.request))
+		await taskResult(ws, runId)
+		frames.length = 0
+		const second = sendChat(ws, spawn(['after']))
+		const reply = await streamedText(frames, second.request)
+		expect(reply).toContain('"status":"running"')
+		await taskResult(ws, runIdIn(reply))
+		ws.close()
+	})
+
+	it('counts parallel delegate calls in one step against a worker maxConcurrent', async () => {
+		const parentId = await seedNamed('Lead', worker({ maxConcurrent: 1 }))
+		const { ws, frames } = await connect(parentId)
+		const calls = JSON.stringify([
+			{ name: 'delegate', input: { worker: 'scout', tasks: [`answer ${SLOW_WORD}`] } },
+			{ name: 'delegate', input: { worker: 'scout', tasks: ['also'] } },
+		])
+		const reply = await streamedText(frames, sendChat(ws, `${TOOL_CALLS_PREFIX}${calls}`).request)
+		expect(reply).toContain('"status":"running"')
+		expect(reply).toContain('Worker "scout" can run at most 1 concurrent task.')
+		expect(reply.match(/"status":"running"/g)).toHaveLength(1)
+		await taskResult(ws, runIdIn(reply))
+		ws.close()
 	})
 
 	it('dispatches a background sub-agent, finishes parent turn first, and posts completion once', async () => {
