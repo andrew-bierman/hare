@@ -12,10 +12,10 @@ jobs:
         include:
           - { n: sizes1, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 3, t: FreezeProof/testS0Default FreezeProof/testS0XL FreezeProof/testS0XXL FreezeProof/testS1XXXL }
           - { n: sizes2, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 3, t: FreezeProof/testS2A1 FreezeProof/testS3A2 FreezeProof/testS4A3 FreezeProof/testS5A4 FreezeProof/testS6A5 }
-          - { n: fixtests, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 3, t: ChatAgentUITests/testEarlierMessagesLoadOnePageAtATimeBackToTheFirst ChatAgentUITests/testScrollingBackDownByHandReturnsToTheNewestMessage ChatAgentUITests/testShortThreadLoadsEarlierMessagesOnlyWhenAsked ChatAgentUITests/testLongThreadScrollsToTheTopAndBackAtLargestText ChatAgentUITests/testLongThreadStaysResponsiveWhileTypingAndStreaming ChatAgentUITests/testLongThreadOpensAtBottom ChatAgentUITests/testLongThreadAllowsScrollingUpWithoutSnappingBack }
+          - { n: fixtests, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 3, t: ChatAgentUITests/testEarlierMessagesAppearInStepsBackToTheFirst ChatAgentUITests/testScrollingBackDownByHandReturnsToTheNewestMessage ChatAgentUITests/testShortThreadLoadsEarlierMessagesOnlyWhenAsked ChatAgentUITests/testLongThreadScrollsToTheTopAndBackAtLargestText ChatAgentUITests/testLongThreadStaysResponsiveWhileTypingAndStreaming ChatAgentUITests/testLongThreadOpensAtBottom ChatAgentUITests/testLongThreadAllowsScrollingUpWithoutSnappingBack }
           - { n: ipad, os: macos-latest, dev: iPad Pro 13-inch .M5., ios: '26.5', i: 3, t: FreezeProof/testS6A5 FreezeProof/testS1XXXL }
           - { n: ios27, os: xcode-27, dev: iPhone 18 Pro, ios: '27.', i: 3, t: FreezeProof/testS6A5 FreezeProof/testS1XXXL }
-          - { n: images, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 2, t: FreezeProof/testImages }
+          - { n: images, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 2, t: FreezeProof/testImages FreezeProof/testImageRetry }
           - { n: mac, os: macos-latest, dev: Mac, ios: '-', i: 3, t: FreezeProof/testS6A5 FreezeProof/testS0Default }
     steps:
       - uses: actions/checkout@v4
