@@ -591,7 +591,7 @@ private struct ChatThread: View {
 			guard XPos.on else { return }
 			try? await Task.sleep(for: .seconds(7))
 			guard let scroll = tallestScrollView() else { XPos.log("no scroll view"); return }
-			func move(to y: Double) { scrollPolicy.scrollPhaseChanged(isUserScrolling: true); scroll.contentOffset.y = y; scrollPolicy.scrollPhaseChanged(isUserScrolling: false) }
+			@MainActor func move(to y: Double) { scrollPolicy.scrollPhaseChanged(isUserScrolling: true); scroll.contentOffset.y = y; scrollPolicy.scrollPhaseChanged(isUserScrolling: false) }
 			for load in 1...9 {
 				let shown = window.visible(in: session.shown)
 				guard window.hidesEarlier(in: session.shown) || session.hasOlder, let row = shown.first?.id, let position = XPos.history[row]?.last else { break }

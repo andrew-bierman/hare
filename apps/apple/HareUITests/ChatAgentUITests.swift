@@ -446,9 +446,13 @@ final class ChatAgentUITests: XCTestCase {
 		for (reading, oldest) in [(162, 132), (132, 102), (102, 82), (82, 52), (52, 32), (32, 2), (2, 0)] {
 			let top = app.staticTexts["Question \(reading)"]
 			var before = top.frame.minY
-			for _ in 0..<60 where !app.staticTexts["Question \(oldest)"].exists {
+			var drags = 0
+			for _ in 0..<25 where !app.staticTexts["Question \(oldest)"].exists {
 				// Near the top, drag without momentum: a flick would carry on into the page that just loaded.
 				before = top.frame.minY
+				print("PROOF paging \(reading) to \(oldest): at \(Int(before)), button \(app.buttons["Load Earlier Messages"].frame)")
+				drags += 1
+				if drags % 6 == 0 { let s = XCTAttachment(screenshot: app.screenshot()); s.name = "paging-\(reading)-\(drags)"; s.lifetime = .keepAlways; add(s) }
 				if before < -1500 {
 					flickTranscriptUp(in: app, velocity: .fast)
 				} else {
