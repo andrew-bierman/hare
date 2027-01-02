@@ -16,9 +16,10 @@ jobs:
           - { n: chat2, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 3, t: ChatAgentUITests/testScrollingBackDownByHandReturnsToTheNewestMessage ChatAgentUITests/testShortThreadLoadsEarlierMessagesOnlyWhenAsked ChatAgentUITests/testJumpToBottomDuringAReplyReturnsToTheNewestMessages }
           - { n: chat4, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 3, t: ChatAgentUITests/testLongThreadScrollsToTheTopAndBackAtLargestText }
           - { n: chat3, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 3, t: ChatAgentUITests/testLongThreadStaysResponsiveWhileTypingAndStreaming ChatAgentUITests/testLongThreadOpensAtBottom ChatAgentUITests/testLongThreadAllowsScrollingUpWithoutSnappingBack }
-          - { n: ipad, os: macos-latest, dev: iPad Pro 13-inch .M5., ios: '26.5', i: 3, t: FreezeProof/testS6A5 FreezeProof/testS1XXXL }
+          - { n: ipad, os: macos-latest, dev: iPad Pro 13-inch .M5., ios: '26.5', i: 3, t: FreezeProof/testS6A5 FreezeProof/testS1XXXL FreezeProof/testPositions }
           - { n: ios27, os: xcode-27, dev: iPhone 18 Pro, ios: '27.', i: 3, t: FreezeProof/testS6A5 FreezeProof/testS1XXXL }
           - { n: images, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 2, t: FreezeProof/testImages FreezeProof/testImageRetry }
+          - { n: positions, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', i: 3, t: FreezeProof/testPositions FreezeProof/testPositionsBig ChatAgentUITests/testStopEndsAReplyAndKeepsItsText }
           - { n: mac, os: macos-latest, dev: Mac, ios: '-', i: 3, t: FreezeProof/testS6A5 FreezeProof/testS0Default }
     steps:
       - uses: actions/checkout@v4

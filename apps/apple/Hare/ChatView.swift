@@ -3,6 +3,9 @@ import HareKit
 import HareUI
 import PhotosUI
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 import UniformTypeIdentifiers
 
 /// Layout measures for chat. The transcript keeps a readable line length on wide displays, and
@@ -15,6 +18,29 @@ enum ChatLayoutMetrics {
 
 /// The thread with an agent: messages rendered from `UIMessage` parts, streaming, send while busy with
 /// queued messages, stop, retry, copy, timestamps and the history pager. Stock SwiftUI only.
+#if os(iOS)
+
+@MainActor func tallestScrollView() -> UIScrollView? {
+	var found: [UIScrollView] = []
+	func walk(_ view: UIView) { if let s = view as? UIScrollView { found.append(s) }; view.subviews.forEach(walk) }
+	for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.windows.forEach(walk) }
+	return found.max { $0.contentSize.height < $1.contentSize.height }
+}
+#endif
+@MainActor enum XPos {
+	static let on = UserDefaults.standard.bool(forKey: "XPos")
+	static var history: [String: [Double]] = [:]
+	static func log(_ text: String) {
+		if let f = fopen("/Users/Shared/harelogs/positions.log", "a") { fputs("\(text)\n", f); fclose(f) }
+	}
+}
+struct XRow: ViewModifier {
+	let id: String
+	func body(content: Content) -> some View {
+		if XPos.on { content.onGeometryChange(for: Double.self) { Double($0.frame(in: .scrollView).minY) } action: { XPos.history[id, default: []].append($0) } } else { content }
+	}
+}
+
 struct ChatView: View {
 	let agent: Agent
 	@Environment(AppModel.self) private var model
@@ -376,6 +402,7 @@ private struct ChatThread: View {
 										onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
 									)
 									.equatable()
+									.modifier(XRow(id: message.id))
 									.id(message.id)
 								}
 							}
@@ -559,6 +586,43 @@ private struct ChatThread: View {
 			.frame(maxWidth: .infinity)
 		}
 		.onDisappear { speechReader.stop() }
+		#if os(iOS)
+		.task {
+			guard XPos.on else { return }
+			try? await Task.sleep(for: .seconds(7))
+			guard let scroll = tallestScrollView() else { XPos.log("no scroll view"); return }
+			func move(to y: Double) { scrollPolicy.scrollPhaseChanged(isUserScrolling: true); scroll.contentOffset.y = y; scrollPolicy.scrollPhaseChanged(isUserScrolling: false) }
+			for load in 1...9 {
+				let shown = window.visible(in: session.shown)
+				guard window.hidesEarlier(in: session.shown) || session.hasOlder, let row = shown.first?.id, let position = XPos.history[row]?.last else { break }
+				let top = -Double(scroll.adjustedContentInset.top)
+				let expected = position + Double(scroll.contentOffset.y) - top
+				let seen = XPos.history[row]?.count ?? 0
+				move(to: top)
+				try? await Task.sleep(for: .seconds(1.5))
+				let after = Array(XPos.history[row, default: []].dropFirst(seen))
+				XPos.log("load \(load): \(shown.count) to \(window.visible(in: session.shown).count) rows, \(row) expected at \(Int(expected)), ends at \(Int(after.last ?? position)), seen \(after.map { Int($0) })")
+			}
+			session.draft = "Hi"
+			await session.send()
+			try? await Task.sleep(for: .seconds(3))
+			move(to: Double(scroll.contentOffset.y) - 600)
+			try? await Task.sleep(for: .seconds(1))
+			let before = XPos.history.compactMapValues(\.last), counts = XPos.history.mapValues(\.count), height = scroll.contentSize.height
+			try? await Task.sleep(for: .seconds(8))
+			var most = 0.0
+			for (row, position) in before { for p in XPos.history[row, default: []].dropFirst(counts[row] ?? 0) { most = max(most, abs(p - position)) } }
+			XPos.log("reading 600 points up for 8 s: reply grew \(Int(scroll.contentSize.height - height)), any row moved at most \(Int(most)), away \(session.readerIsAway)")
+			move(to: Double(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom) - 100)
+			XPos.log("STAGE partial")
+			try? await Task.sleep(for: .seconds(8))
+			XPos.log("partly visible: away \(session.readerIsAway), following \(scrollPolicy.following)")
+			move(to: Double(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom))
+			try? await Task.sleep(for: .seconds(2))
+			XPos.log("back at the bottom: away \(session.readerIsAway), following \(scrollPolicy.following), rows \(window.visible(in: session.shown).count), still replying \(session.isBusy)")
+			XPos.log("END")
+		}
+		#endif
 		.onChange(of: session.streaming?.id) { oldID, newID in
 			if oldID != nil, newID == nil {
 				replyCompletedTrigger += 1
