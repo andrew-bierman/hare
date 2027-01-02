@@ -8,6 +8,7 @@ public enum HareLaunch {
 	/// wide code, a wide table and long tool output.
 	/// `-HareStubActivity sample` fills Home with a busy week; `unsupported` acts as a server without activity.
 	/// `-HareStubFirstReplyFails YES` fails the first reply in a thread; a retry works.
+	/// `-HareStubSlowReply YES` streams each reply over about 12 seconds.
 	/// `-HareStubMascot fox` gives the sample agents that mascot instead of the orb, in the finish of
 	/// `-HareStubFinish clay` if given.
 	public static var client: any HareClient {
@@ -37,6 +38,7 @@ public enum HareLaunch {
 					mcpServers: defaults.bool(forKey: "HareStubMcpServers") ? StubHareClient.sampleMcpServers : [],
 					activity: defaults.string(forKey: "HareStubActivity").flatMap(StubActivity.init(rawValue:)) ?? .empty,
 					firstReplyFails: defaults.bool(forKey: "HareStubFirstReplyFails"),
+					repliesSlowly: defaults.bool(forKey: "HareStubSlowReply"),
 					thread: thread,
 					initialFrames: initialFrames,
 					mascot: defaults.string(forKey: "HareStubMascot").map { shape in

@@ -342,6 +342,50 @@ final class ChatAgentUITests: XCTestCase {
 			"Jump to bottom should remain visible while the reader stays scrolled up")
 	}
 
+	/// The message field grows while the reader is scrolled up, and a reply streams in below. Either one used to be
+	/// able to change the thread's height mid-scroll, which froze the app on iOS 26.5.
+	@MainActor
+	func testLongThreadStaysResponsiveWhileTypingAndStreaming() throws {
+		try checkLongThreadStaysResponsive()
+	}
+
+	@MainActor
+	func testLongThreadStaysResponsiveAtLargestText() throws {
+		try checkLongThreadStaysResponsive(arguments: HareUITestSupport.largestTextArguments)
+	}
+
+	@MainActor
+	private func checkLongThreadStaysResponsive(arguments: [String] = []) throws {
+		let app = launchSignedInApp(
+			extraArguments: [
+				"-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES", "-HareStubSlowReply", "YES",
+			] + arguments)
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		let jumpToBottom = app.buttons["Jump to bottom"]
+		flickTranscriptUp(in: app, velocity: .fast)
+		XCTAssertTrue(jumpToBottom.waitForExistence(timeout: 8), "Scrolling up should reveal Jump to bottom")
+
+		let composer = waitForMessageComposer(in: app)
+		focusAndType("A message long enough to need several lines, so the field grows while the thread is scrolled up.", into: composer, in: app)
+		let send = app.buttons["Send"]
+		XCTAssertTrue(waitForEnabled(send, timeout: 8), "The app should still answer after the field grew")
+		send.tap()
+
+		// The reply streams for about 12 seconds.
+		for _ in 0..<3 {
+			flickTranscriptUp(in: app, velocity: .fast)
+			XCTAssertTrue(jumpToBottom.waitForExistence(timeout: 8), "Scrolling up should work while a reply streams")
+			jumpToBottom.tap()
+			XCTAssertTrue(waitForDisappearance(of: jumpToBottom), "Jump to bottom should return to the newest line")
+		}
+		XCTAssertTrue(
+			app.staticTexts["Line 60 of a slow reply."].waitForExistence(timeout: 30), "The reply should finish in view")
+	}
+
 	/// Flicks up through the transcript using window-relative coordinates so back-to-back drags
 	/// do not re-query the decelerating ScrollView accessibility tree and hit XCTest's UI-query timeout.
 	@MainActor

@@ -155,7 +155,6 @@ private struct ChatThread: View {
 	@State private var showsElicitations = false
 	@State private var showsExport = false
 	@State private var speechReader = SpeechReader()
-	@State private var jumpToBottomTrigger = 0
 	@State private var replyCompletedTrigger = 0
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var scrollPolicy = ChatScrollController()
@@ -484,11 +483,29 @@ private struct ChatThread: View {
 							}
 						}
 					}
-					.onChange(of: jumpToBottomTrigger) { _, _ in
-						scrollPolicy.jumpToBottom()
-						withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
-							proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+					// Over the thread, never in the bar below it. There it changes the bar's height while the thread is
+					// scrolling, and iOS 26.5 then lays a long thread out forever.
+					.overlay(alignment: .bottom) {
+						Group {
+							if !scrollPolicy.isNearBottom {
+								Button("Jump to bottom", systemImage: "arrow.down") {
+									scrollPolicy.jumpToBottom()
+									withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
+										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+									}
+								}
+								.labelStyle(.iconOnly)
+								.font(HareTypography.body.weight(.semibold))
+								.hareFloatingButtonStyle()
+								.controlSize(.large)
+								.hareIconControlTextSize()
+								.padding(.bottom, HareSpacing.xs)
+								.accessibilityHint("Scrolls to the latest message")
+								.transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+							}
 						}
+						.animation(
+							HareMotion.animation(.easeInOut(duration: 0.18), reduceMotion: reduceMotion), value: scrollPolicy.isNearBottom)
 					}
 				}
 			}
@@ -496,17 +513,6 @@ private struct ChatThread: View {
 		.background(.background, ignoresSafeAreaEdges: .all)
 		.hareBottomBar {
 			VStack(spacing: HareSpacing.xs) {
-				// In the bar rather than over the thread, so it never covers the end of a line or a control.
-				if !scrollPolicy.isNearBottom {
-					Button("Jump to bottom", systemImage: "arrow.down") { jumpToBottomTrigger += 1 }
-						.labelStyle(.iconOnly)
-						.font(HareTypography.body.weight(.semibold))
-						.hareFloatingButtonStyle()
-						.controlSize(.large)
-						.hareIconControlTextSize()
-						.accessibilityHint("Scrolls to the latest message")
-						.transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
-				}
 				if speechReader.speakingMessageID != nil {
 					ReadAloudBar { speechReader.stop() }
 						.padding(.horizontal)
@@ -514,8 +520,6 @@ private struct ChatThread: View {
 				ChatComposer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
 					.environment(\.skillAutocompleteAgentID, agent.id)
 			}
-			.animation(
-				HareMotion.animation(.easeInOut(duration: 0.18), reduceMotion: reduceMotion), value: scrollPolicy.isNearBottom)
 			// iOS 26 gives a tap on a button drawn here to the thread behind it, so Send did nothing on an iPad.
 			.contentShape(Rectangle())
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
