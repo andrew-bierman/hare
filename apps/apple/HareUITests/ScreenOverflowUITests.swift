@@ -22,6 +22,23 @@ final class ScreenOverflowUITests: XCTestCase {
 		}
 	#endif
 
+	#if os(macOS)
+		/// Keeps a picture of the value shown over a bar, which used to be cut off at the top of its box.
+		@MainActor
+		func testChartShowsTheValueUnderThePointer() throws {
+			let app = launchSignedInApp(extraArguments: Self.stubs)
+			defer { app.terminate() }
+			resizeWindow(of: app)
+			select(sidebarItem("Usage", in: app))
+			let chart = element("dailySpendChart", in: app)
+			XCTAssertTrue(chart.waitForExistence(timeout: 10))
+			app.scrollViews.allElementsBoundByIndex.last?.scroll(byDeltaX: 0, deltaY: -400)
+			chart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.7)).hover()
+			RunLoop.current.run(until: Date().addingTimeInterval(1))
+			attachScreenshot("chart-default-0", of: app, in: self)
+		}
+	#endif
+
 	private static let stubs = [
 		"-HareAIDataSharingAcknowledged", "YES", "-HareStubMcpServers", "YES", "-HareStubActivity", "sample",
 	]
