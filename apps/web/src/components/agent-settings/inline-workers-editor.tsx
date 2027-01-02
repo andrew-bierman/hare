@@ -315,6 +315,32 @@ function InlineWorkerCard({
 							: `Uses ${parentModelLabel}.`}
 					</FieldDescription>
 				</Field>
+
+				<Field className="min-w-0">
+					<FieldLabel htmlFor={`${idBase}-max-concurrent`}>Max concurrent runs</FieldLabel>
+					<Input
+						id={`${idBase}-max-concurrent`}
+						type="number"
+						inputMode="numeric"
+						min={1}
+						max={20}
+						step={1}
+						value={worker.maxConcurrent ?? ''}
+						placeholder={`${parent.maxConcurrent} (agent limit)`}
+						disabled={disabled}
+						onChange={(e) => {
+							if (e.target.value === '') {
+								onPatch({ maxConcurrent: undefined })
+								return
+							}
+							const next = Number(e.target.value)
+							onPatch({ maxConcurrent: Number.isFinite(next) ? next : undefined })
+						}}
+					/>
+					<FieldDescription>
+						Optional, 1–20. Can only lower this agent's limit of {parent.maxConcurrent}.
+					</FieldDescription>
+				</Field>
 			</div>
 
 			<Field>
