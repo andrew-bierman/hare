@@ -77,9 +77,11 @@ struct ChatComposer: View {
 					Button("Photo Library", systemImage: "photo.on.rectangle") {
 						showsPhotoPicker = true
 					}
+					.labelStyle(.titleAndIcon)
 					Button("Choose Files", systemImage: "doc") {
 						showsFileImporter = true
 					}
+					.labelStyle(.titleAndIcon)
 				} label: {
 					if isImportingAttachments {
 						ProgressView().controlSize(.small)
