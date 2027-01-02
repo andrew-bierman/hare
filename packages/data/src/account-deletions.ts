@@ -2,7 +2,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 import { account } from './auth-schema'
 import type { Db } from './index'
-import { accountDeletions, appleTokens, type PendingAppleAccess } from './schema'
+import { accountDeletions, type PendingAppleAccess } from './schema'
 
 /** Longer than a cron run can last, so a claim cannot lapse under a run that is still going. */
 const LEASE_MS = 20 * 60 * 1000
@@ -90,30 +90,35 @@ export async function pendingAppleAccess(db: Db, userId: string): Promise<Pendin
 	return row?.appleAccess ?? []
 }
 
-/** Of these Apple Accounts, those another Hare account uses now, e.g. after signing up again. */
+/**
+ * Of these Apple Accounts, those another Hare account signs in with now, e.g. after signing up again. Only a
+ * sign-in counts: `apple_tokens` can keep a row for an account that has since unlinked.
+ */
 export async function appleIdsUsedByOthers(
 	db: Db,
 	input: { userId: string; appleIds: string[] },
 ): Promise<Set<string>> {
 	const { userId, appleIds } = input
 	if (appleIds.length === 0) return new Set()
-	const [linked, tokens] = await Promise.all([
-		db
-			.select({ appleId: account.accountId })
-			.from(account)
-			.where(
-				and(
-					eq(account.providerId, 'apple'),
-					inArray(account.accountId, appleIds),
-					ne(account.userId, userId),
-				),
+	const linked = await db
+		.select({ appleId: account.accountId })
+		.from(account)
+		.where(
+			and(
+				eq(account.providerId, 'apple'),
+				inArray(account.accountId, appleIds),
+				ne(account.userId, userId),
 			),
-		db
-			.select({ appleId: appleTokens.appleId })
-			.from(appleTokens)
-			.where(and(inArray(appleTokens.appleId, appleIds), ne(appleTokens.userId, userId))),
-	])
-	return new Set([...linked, ...tokens].map((row) => row.appleId))
+		)
+	return new Set(linked.map((row) => row.appleId))
+}
+
+/** Moves a claimed deletion's next turn, before the run, so that a run that dies waits too. */
+export async function deferAccountDeletion(db: Db, input: { userId: string; nextAttemptAt: Date }) {
+	await db
+		.update(accountDeletions)
+		.set({ nextAttemptAt: input.nextAttemptAt })
+		.where(eq(accountDeletions.userId, input.userId))
 }
 
 /** Lets go of a deletion that is not finished, to be tried again at `nextAttemptAt`. */

@@ -1037,6 +1037,13 @@ describe('a deletion that stops halfway', () => {
 		await db.insert(user).values({ id: again, name: 'Again', email: u.email, emailVerified: true })
 		const org = await seedOrg('Personal', again)
 		await seedCredentials(again)
+		await db.insert(account).values({
+			id: `account-${tag()}`,
+			accountId: appleId,
+			providerId: 'apple',
+			userId: again,
+			updatedAt: NOW(),
+		})
 		await db.insert(appleTokens).values({ userId: again, appleId, client: 'app' })
 		await db.insert(verification).values({
 			id: `verification-${tag()}`,
@@ -1054,6 +1061,54 @@ describe('a deletion that stops halfway', () => {
 		expect(await countFor(session, eq(session.userId, again))).toBe(1)
 		expect(await countFor(organization, eq(organization.id, org))).toBe(1)
 		expect(await countFor(verification, eq(verification.identifier, u.email))).toBe(1)
+	})
+
+	it('revokes though an account that unlinked the same Apple Account still has a row', async () => {
+		const u = await seedUser('Linker')
+		const earlier = await seedUser('Unlinked Earlier')
+		const appleId = `sub-${tag()}`
+		await db.insert(appleTokens).values([
+			{ userId: earlier.id, appleId, client: 'app' },
+			{ userId: u.id, appleId, client: 'app', refreshToken: 't' },
+		])
+		const revokeAppleTokens = vi.fn(async () => true)
+		await invoke(deleteAccountOp, { ...deps, revokeAppleTokens }, principalOf(u), undefined)
+		expect(revokeAppleTokens).toHaveBeenCalledWith([{ client: 'app', refreshToken: 't' }])
+	})
+
+	it('says the deletion is still coming when it fails right after being recorded', async () => {
+		const logged = quiet()
+		const u = await seedUser('Unclaimed')
+		await db.insert(accountDeletions).values({ userId: u.id })
+		// Recording again updates the row too, so only the claim is refused.
+		const repair = await breakStatement(
+			'update of claimed_until on account_deletions when new.claimed_until is not null',
+		)
+		try {
+			await expect(invoke(deleteAccountOp, deps, principalOf(u), undefined)).rejects.toMatchObject({
+				httpStatus: 409,
+				message: expect.stringContaining('We will keep trying'),
+			})
+		} finally {
+			await repair()
+		}
+		logged.mockRestore()
+	})
+
+	it('moves the next turn before a run, so that one that dies waits too', async () => {
+		const u = await seedUser('Deferred')
+		await seedFullAgent(await seedOrg('Personal', u.id), u.id)
+		await db.insert(accountDeletions).values({ userId: u.id })
+		const started = Date.now()
+		let during: number | undefined
+		await finishAccountDeletions({
+			db,
+			destroyInstances: async (input) => {
+				during = (await recordOf(u.id))?.nextAttemptAt.getTime()
+				return destroyInstances(input)
+			},
+		})
+		expect(during).toBeGreaterThan(started + HOUR / 2)
 	})
 
 	it('is worked on by one run at a time', async () => {
@@ -1112,7 +1167,7 @@ describe('a deletion that stops halfway', () => {
 			await finishAccountDeletions(at)
 			const wait = Math.round(((await recordOf(u.id))!.nextAttemptAt.getTime() - at.now()) / HOUR)
 			waits.push(wait)
-			hours += wait + 1
+			hours += wait
 		}
 		expect(waits).toEqual([1, 2, 4, 8, 16, 24, 24, 24, 24, 24])
 		expect(await recordOf(u.id)).toMatchObject({ appleAccess: null, failedAt: expect.any(Date) })

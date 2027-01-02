@@ -87,6 +87,7 @@ export {
 	appleIdsUsedByOthers,
 	claimAccountDeletion,
 	completeAccountDeletion,
+	deferAccountDeletion,
 	dueAccountDeletions,
 	failedAccountDeletions,
 	keepPendingAppleAccess,

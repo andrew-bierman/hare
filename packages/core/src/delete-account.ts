@@ -26,6 +26,7 @@ import {
 	claimAccountDeletion,
 	completeAccountDeletion,
 	type Db,
+	deferAccountDeletion,
 	dueAccountDeletions,
 	failedAccountDeletions,
 	keepPendingAppleAccess,
@@ -70,11 +71,13 @@ export const DeleteAccountOutput = z.object({
 })
 
 const INCOMPLETE =
-	'Your account is not fully deleted yet. You may already have left shared organizations, and agents in organizations only you belong to may be gone. We will keep trying every hour, or you can try again to finish now.'
+	'Your account is not fully deleted yet. You may already have left shared organizations, and agents in organizations only you belong to may be gone. We will keep trying, or you can try again to finish now.'
 const ALREADY_RUNNING = 'Your account is already being deleted. This can take a few minutes.'
 /** Deletions one run of the job takes on. */
 const DELETIONS_PER_RUN = 3
 const HOUR_MS = 60 * 60 * 1000
+/** Keeps a wait of whole hours from missing the hourly run it is meant for by a few seconds. */
+const CRON_SLACK_MS = 5 * 60 * 1000
 /** Before the job picks up a request that failed, so that the person can finish it first. */
 const AFTER_REQUEST_MS = 15 * 60 * 1000
 /** D1 caps bound parameters at 100 per statement. */
@@ -367,16 +370,12 @@ async function runDeletion(ctx: OperationDeps, userId: string) {
 	}
 }
 
-/** Runs a claimed deletion, then removes it from the list or puts it back for `retryInMs`. */
-async function runClaimed(ctx: OperationDeps, of: { userId: string; retryInMs: number }) {
+/** Runs a claimed deletion, then removes it from the list or puts it back until `retryAt`. */
+async function runClaimed(ctx: OperationDeps, of: { userId: string; retryAt: () => Date }) {
 	const { db } = ctx
-	const { userId, retryInMs } = of
+	const { userId, retryAt } = of
 	const postpone = (error: string) =>
-		postponeAccountDeletion(db, {
-			userId,
-			error,
-			nextAttemptAt: new Date(nowOf(ctx).getTime() + retryInMs),
-		})
+		postponeAccountDeletion(db, { userId, error, nextAttemptAt: retryAt() })
 	let result: Awaited<ReturnType<typeof runDeletion>>
 	try {
 		result = await runDeletion(ctx, userId)
@@ -404,10 +403,14 @@ export async function finishAccountDeletions(ctx: OperationDeps) {
 	for (const userId of await dueAccountDeletions(db, { now, limit: DELETIONS_PER_RUN })) {
 		const claimed = await claimAccountDeletion(db, { userId, now, byJob: true })
 		if (!claimed) continue
-		const retryInMs = Math.min(2 ** (claimed.attempts - 1), 24) * HOUR_MS
-		await runClaimed(ctx, { userId, retryInMs }).catch((error: unknown) =>
-			console.error('Could not finish an account deletion', userId, failureOf(error)),
-		)
+		const wait = Math.min(2 ** (claimed.attempts - 1), 24) * HOUR_MS - CRON_SLACK_MS
+		const retryAt = new Date(now.getTime() + wait)
+		try {
+			await deferAccountDeletion(db, { userId, nextAttemptAt: retryAt })
+			await runClaimed(ctx, { userId, retryAt: () => retryAt })
+		} catch (error) {
+			console.error('Could not finish an account deletion', userId, failureOf(error))
+		}
 	}
 	const failed = await failedAccountDeletions(db, now)
 	if (failed.length > 0)
@@ -427,14 +430,19 @@ export const deleteAccountOp = defineOperation({
 		const { db } = ctx
 		const userId = ctx.principal.user.id
 		await recordAccountDeletion(db, userId)
-		if (!(await claimAccountDeletion(db, { userId, now: nowOf(ctx), byJob: false })))
-			throw new OperationError('CONFLICT', ALREADY_RUNNING)
-		const deleting = runClaimed(ctx, { userId, retryInMs: AFTER_REQUEST_MS })
-		// Goes on if the person closes the page.
-		ctx.background?.(deleting.catch(() => {}))
+		// Recorded, so it will happen: from here every failure has to say so.
 		try {
+			if (!(await claimAccountDeletion(db, { userId, now: nowOf(ctx), byJob: false })))
+				throw new OperationError('CONFLICT', ALREADY_RUNNING)
+			const deleting = runClaimed(ctx, {
+				userId,
+				retryAt: () => new Date(nowOf(ctx).getTime() + AFTER_REQUEST_MS),
+			})
+			// Goes on if the person closes the page.
+			ctx.background?.(deleting.catch(() => {}))
 			return await deleting
 		} catch (error) {
+			if (error instanceof OperationError && error.message === ALREADY_RUNNING) throw error
 			console.error('Account deletion stopped', failureOf(error))
 			throw new OperationError('CONFLICT', INCOMPLETE)
 		}
