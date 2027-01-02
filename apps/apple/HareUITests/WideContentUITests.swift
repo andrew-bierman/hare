@@ -110,7 +110,10 @@ func assertNothingRunsOffScreen(
 	func walk(_ node: any XCUIElementSnapshot, scrollDepth: Int) {
 		let isScroller = scrolling.contains(node.elementType)
 		let isInner = isScroller && scrollDepth > 0
-		if checked.contains(node.elementType) || isInner, node.frame.intersects(window) {
+		// iOS 26.5 on an iPad exposes the blur behind its bars as a nameless image wider than the screen.
+		let isSystemBlur = node.elementType == .image && node.label.isEmpty && node.identifier.isEmpty
+			&& node.frame.minX < window.minX && node.frame.maxX > window.maxX
+		if checked.contains(node.elementType) || isInner, !isSystemBlur, node.frame.intersects(window) {
 			XCTAssertTrue(
 				node.frame.minX >= window.minX - 1 && node.frame.maxX <= window.maxX + 1,
 				"\"\(node.label.prefix(60))\" runs off the \(screen): \(node.frame) in \(window)",
