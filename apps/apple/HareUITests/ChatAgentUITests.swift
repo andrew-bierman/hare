@@ -512,8 +512,12 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(last.waitForExistence(timeout: 20))
 		Thread.sleep(forTimeInterval: 2)
 		XCTAssertFalse(app.staticTexts["Question 190"].exists, "Nothing should load before the reader asks")
-		app.buttons["Load Earlier Messages"].tap()
-		XCTAssertTrue(app.staticTexts["Question 190"].waitForExistence(timeout: 8), "The button should load a page")
+		// Pressing it through the accessibility tree, as VoiceOver does, brings up one step after another.
+		for oldest in [162, 142, 112, 92] {
+			app.buttons["Load Earlier Messages"].tap()
+			XCTAssertTrue(
+				app.staticTexts["Question \(oldest)"].waitForExistence(timeout: 8), "The button should bring up Question \(oldest)")
+		}
 	}
 
 	/// Opens the chat directly: at this size the agent list is further down the first screen.

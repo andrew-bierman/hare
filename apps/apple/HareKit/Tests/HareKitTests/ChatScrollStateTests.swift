@@ -131,6 +131,43 @@ struct ChatScrollStateTests {
 		#expect(!policy.following)
 	}
 
+	@Test("Every time the reader reaches the top, one load of earlier messages starts")
+	func reachingTheTopLoadsEarlierMessagesEveryTime() {
+		var policy = ChatScrollPolicy()
+		/// Moves the thread and says whether a load starts.
+		var last = ChatScrollMetrics(contentHeight: 5000, visibleMaxY: 5000, visibleHeight: 700)
+		func move(top: Double, height: Double, canLoad: Bool = true) -> Bool {
+			let next = ChatScrollMetrics(contentHeight: height, visibleMaxY: top + 700, visibleHeight: 700)
+			defer { last = next }
+			_ = policy.geometryChanged(from: last, to: next, hasMessages: true)
+			return policy.reachedTop(from: last, to: next, canLoad: canLoad)
+		}
+		policy.scrollPhaseChanged(isUserScrolling: true)
+		var height = 5000.0
+		for _ in 1...4 {
+			#expect(!move(top: 800, height: height))
+			// A jump straight to the top counts as well.
+			#expect(move(top: 0, height: height))
+			#expect(!move(top: -60, height: height), "Pulling past the top doesn't start another load")
+			#expect(!move(top: 10, height: height))
+			// The messages appear above, and the one being read stays where it is.
+			height += 4000
+			#expect(!move(top: 4010, height: height))
+		}
+
+		// At the top while a load can't start yet: it starts with the next movement after.
+		#expect(!move(top: 0, height: height, canLoad: false))
+		#expect(move(top: 8, height: height))
+	}
+
+	@Test("A thread that opens at the top of a short conversation loads nothing by itself")
+	func aShortThreadLoadsNothingByItself() {
+		var policy = ChatScrollPolicy()
+		let short = ChatScrollMetrics(contentHeight: 220, visibleMaxY: 700, visibleHeight: 700)
+		_ = policy.geometryChanged(from: short, to: short, hasMessages: true)
+		#expect(!policy.reachedTop(from: short, to: short, canLoad: true))
+	}
+
 	@Test("Scrolling back down to bottom, tapping Jump-to-Bottom, or sending a message resumes auto-follow")
 	func returningToBottomResumesFollowing() {
 		var policy = ChatScrollPolicy()

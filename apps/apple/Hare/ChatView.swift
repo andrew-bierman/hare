@@ -338,12 +338,6 @@ private struct ChatThread: View {
 								.foregroundStyle(.secondary)
 								.disabled(session.isLoadingOlder)
 								.padding(.top, 8)
-								// The stack isn't lazy, so appearing says nothing about being in view.
-								.onScrollVisibilityChange { isVisible in
-									if isVisible, session.hasThread, !session.isLoadingOlder, scrollPolicy.shouldAutoLoadOlder {
-										Task { await showEarlier() }
-									}
-								}
 							} else {
 								Text("Start of the conversation")
 									.font(.caption)
@@ -482,6 +476,11 @@ private struct ChatThread: View {
 								}
 							}
 						}
+						// The stack isn't lazy, so the button appearing says nothing about being in view. Its visibility
+						// isn't enough either: that can change before the scroll state does, or not at all between pages.
+						let canLoad = session.hasThread && !session.isLoadingOlder
+							&& (window.hidesEarlier(in: session.shown) || session.hasOlder)
+						if scrollPolicy.reachedTop(from: old, to: new, canLoad: canLoad) { Task { await showEarlier() } }
 					}
 					.onChange(of: session.hasThread, initial: true) { _, hasThread in
 						if hasThread { window.hold(in: session.shown) }
