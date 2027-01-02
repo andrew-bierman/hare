@@ -72,6 +72,43 @@ final class AccountUITests: XCTestCase {
 		XCTAssertTrue(app.navigationBars["Add Provider Key"].waitForExistence(timeout: 5))
 	}
 
+	@MainActor
+	func testAccountBeingDeletedOffersOnlySignOut() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareStubDeleteAccount", "closing"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		askToDeleteAccount(in: app).buttons["Delete Account"].tap()
+
+		let message = element("accountClosingMessage", in: app)
+		if !message.waitForExistence(timeout: 5) { app.swipeUp() }
+		XCTAssertTrue(message.waitForExistence(timeout: 5), "The Account screen should say the account is being deleted")
+		XCTAssertFalse(app.buttons["deleteAccountButton"].exists, "Deleting again should not be offered")
+		XCTAssertFalse(element("deleteAccountError", in: app).exists, "It is not an error")
+		attachScreenshot("account-closing", of: app, in: self)
+
+		scrollToAndTap(app.buttons["accountClosingSignOutButton"], in: app)
+		XCTAssertTrue(app.buttons["Sign In with GitHub"].waitForExistence(timeout: 10))
+	}
+
+	@MainActor
+	func testLostDeletionReplyIsNotReportedAsUndone() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareStubDeleteAccount", "lost"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		askToDeleteAccount(in: app).buttons["Delete Account"].tap()
+		XCTAssertTrue(waitForEnabled(app.buttons["deleteAccountButton"]), "The member should be able to try again")
+		askToDeleteAccount(in: app).buttons["Delete Account"].tap()
+
+		XCTAssertTrue(app.buttons["Sign In with GitHub"].waitForExistence(timeout: 10))
+		let notice = app.staticTexts
+			.matching(NSPredicate(format: "label BEGINSWITH %@", "Your account may already be deleted"))
+			.firstMatch
+		XCTAssertTrue(notice.waitForExistence(timeout: 5), "It should not claim the account was kept")
+		attachScreenshot("deletion-reply-lost", of: app, in: self)
+	}
+
 	/// Opens the Account tab, taps Delete Account and returns the confirmation alert.
 	@MainActor
 	private func askToDeleteAccount(

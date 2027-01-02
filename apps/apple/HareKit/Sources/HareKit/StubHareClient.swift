@@ -1,5 +1,10 @@
 import Foundation
 
+/// How the stub's account deletion goes wrong.
+public enum StubDeletion: String, Sendable {
+	case closing, lost
+}
+
 /// Fixed data for previews and tests.
 public actor StubHareClient: HareClient {
 	private var signedIn: Bool
@@ -35,6 +40,8 @@ public actor StubHareClient: HareClient {
 	]
 	private let deleteAccountFails: Bool
 	private let appleAccessRemains: Bool
+	private let deletion: StubDeletion?
+	private var deletionAsked = false
 
 	// Actor-isolated state shared across StubHareClient extensions.
 	let stubTimestamp = "2026-12-28T00:00:00.000Z"
@@ -141,7 +148,7 @@ public actor StubHareClient: HareClient {
 	]
 
 	public init(
-		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false, appleAccessRemains: Bool = false,
+		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false, deletion: StubDeletion? = nil, appleAccessRemains: Bool = false,
 		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty, firstReplyFails: Bool = false,
 		thread: [UIMessage] = [], initialFrames: [JSONValue] = [], mascot: PersonaMascot? = nil
 	) {
@@ -149,6 +156,7 @@ public actor StubHareClient: HareClient {
 		self.signedIn = signedIn
 		self.schema = schema
 		self.deleteAccountFails = deleteAccountFails
+		self.deletion = deletion
 		self.appleAccessRemains = appleAccessRemains
 		self.mcpServers = mcpServers
 		stubActivity = activity
@@ -167,6 +175,18 @@ public actor StubHareClient: HareClient {
 	public func deleteAccount() async throws -> Bool {
 		if deleteAccountFails {
 			throw APIError.server(status: 500, error: "INTERNAL", message: "Could not delete your account.")
+		}
+		switch deletion {
+		case .closing:
+			throw APIError.server(
+				status: 409, error: "CONFLICT",
+				message: "This account is being deleted. This can take a few days. You can sign up again once it's done.")
+		case .lost:
+			if deletionAsked { throw SignInError.notSignedIn }
+			deletionAsked = true
+			throw URLError(.networkConnectionLost)
+		case nil:
+			break
 		}
 		signedIn = false
 		return appleAccessRemains
