@@ -25,7 +25,7 @@
 		"HARE_EMAIL_FROM": "noreply@hare.biermancollective.com",
 		// Mailboxes for automated sign-in tests: Email Routing delivers them to this Worker, which keeps
 		// the latest message to each in PLATFORM_KV (src/lib/test-inbox.ts).
-		"HARE_TEST_INBOX_ADDRESSES": "e2e@hare.biermancollective.com"
+		"HARE_TEST_INBOX_ADDRESSES": "e2e@hare.biermancollective.com,e2e-delete@hare.biermancollective.com"
 	},
 	// Cloudflare Email Sending; local dev logs the message instead of sending it.
 	"send_email": [{ "name": "EMAIL" }],
