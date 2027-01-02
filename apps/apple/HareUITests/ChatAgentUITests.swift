@@ -571,3 +571,25 @@ private func waitForLabel(_ label: String, of element: XCUIElement, timeout: Tim
 	let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
 	return XCTWaiter.wait(for: [matches], timeout: timeout) == .completed
 }
+
+@MainActor
+final class ChatPictures: XCTestCase {
+	private func take(_ size: String) {
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES",
+			"-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
+		]
+		app.launch()
+		defer { app.terminate() }
+		Thread.sleep(forTimeInterval: 8)
+		func shot(_ n: String) { let s = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); s.name = "\(size)-\(n)"; s.lifetime = .keepAlways; add(s) }
+		shot("bottom")
+		app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(
+			forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)), withVelocity: .slow, thenHoldForDuration: 0.5)
+		Thread.sleep(forTimeInterval: 2)
+		shot("scrolled")
+	}
+	func testDefault() { take("L") }
+	func testLargest() { take("AccessibilityXXXL") }
+}
