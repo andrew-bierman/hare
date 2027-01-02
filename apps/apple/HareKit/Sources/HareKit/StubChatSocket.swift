@@ -12,13 +12,16 @@ public actor StubChatSocket: ChatSocket {
 
 	/// Whether the next reply fails, as a provider error does. Only the first one can.
 	private var nextReplyFails: Bool
+	/// Whether a reply arrives a line at a time over several seconds, as a model writes.
+	private let repliesSlowly: Bool
 
 	public init(
-		mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false, thread: [UIMessage] = [],
-		initialFrames: [JSONValue] = []
+		mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false, repliesSlowly: Bool = false,
+		thread: [UIMessage] = [], initialFrames: [JSONValue] = []
 	) {
 		self.mcpServers = mcpServers
 		nextReplyFails = firstReplyFails
+		self.repliesSlowly = repliesSlowly
 		self.thread = thread
 		inbox = [
 			#"{"type":"cf_agent_identity","name":"stub","agent":"hare-chat"}"#,
@@ -45,14 +48,29 @@ public actor StubChatSocket: ChatSocket {
 			]).jsonString)
 			return
 		}
-		let chunks: [JSONValue] = [
-			["type": "start", "messageId": .string(UUID().uuidString)], ["type": "start-step"],
-			["type": "text-start", "id": "t"], ["type": "text-delta", "id": "t", "delta": "Hello from the **stub** agent."],
-			["type": "text-end", "id": "t"], ["type": "finish-step"], ["type": "finish", "finishReason": "stop"],
-		]
-		for chunk in chunks {
-			deliver(JSONValue.object(["type": "cf_agent_use_chat_response", "id": id, "body": .string(chunk.jsonString), "done": false]).jsonString)
+		if repliesSlowly {
+			Task { try await streamReply(to: id, lines: (1...60).map { "Line \($0) of a slow reply.\n\n" }, pause: .milliseconds(200)) }
+		} else {
+			try await streamReply(to: id, lines: ["Hello from the **stub** agent."], pause: nil)
 		}
+	}
+
+	private func streamReply(to id: JSONValue, lines: [String], pause: Duration?) async throws {
+		func deliverChunk(_ chunk: JSONValue) {
+			deliver(JSONValue.object([
+				"type": "cf_agent_use_chat_response", "id": id, "body": .string(chunk.jsonString), "done": false,
+			]).jsonString)
+		}
+		deliverChunk(["type": "start", "messageId": .string(UUID().uuidString)])
+		deliverChunk(["type": "start-step"])
+		deliverChunk(["type": "text-start", "id": "t"])
+		for line in lines {
+			deliverChunk(["type": "text-delta", "id": "t", "delta": .string(line)])
+			if let pause { try await Task.sleep(for: pause) }
+		}
+		deliverChunk(["type": "text-end", "id": "t"])
+		deliverChunk(["type": "finish-step"])
+		deliverChunk(["type": "finish", "finishReason": "stop"])
 		deliver(JSONValue.object(["type": "cf_agent_use_chat_response", "id": id, "body": "", "done": true]).jsonString)
 	}
 

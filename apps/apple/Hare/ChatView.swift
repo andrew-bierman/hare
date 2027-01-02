@@ -5,6 +5,23 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+nonisolated(unsafe) let probeLog: UnsafeMutablePointer<FILE>? = fopen("/Users/Shared/harelogs/\(UserDefaults.standard.string(forKey: "XLabel") ?? "none").log", "w")
+func plog(_ text: String) { if let probeLog { fputs("\(Date().timeIntervalSince1970) \(text)\n", probeLog); fflush(probeLog) } }
+struct RawGeo: Equatable { var h: CGFloat; var y: CGFloat; var top: CGFloat; var bottom: CGFloat; var vh: CGFloat }
+func probe(_ key: String) -> Bool { UserDefaults.standard.bool(forKey: key) }
+struct ProbeStack<C: View>: View {
+	@ViewBuilder let content: C
+	var body: some View {
+		if probe("XPlain") { VStack(spacing: 12) { content } } else { LazyVStack(spacing: 12) { content } }
+	}
+}
+struct ProbePosition: ViewModifier {
+	@Binding var position: ScrollPosition
+	func body(content: Content) -> some View {
+		if probe("XNoPosition") { content } else { content.scrollPosition($position) }
+	}
+}
+
 /// Layout measures for chat. The transcript keeps a readable line length on wide displays, and
 /// activity cards reflow into two columns when the display offers room for both.
 enum ChatLayoutMetrics {
@@ -301,7 +318,7 @@ private struct ChatThread: View {
 				// starts LazyVStack layout from the bottom message instead of burning initial offset on an empty list.
 				ScrollViewReader { proxy in
 					ScrollView {
-						LazyVStack(spacing: 12) {
+						ProbeStack {
 							if session.hasOlder {
 								Button {
 									Task { await session.loadOlder() }
@@ -336,6 +353,11 @@ private struct ChatThread: View {
 							}
 
 							ForEach(shown) { message in
+								if probe("XFixedRows") {
+									Text(message.id).frame(maxWidth: .infinity).frame(height: message.role == .user ? 320 : 900).background(.quaternary).id(message.id)
+								} else if probe("XTextRows") {
+									Text(message.text).frame(maxWidth: .infinity, alignment: .leading).id(message.id)
+								} else
 								if let task = message.taskResult {
 									// A task result is a left-aligned card, never a user bubble.
 									VStack(alignment: .leading, spacing: HareSpacing.sm) {
@@ -432,17 +454,21 @@ private struct ChatThread: View {
 						// Only once scrolled up, to hold the place while earlier messages load above. With scroll
 						// targets on, an iPad draws a short thread blank after a send. A drag alone ends following,
 						// and a short thread is always near the bottom, so both are checked.
-						.scrollTargetLayout(isEnabled: scrollPolicy.scrollTargetsEnabled)
+						.scrollTargetLayout(isEnabled: scrollPolicy.scrollTargetsEnabled && !probe("XNoTargets"))
 						.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 						.frame(maxWidth: .infinity)
 					}
-					.defaultScrollAnchor(.bottom, for: .initialOffset)
-					.scrollPosition($scrollPosition)
+					.defaultScrollAnchor(probe("XNoAnchor") ? nil : .bottom, for: .initialOffset)
+					.modifier(ProbePosition(position: $scrollPosition))
 					.scrollDismissesKeyboard(.interactively)
 					.onScrollPhaseChange { _, phase, _ in
+						plog("phase \(phase)")
 						scrollPolicy.scrollPhaseChanged(
 							isUserScrolling: phase == .tracking || phase == .interacting || phase == .decelerating)
 					}
+					.onScrollGeometryChange(for: RawGeo.self) { g in
+						RawGeo(h: g.contentSize.height, y: g.contentOffset.y, top: g.contentInsets.top, bottom: g.contentInsets.bottom, vh: g.containerSize.height)
+					} action: { _, n in plog("geo h=\(n.h) y=\(n.y) top=\(n.top) bottom=\(n.bottom) vh=\(n.vh) following=\(scrollPolicy.following) user=\(scrollPolicy.isUserScrolling) targets=\(scrollPolicy.scrollTargetsEnabled) near=\(scrollPolicy.isNearBottom)") }
 					.onScrollGeometryChange(for: ChatScrollMetrics.self) { geometry in
 						// `visibleRect` reaches behind the composer and keyboard, so a short reply under them
 						// would read as already at the bottom.
@@ -456,6 +482,7 @@ private struct ChatThread: View {
 						if scrollPolicy.geometryChanged(from: old, to: new, hasMessages: !shown.isEmpty) {
 							Task { @MainActor in
 								if scrollPolicy.following, !scrollPolicy.isUserScrolling {
+									plog("PIN scrollTo bottom")
 									scrollToBottomWithoutAnimation {
 										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
 									}

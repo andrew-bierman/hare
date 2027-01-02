@@ -342,6 +342,50 @@ final class ChatAgentUITests: XCTestCase {
 			"Jump to bottom should remain visible while the reader stays scrolled up")
 	}
 
+	/// The message field grows while the reader is scrolled up, and a reply streams in below. Either one used to be
+	/// able to change the thread's height mid-scroll, which froze the app on iOS 26.5.
+	@MainActor
+	func testLongThreadStaysResponsiveWhileTypingAndStreaming() throws {
+		try checkLongThreadStaysResponsive()
+	}
+
+	@MainActor
+	func testLongThreadStaysResponsiveAtLargestText() throws {
+		try checkLongThreadStaysResponsive(arguments: HareUITestSupport.largestTextArguments)
+	}
+
+	@MainActor
+	private func checkLongThreadStaysResponsive(arguments: [String] = []) throws {
+		let app = launchSignedInApp(
+			extraArguments: [
+				"-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES", "-HareStubSlowReply", "YES",
+			] + arguments)
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		let jumpToBottom = app.buttons["Jump to bottom"]
+		flickTranscriptUp(in: app, velocity: .fast)
+		XCTAssertTrue(jumpToBottom.waitForExistence(timeout: 8), "Scrolling up should reveal Jump to bottom")
+
+		let composer = waitForMessageComposer(in: app)
+		focusAndType("A message long enough to need several lines, so the field grows while the thread is scrolled up.", into: composer, in: app)
+		let send = app.buttons["Send"]
+		XCTAssertTrue(waitForEnabled(send, timeout: 8), "The app should still answer after the field grew")
+		send.tap()
+
+		// The reply streams for about 12 seconds.
+		for _ in 0..<3 {
+			flickTranscriptUp(in: app, velocity: .fast)
+			XCTAssertTrue(jumpToBottom.waitForExistence(timeout: 8), "Scrolling up should work while a reply streams")
+			jumpToBottom.tap()
+			XCTAssertTrue(waitForDisappearance(of: jumpToBottom), "Jump to bottom should return to the newest line")
+		}
+		XCTAssertTrue(
+			app.staticTexts["Line 60 of a slow reply."].waitForExistence(timeout: 30), "The reply should finish in view")
+	}
+
 	/// Flicks up through the transcript using window-relative coordinates so back-to-back drags
 	/// do not re-query the decelerating ScrollView accessibility tree and hit XCTest's UI-query timeout.
 	@MainActor
@@ -356,4 +400,73 @@ final class ChatAgentUITests: XCTestCase {
 private func waitForLabel(_ label: String, of element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
 	let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
 	return XCTWaiter.wait(for: [matches], timeout: timeout) == .completed
+}
+
+/// Bench only.
+final class FreezeProbe: XCTestCase {
+	@MainActor
+	private func go(size: String = "AccessibilityXXXL", type: String? = nil, send: Bool = false, scrollFirst: Bool = true, slow: Bool = true, _ extra: [String] = []) {
+		continueAfterFailure = false
+		#if os(iOS)
+			if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+		#endif
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES",
+			"-XLabel", String(name.split(separator: " ").last!.dropLast()), "-HareStubSlowReply", slow ? "YES" : "NO", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
+		] + extra
+		app.launch()
+		defer { app.terminate() }
+		XCTAssertTrue(app.staticTexts["Final message at the very bottom of the thread."].firstMatch.waitForExistence(timeout: 20))
+		func flick() {
+			let x = app.windows.firstMatch.frame.width > 700 ? 0.7 : 0.5
+			#if os(macOS)
+				app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.4)).scroll(byDeltaX: 0, deltaY: 900)
+			#else
+				app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.3)).press(
+					forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.85)), withVelocity: .fast, thenHoldForDuration: 0)
+			#endif
+		}
+		let jump = app.buttons["Jump to bottom"]
+		if scrollFirst { flick(); XCTAssertTrue(jump.waitForExistence(timeout: 8)) }
+		if let type {
+			let composer = waitForMessageComposer(in: app)
+			composer.tap(); composer.typeText(type)
+			RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+		}
+		if send { app.buttons["Send"].tap() }
+		for _ in 0..<3 {
+			flick()
+			XCTAssertTrue(jump.waitForExistence(timeout: 8))
+			jump.tap()
+			XCTAssertTrue(waitForDisappearance(of: jump))
+		}
+	}
+	private static let long = "A message long enough to need several lines, so the field grows while the thread is scrolled up."
+	@MainActor func testFull() { go(type: Self.long, send: true) }
+	@MainActor func testScrollOnly() { go() }
+	@MainActor func testShortSend() { go(type: "Hi", send: true) }
+	@MainActor func testShortSendFastReply() { go(type: "Hi", send: true, slow: false) }
+	@MainActor func testTypeNoSend() { go(type: Self.long) }
+	@MainActor func testFocusNoType() { go(type: "") }
+	@MainActor func testFullNoTargets() { go(type: Self.long, send: true, ["-XNoTargets", "YES"]) }
+	@MainActor func testFullNoPosition() { go(type: Self.long, send: true, ["-XNoPosition", "YES"]) }
+	@MainActor func testFullXXL() { go(size: "AccessibilityXXL", type: Self.long, send: true) }
+	@MainActor func testFullXL() { go(size: "AccessibilityXL", type: Self.long, send: true) }
+	@MainActor func testFullL() { go(size: "AccessibilityL", type: Self.long, send: true) }
+	@MainActor func testFullM() { go(size: "AccessibilityM", type: Self.long, send: true) }
+	@MainActor func testFullStdXXXL() { go(size: "XXXL", type: Self.long, send: true) }
+	@MainActor func testSNoTargets() { go(["-XNoTargets", "YES"]) }
+	@MainActor func testSNoPosition() { go(["-XNoPosition", "YES"]) }
+	@MainActor func testSNoBoth() { go(["-XNoPosition", "YES", "-XNoTargets", "YES"]) }
+	@MainActor func testSNoAnchor() { go(["-XNoAnchor", "YES"]) }
+	@MainActor func testSNoneOfThem() { go(["-XNoAnchor", "YES", "-XNoPosition", "YES", "-XNoTargets", "YES"]) }
+	@MainActor func testSPlain() { go(["-XPlain", "YES"]) }
+	@MainActor func testSXXL() { go(size: "AccessibilityXXL") }
+	@MainActor func testSXL() { go(size: "AccessibilityXL") }
+	@MainActor func testSL() { go(size: "AccessibilityL") }
+	@MainActor func testSM() { go(size: "AccessibilityM") }
+	@MainActor func testSStdXXXL() { go(size: "XXXL") }
+	@MainActor func testRFixed() { go(["-XFixedRows", "YES"]) }
+	@MainActor func testRText() { go(["-XTextRows", "YES"]) }
 }
