@@ -165,7 +165,8 @@ struct ChatScrollStateTests {
 		var policy = ChatScrollPolicy()
 		let short = ChatScrollMetrics(contentHeight: 220, visibleMaxY: 700, visibleHeight: 700)
 		_ = policy.geometryChanged(from: short, to: short, hasMessages: true)
-		#expect(!policy.reachedTop(from: short, to: short, canLoad: true))
+		let loads = policy.reachedTop(from: short, to: short, canLoad: true)
+		#expect(!loads)
 	}
 
 	@Test("Scrolling back down to bottom, tapping Jump-to-Bottom, or sending a message resumes auto-follow")
