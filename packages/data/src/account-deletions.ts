@@ -1,5 +1,5 @@
 // The `account_deletions` list: deletions a person asked for that are not finished yet.
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
 import { account, member, oauthAccessToken, oauthRefreshToken, session, user } from './auth-schema'
 import type { Db } from './index'
 import { accountDeletions, type PendingAppleAccess } from './schema'
@@ -117,14 +117,7 @@ export async function dueAccountDeletions(db: Db, input: { now: Date; limit: num
 	const rows = await db
 		.select({ userId: accountDeletions.userId })
 		.from(accountDeletions)
-		.where(
-			and(
-				isNull(accountDeletions.failedAt),
-				lt(accountDeletions.attempts, MAX_DELETION_ATTEMPTS),
-				lte(accountDeletions.nextAttemptAt, input.now),
-				unclaimed(input.now),
-			),
-		)
+		.where(and(lte(accountDeletions.nextAttemptAt, input.now), unclaimed(input.now)))
 		.orderBy(asc(accountDeletions.nextAttemptAt))
 		.limit(input.limit)
 	return rows.map((row) => row.userId)
@@ -206,20 +199,18 @@ export async function completeAccountDeletion(db: Db, userId: string) {
 }
 
 /**
- * Marks those that used every attempt as failed, dropping any Apple tokens they held, and returns every
- * failed one.
+ * Marks those that used every attempt as failed and returns every failed one. The job goes on trying them,
+ * and any Apple tokens they hold are dropped every time.
  */
 export async function failedAccountDeletions(db: Db, now: Date) {
 	await db
 		.update(accountDeletions)
-		.set({ failedAt: now, appleAccess: null, claimedUntil: null })
-		.where(
-			and(
-				isNull(accountDeletions.failedAt),
-				gte(accountDeletions.attempts, MAX_DELETION_ATTEMPTS),
-				unclaimed(now),
-			),
-		)
+		.set({
+			failedAt: sql`coalesce(${accountDeletions.failedAt}, ${now.getTime()})`,
+			appleAccess: null,
+			claimedUntil: null,
+		})
+		.where(and(gte(accountDeletions.attempts, MAX_DELETION_ATTEMPTS), unclaimed(now)))
 	return db
 		.select({
 			userId: accountDeletions.userId,

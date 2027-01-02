@@ -22,7 +22,7 @@
 //      agent or someone joined meanwhile, start again.
 //   5. Ask Apple to revoke the person's Sign in with Apple tokens. Last, so that a refusal or an outage there
 //      can neither stop the deletion nor cut off an account that is still here. The answer says if it failed,
-//      and the job tries again. The tokens wait in `account_deletions` until Apple confirms or it gives up.
+//      and the job tries again. The tokens wait in `account_deletions` until Apple confirms or the last quick try.
 import {
 	claimAccountDeletion,
 	completeAccountDeletion,

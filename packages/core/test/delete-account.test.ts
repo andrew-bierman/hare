@@ -1203,7 +1203,7 @@ describe('a deletion that stops halfway', () => {
 		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
 	})
 
-	it('waits longer after each failure, gives up with an error, and starts over when asked', async () => {
+	it('waits longer after each failure, then raises an error, and starts over when asked', async () => {
 		const logged = quiet()
 		const u = await seedUser('Stuck')
 		const appleId = `sub-${tag()}`
@@ -1226,8 +1226,6 @@ describe('a deletion that stops halfway', () => {
 		}
 		expect(waits).toEqual([1, 2, 4, 8, 16, 24, 24, 24, 24, 24])
 		expect(await recordOf(u.id)).toMatchObject({ appleAccess: null, failedAt: expect.any(Date) })
-		await finishAccountDeletions(later(hours + 100, { revokeAppleTokens }))
-		expect(revokeAppleTokens).toHaveBeenCalledTimes(MAX_DELETION_ATTEMPTS)
 		expect(logged).toHaveBeenCalledWith(
 			'Account deletions that need a person to look',
 			expect.stringContaining(u.id),
@@ -1236,6 +1234,43 @@ describe('a deletion that stops halfway', () => {
 		await recordAccountDeletion(db, u.id)
 		expect(await recordOf(u.id)).toMatchObject({ attempts: 0, failedAt: null })
 		await completeAccountDeletion(db, u.id)
+		logged.mockRestore()
+	})
+
+	it('goes on trying once a day after the last quick try, until it finishes', async () => {
+		const logged = quiet()
+		const u = await seedUser('Daily')
+		await db.insert(accountDeletions).values({
+			userId: u.id,
+			attempts: MAX_DELETION_ATTEMPTS - 1,
+			appleAccess: [{ appleId: 'sub', client: 'app', refreshToken: 'sealed' }],
+		})
+		const failing = {
+			destroyInstances: async () => {
+				throw new Error('hare-agents unreachable')
+			},
+		}
+		await db.insert(agentInstances).values({
+			name: `left.${u.id}`,
+			agentId: 'left',
+			organizationId: 'left',
+			userId: u.id,
+		})
+		for (const hours of [1, 25, 49]) {
+			const at = later(hours, failing)
+			logged.mockClear()
+			await finishAccountDeletions(at)
+			const record = await recordOf(u.id)
+			expect(record).toMatchObject({ appleAccess: null, failedAt: expect.any(Date) })
+			expect(Math.round((record!.nextAttemptAt.getTime() - at.now()) / HOUR)).toBe(24)
+			expect(logged).toHaveBeenCalledWith(
+				'Account deletions that need a person to look',
+				expect.stringContaining(u.id),
+			)
+		}
+		await finishAccountDeletions(later(73))
+		expect(await recordOf(u.id)).toBeUndefined()
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
 		logged.mockRestore()
 	})
 
