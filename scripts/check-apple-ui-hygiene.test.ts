@@ -29,7 +29,7 @@ describe('check-apple-ui-hygiene', () => {
 		})
 	})
 
-	it('counts hand-made backgrounds, borders, shadows and glass, and allows system bars', () => {
+	it('counts hand-made backgrounds, borders, shadows and glass, and allows the system background', () => {
 		const source = `
 			Text("Card")
 				.background(.fill.tertiary, in: .rect(cornerRadius: 8))
@@ -37,14 +37,16 @@ describe('check-apple-ui-hygiene', () => {
 				.shadow(radius: 4)
 				.glassEffect(.regular)
 				.foregroundStyle(Color(hex: 0xff0000))
-				.listRowBackground(
-					Color.clear
-				)
-			Text("Bar")
+				.background { RoundedRectangle(cornerRadius: 8).fill(.red) }
+				.overlay(Capsule().stroke(.red))
+				.border(.red)
 				.background(.bar)
+			Text("Plain")
+				.listRowBackground(Color.clear)
+				.background(.background)
 				.background(.background, ignoresSafeAreaEdges: .all)
 		`
-		expect(scanSwiftSource(source)).toEqual({ handMadeSurface: 6 })
+		expect(scanSwiftSource(source)).toEqual({ handMadeSurface: 9 })
 	})
 
 	it('detects a section wrapped as one row', () => {
@@ -57,6 +59,7 @@ describe('check-apple-ui-hygiene', () => {
 			}
 		`
 		expect(scanSwiftSource(view('View, Equatable'))).toEqual({ collapsedSection: 1 })
+		expect(scanSwiftSource(view('Equatable, View'))).toEqual({ collapsedSection: 1 })
 		expect(scanSwiftSource(view('View'))).toEqual({})
 	})
 

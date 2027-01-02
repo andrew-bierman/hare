@@ -53,10 +53,10 @@ const REDUNDANT_CHECKMARK_BUTTON_RE =
 	/\bButton\(\s*"(?:Save|Create|Join|Done)"\s*,\s*systemImage:\s*"checkmark"/
 
 const HAND_MADE_SURFACE_RE =
-	/\.(?:background|listRowBackground)\((?!\s*(?:\.bar|nil|\.background,\s*ignoresSafeAreaEdges)\b)|\.(?:strokeBorder|shadow|glassEffect|hareGlassSurface|liquidGlassSurface)\(|\bColor\(\s*hex\s*:/
+	/\.(?:background|listRowBackground)(?:\((?!\s*(?:nil|Color\.clear|\.clear|\.background)\s*[,)])|\s*\{)|\.(?:stroke|strokeBorder|border|shadow|glassEffect|hareGlassSurface|liquidGlassSurface)\(|\bColor\(\s*hex\s*:/
 
 const COLLAPSED_SECTION_RE =
-	/struct \w+[^{\n]*\bView, Equatable\b[^{\n]*\{(?:(?!\bstruct )[\s\S])*?var body: some View \{\s*Section\b/g
+	/struct \w+[^{\n]*\b(?:View, Equatable|Equatable, View)\b[^{\n]*\{(?:(?!\bstruct )[\s\S])*?var body: some View \{\s*(?:(?:let|if) [^\n]*\n\s*)*Section\b/g
 
 export function listSwiftFiles(dir: string, prefix = ''): string[] {
 	if (!existsSync(dir)) return []

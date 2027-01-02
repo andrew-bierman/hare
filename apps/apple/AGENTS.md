@@ -33,10 +33,6 @@ multiple windows on macOS and iPadOS stay independent. Preserve selection and na
 rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs `#available(iOS 27.0, *)` guarded with
 `#if compiler(>=6.4)` for Xcode 26 compatibility.
 
-- Shared layout math lives in `HareKit`: `makeLayoutMetrics(width:widthClass:isAccessibilitySize:)` returns a
-  readable `contentWidth` (700pt cap), row-major `columnCount` / `columnWidth` and `usesSplitLayout`. Feed it the
-  proposed width (`.onGeometryChange`), not screen bounds. Compact width and accessibility Dynamic Type sizes stay
-  in one column; regular width reflows rows into two columns once two columns and the gutter fit.
 - Keep long lists and forms readable with `.readableListWidth()`: the list and its background stay full width
   and only the rows are held to `AdaptiveLayoutMetrics.defaultReadableWidth`. Never put `.frame(maxWidth:)` on a
   `List`, `Form` or the stack holding one; it cuts the grouped background to a strip and strands the title.

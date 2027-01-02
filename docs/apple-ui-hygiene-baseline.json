@@ -9,10 +9,16 @@
 		"AgentPersonaView.swift": {
 			"handMadeSurface": 3
 		},
+		"AgentSettingsView.swift": {
+			"handMadeSurface": 1
+		},
 		"AttachmentPillView.swift": {
 			"handMadeSurface": 1
 		},
 		"AudioPlaybackBar.swift": {
+			"handMadeSurface": 1
+		},
+		"CallView.swift": {
 			"handMadeSurface": 1
 		},
 		"ChatComposerView.swift": {
@@ -20,12 +26,6 @@
 		},
 		"ChatMessageRow.swift": {
 			"handMadeSurface": 1
-		},
-		"HareUI/Controls.swift": {
-			"handMadeSurface": 1
-		},
-		"HareUI/Surfaces.swift": {
-			"handMadeSurface": 2
 		},
 		"SignInView.swift": {
 			"handMadeSurface": 2
@@ -35,6 +35,12 @@
 		},
 		"WorkflowRunDetailView.swift": {
 			"handMadeSurface": 1
+		},
+		"HareUI/Controls.swift": {
+			"handMadeSurface": 1
+		},
+		"HareUI/Surfaces.swift": {
+			"handMadeSurface": 2
 		}
 	}
 }
