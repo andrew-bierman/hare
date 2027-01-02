@@ -70,11 +70,7 @@ struct ReadAloudBar: View {
 		}
 		.padding(.horizontal, HareSpacing.md)
 		.padding(.vertical, HareSpacing.xs)
-		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.lg)
-		.overlay(
-			RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
-				.strokeBorder(HareColors.separator.opacity(0.35))
-		)
+		.hareGlassSurface(cornerRadius: HareRadius.lg)
 	}
 }
 
@@ -91,52 +87,47 @@ struct AudioFilePlayerView: View, Equatable {
 	}
 
 	var body: some View {
-		TimelineView(.animation(minimumInterval: 0.25, paused: !isPlaying)) { _ in
-			let timing = playbackTiming()
-			VStack(alignment: .leading, spacing: HareSpacing.xs) {
-				HStack(spacing: HareSpacing.sm) {
-					Button {
-						togglePlay()
-					} label: {
-						Image(systemName: isPlaying && !timing.reachedEnd ? "pause.circle.fill" : "play.circle.fill")
-							.font(HareTypography.title3)
-							.foregroundStyle(HareColors.accent)
+		GroupBox {
+			TimelineView(.animation(minimumInterval: 0.25, paused: !isPlaying)) { _ in
+				let timing = playbackTiming()
+				VStack(alignment: .leading, spacing: HareSpacing.xs) {
+					HStack(spacing: HareSpacing.sm) {
+						Button {
+							togglePlay()
+						} label: {
+							Image(systemName: isPlaying && !timing.reachedEnd ? "pause.circle.fill" : "play.circle.fill")
+								.font(HareTypography.title3)
+								.foregroundStyle(HareColors.accent)
+						}
+						.buttonStyle(.plain)
+						.accessibilityLabel(isPlaying && !timing.reachedEnd ? "Pause audio" : "Play audio")
+						.accessibilityHint(isPlaying && !timing.reachedEnd ? "Pauses audio playback" : "Plays the audio attachment")
+
+						VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+							Text(title ?? "Audio")
+								.font(HareTypography.caption.weight(.medium))
+								.lineLimit(1)
+							Text(timing.statusLabel)
+								.font(HareTypography.caption2.monospacedDigit())
+								.foregroundStyle(.secondary)
+						}
+
+						Spacer(minLength: HareSpacing.sm)
 					}
-					.buttonStyle(.plain)
-					.accessibilityLabel(isPlaying && !timing.reachedEnd ? "Pause audio" : "Play audio")
-					.accessibilityHint(isPlaying && !timing.reachedEnd ? "Pauses audio playback" : "Plays the audio attachment")
 
-					VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-						Text(title ?? "Audio")
-							.font(HareTypography.caption.weight(.medium))
-							.lineLimit(1)
-						Text(timing.statusLabel)
-							.font(HareTypography.caption2.monospacedDigit())
-							.foregroundStyle(.secondary)
+					if let fraction = timing.fraction {
+						ProgressView(value: fraction)
+							.tint(HareColors.accent)
+							.accessibilityHidden(true)
 					}
-
-					Spacer(minLength: HareSpacing.sm)
 				}
-
-				if let fraction = timing.fraction {
-					ProgressView(value: fraction)
-						.tint(HareColors.accent)
-						.accessibilityHidden(true)
-				}
-			}
-			.onChange(of: timing.reachedEnd) { _, ended in
-				if ended, isPlaying {
-					isPlaying = false
+				.onChange(of: timing.reachedEnd) { _, ended in
+					if ended, isPlaying {
+						isPlaying = false
+					}
 				}
 			}
 		}
-		.padding(.horizontal, HareSpacing.sm)
-		.padding(.vertical, HareSpacing.xs)
-		.hareSurface(.regular, cornerRadius: HareRadius.md)
-		.overlay(
-			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-				.strokeBorder(HareColors.separator.opacity(0.35))
-		)
 		.hareSensoryFeedback(.selection, trigger: toggleFeedbackCount)
 		.onDisappear {
 			player?.pause()

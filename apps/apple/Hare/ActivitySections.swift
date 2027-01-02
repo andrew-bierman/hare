@@ -1,3 +1,4 @@
+import AIElementsSwift
 import Charts
 import HareKit
 import HareUI
@@ -24,7 +25,7 @@ struct ActivitySections: View {
 			}
 		}
 		if activity.totals.runs > 0 {
-			Section("Last \(activity.days) Days") { TotalsRows(totals: activity.totals).equatable() }
+			Section("Last \(activity.days) Days") { TotalsRows(totals: activity.totals) }
 		}
 		if !activity.recent.isEmpty {
 			Section("Recent Runs") {
@@ -39,7 +40,7 @@ struct ActivitySections: View {
 			Section("Top Agents") {
 				ForEach(activity.topAgents, id: \.rowID) { agent in
 					AgentLink(agentID: agent.agentId, knownAgentIDs: knownAgentIDs, selection: selection) {
-						HStack(spacing: HareSpacing.md) {
+						AIWrappingRow(spacing: HareSpacing.md) {
 							AgentPersonaView(agentID: agent.agentId, size: 28)
 							VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 								Text(agent.agentName)
@@ -76,8 +77,7 @@ struct ActivitySections: View {
 					topAgents: activity.topAgents
 				)
 				.equatable()
-				.listRowInsets(EdgeInsets())
-				.listRowBackground(Color.clear)
+				.groupBoxStyle(.row)
 				.accessibilityIdentifier("homeTokenUsageCard")
 			}
 		}
@@ -157,7 +157,7 @@ private struct ActivityRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack(spacing: HareSpacing.md) {
+		AIWrappingRow(spacing: HareSpacing.md) {
 			Image(systemName: symbol)
 				.font(HareTypography.title3)
 				.foregroundStyle(tint)
@@ -189,7 +189,7 @@ private struct LiveRunRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack(spacing: HareSpacing.md) {
+		AIWrappingRow(spacing: HareSpacing.md) {
 			AgentPersonaView(
 				agentID: run.agentId,
 				state: run.status == .running ? .thinking : .idle,
@@ -229,12 +229,8 @@ private struct RecentRunRow: View, Equatable {
 	}
 }
 
-private struct TotalsRows: View, Equatable {
+private struct TotalsRows: View {
 	let totals: Activity.Totals
-
-	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.totals == rhs.totals
-	}
 
 	var body: some View {
 		LabeledContent("Runs", value: totals.runs.formatted())
@@ -324,7 +320,7 @@ private struct TokensChart: View, Equatable {
 					.annotation(
 						position: .top,
 						spacing: HareSpacing.xs,
-						overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
+						overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))
 					) {
 						VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 							Text(selectedBar.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
@@ -335,10 +331,7 @@ private struct TokensChart: View, Equatable {
 							.font(HareTypography.caption2.monospacedDigit())
 							.foregroundStyle(HareColors.secondaryLabel)
 						}
-						.padding(.horizontal, HareSpacing.sm)
-						.padding(.vertical, HareSpacing.xs)
-						.hareGlassSurface(cornerRadius: HareRadius.sm)
-						.accessibilityHidden(true)
+						.chartCallout()
 					}
 			}
 		}
@@ -373,5 +366,15 @@ extension RunStatus {
 		case .interrupted: HareColors.warning
 		case .aborted, .unknown: HareColors.secondaryLabel
 		}
+	}
+}
+
+extension View {
+	/// The value shown above a selected bar. It covers the chart's grid, so it needs a solid background.
+	func chartCallout() -> some View {
+		padding(.horizontal, HareSpacing.sm)
+			.padding(.vertical, HareSpacing.xs)
+			.background(.background.secondary, in: .rect(cornerRadius: HareRadius.sm))
+			.accessibilityHidden(true)
 	}
 }

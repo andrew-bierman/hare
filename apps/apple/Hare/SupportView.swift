@@ -87,7 +87,7 @@ struct SupportView: View {
 		}
 		.formStyle(.grouped)
 		.searchable(text: $query, prompt: "Search help topics")
-		.readableListWidth()
+		.readableListWidth(isScreen: true)
 		.navigationTitle("Help & Support")
 	}
 }

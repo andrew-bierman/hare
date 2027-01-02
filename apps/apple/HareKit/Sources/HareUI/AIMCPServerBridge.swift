@@ -52,7 +52,7 @@ public func hareMCPFleetSummary(from servers: [McpServerStatus]) -> HareMCPFleet
 	)
 }
 
-/// Compact Liquid Glass fleet health header summarizing connected MCP servers, attention count, and tool totals.
+/// One list row summarizing connected MCP servers, attention count, and tool totals.
 public struct HareMCPFleetHeaderCard: View, Equatable {
 	private let summary: HareMCPFleetSummary
 
@@ -81,7 +81,7 @@ public struct HareMCPFleetHeaderCard: View, Equatable {
 	}
 
 	public var body: some View {
-		HStack(spacing: HareSpacing.sm) {
+		AIWrappingRow(spacing: HareSpacing.sm) {
 			Image(systemName: statusSymbol)
 				.foregroundStyle(statusTint)
 				.accessibilityHidden(true)
@@ -96,17 +96,6 @@ public struct HareMCPFleetHeaderCard: View, Equatable {
 				HareBadge("\(summary.totalTools) tools", tone: .info)
 			}
 		}
-		.padding(.horizontal, HareSpacing.md)
-		.padding(.vertical, HareSpacing.sm)
-		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.md)
-		.overlay(
-			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-				.strokeBorder(
-					summary.attentionCount > 0
-						? HareColors.warning.opacity(0.35)
-						: HareColors.separator.opacity(0.3)
-				)
-		)
 		.accessibilityElement(children: .combine)
 		.accessibilityIdentifier("mcpFleetSummary")
 	}

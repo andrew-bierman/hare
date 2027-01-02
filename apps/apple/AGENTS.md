@@ -33,16 +33,14 @@ multiple windows on macOS and iPadOS stay independent. Preserve selection and na
 rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs `#available(iOS 27.0, *)` guarded with
 `#if compiler(>=6.4)` for Xcode 26 compatibility.
 
-- Shared layout math lives in `HareKit`: `makeLayoutMetrics(width:widthClass:isAccessibilitySize:)` returns a
-  readable `contentWidth` (700pt cap), row-major `columnCount` / `columnWidth` and `usesSplitLayout`. Feed it the
-  proposed width (`.onGeometryChange`), not screen bounds. Compact width and accessibility Dynamic Type sizes stay
-  in one column; regular width reflows rows into two columns once two columns and the gutter fit.
 - Keep long lists and forms readable with `.readableListWidth()`: the list and its background stay full width
   and only the rows are held to `AdaptiveLayoutMetrics.defaultReadableWidth`. Never put `.frame(maxWidth:)` on a
   `List`, `Form` or the stack holding one; it cuts the grouped background to a strip and strands the title.
-  A frame is still right for content without a background of its own, such as sign-in and empty states. Connected Apps reflows its server rows into a two-column `LazyVGrid` on wide displays
-  (using a 280pt minimum column width inside the list's row insets). Keep
+  A frame is still right for content without a background of its own, such as sign-in and empty states. Keep
   interactive state and selection above any grid or `AnyLayout` branch, and keep stable `ForEach` identity.
+- Use `List`, `Form`, `GroupBox`, system button styles and AI Elements components. Glass is only for controls that
+  float above the thread (composer, jump button, skill list). `bun run check:apple-ui-hygiene` fails on a new
+  hand-made background, border, shadow or glass; its baseline lists the few that are needed.
 - On iOS, agent settings open in a sheet. The Mac uses `.inspector` and keeps the settings' buttons at its foot: the
   window toolbar lies over the inspector's divider, which takes the clicks of a button it crosses.
 - Compact iPhone keeps the same single-column flows and navigation as before; don't require a wide screen to reach

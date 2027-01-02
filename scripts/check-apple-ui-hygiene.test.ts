@@ -29,6 +29,41 @@ describe('check-apple-ui-hygiene', () => {
 		})
 	})
 
+	it('counts hand-made backgrounds, borders, shadows and glass, and allows the system background', () => {
+		const source = `
+			Text("Card")
+				.background(.fill.tertiary, in: .rect(cornerRadius: 8))
+				.overlay(Capsule().strokeBorder(.red))
+				.shadow(radius: 4)
+				.glassEffect(.regular)
+				.foregroundStyle(Color(hex: 0xff0000))
+				.background { RoundedRectangle(cornerRadius: 8).fill(.red) }
+				.overlay(Capsule().stroke(.red))
+				.border(.red)
+				.background(.bar)
+				.background(.background, in: .rect(cornerRadius: 8))
+			Text("Plain")
+				.listRowBackground(Color.clear)
+				.background(.background)
+				.background(.background, ignoresSafeAreaEdges: .all)
+		`
+		expect(scanSwiftSource(source)).toEqual({ handMadeSurface: 10 })
+	})
+
+	it('detects a section wrapped as one row', () => {
+		const view = (conformance: string) => `
+			private struct Overview: ${conformance} {
+				let total: Int
+				var body: some View {
+					Section("Overview") { Text("\\(total)") }
+				}
+			}
+		`
+		expect(scanSwiftSource(view('View, Equatable'))).toEqual({ collapsedSection: 1 })
+		expect(scanSwiftSource(view('Equatable, View'))).toEqual({ collapsedSection: 1 })
+		expect(scanSwiftSource(view('View'))).toEqual({})
+	})
+
 	it('allows non-text icon frames and semantic HareColors', () => {
 		const source = `
 			import SwiftUI

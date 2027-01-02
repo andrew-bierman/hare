@@ -1,3 +1,4 @@
+import AIElementsSwift
 import HareKit
 import HareUI
 import SwiftUI
@@ -46,7 +47,7 @@ struct AgentsList: View {
 		list
 			.searchable(text: $query, prompt: "Search Agents")
 			// A wide detail column keeps the list at a readable measure; compact iPhone is unchanged.
-			.readableListWidth()
+			.readableListWidth(isScreen: true)
 			.navigationTitle("Agents")
 			.hareSensoryFeedback(.selection, trigger: selection?.wrappedValue)
 			.hareSensoryFeedback(.selection, trigger: statusFilter)
@@ -188,14 +189,14 @@ struct AgentRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack(spacing: HareSpacing.md) {
+		AIWrappingRow(spacing: HareSpacing.md) {
 			AgentPersonaView(
 				agentID: agent.id,
 				state: isArchived || agent.status == .suspended ? .asleep : .idle,
 				size: max(28, iconWidth + 4)
 			)
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-				HStack(spacing: HareSpacing.xs) {
+				AIWrappingRow(spacing: HareSpacing.xs) {
 					Text(agent.name)
 						.font(HareTypography.body.weight(.medium))
 					if agent.status == .suspended {

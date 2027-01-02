@@ -1,12 +1,12 @@
 import Accessibility
+import AIElementsSwift
 import HareKit
 import HareUI
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Layout measures for chat. The transcript keeps a readable line length on wide displays, and
-/// activity cards reflow into two columns when the display offers room for both.
+/// The transcript keeps a readable line length on wide displays.
 enum ChatLayoutMetrics {
 	static let readableWidth: CGFloat = 700
 }
@@ -383,7 +383,7 @@ private struct ChatThread: View {
 							}
 							if let firstPrompt = session.elicitations.first {
 								GroupBox {
-									HStack(spacing: 10) {
+									AIWrappingRow(spacing: 10) {
 										Label {
 											VStack(alignment: .leading, spacing: 2) {
 												Text("\(firstPrompt.server) is asking")

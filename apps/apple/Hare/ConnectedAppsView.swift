@@ -1,3 +1,4 @@
+import AIElementsSwift
 import Accessibility
 import HareKit
 import HareUI
@@ -27,7 +28,7 @@ struct ConnectedAppsView: View {
 				.duoDisablesVerticalToolbar()
 		}
 		#if os(macOS)
-			// A list has no height of its own in a Mac sheet.
+			// A form has no height of its own in a Mac sheet.
 			.frame(minWidth: 420, minHeight: 320)
 		#endif
 	}
@@ -42,13 +43,6 @@ struct ConnectedAppsListContent: View {
 	@State private var connectError: String?
 	@State private var actionSuccessCount = 0
 	@State private var inspectedServer: McpServerStatus?
-	/// The measured list width; rows reflow into two columns on wide displays but stay one column on compact
-	/// width and at accessibility Dynamic Type sizes.
-	@State private var listWidth: CGFloat?
-	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
-	#if os(iOS)
-		@Environment(\.horizontalSizeClass) private var sizeClass
-	#endif
 
 	private struct SubAgentRef {
 		let id: String
@@ -71,18 +65,16 @@ struct ConnectedAppsListContent: View {
 	}
 
 	var body: some View {
-		List {
+		Form {
 			if session.mcpServers.count >= 2 {
 				Section {
 					HareMCPFleetHeaderCard(summary: hareMCPFleetSummary(from: session.mcpServers))
 						.equatable()
-						.listRowInsets(EdgeInsets())
-						.listRowBackground(Color.clear)
 				}
 			}
 			if !session.mcpServers.isEmpty {
 				Section {
-					laidOutRows(session.mcpServers) { server in
+					ForEach(session.mcpServers) { server in
 						row(for: server, subAgent: nil)
 					}
 				} footer: {
@@ -91,7 +83,7 @@ struct ConnectedAppsListContent: View {
 			}
 			ForEach(session.subAgentMcpServers.filter { !$0.serversNeedingAction.isEmpty }) { agent in
 				Section {
-					laidOutRows(connections(for: agent)) { connection in
+					ForEach(connections(for: agent)) { connection in
 						row(
 							for: connection.server,
 							subAgent: SubAgentRef(id: connection.agentId, name: connection.agentName)
@@ -110,13 +102,8 @@ struct ConnectedAppsListContent: View {
 				}
 			}
 		}
-		.onGeometryChange(for: CGFloat.self) { geometry in
-			geometry.size.width
-		} action: { newWidth in
-			if listWidth == nil || abs((listWidth ?? 0) - newWidth) > 1 {
-				listWidth = newWidth
-			}
-		}
+		.formStyle(.grouped)
+		.readableListWidth()
 		.overlay {
 			if session.mcpServers.isEmpty && subAgentRows.isEmpty {
 				ContentUnavailableView(
@@ -167,44 +154,6 @@ struct ConnectedAppsListContent: View {
 		agent.serversNeedingAction.map { server in
 			SubAgentConnection(agentId: agent.agentId, agentName: agent.agentName, server: server)
 		}
-	}
-
-	/// The compact list rows, or a two-column grid when the measured width and width class have room for both.
-	@ViewBuilder
-	private func laidOutRows<Row: Identifiable, Content: View>(
-		_ rows: [Row],
-		@ViewBuilder content: @escaping (Row) -> Content
-	) -> some View {
-		// 280pt minimum leaves room for the list's row insets once two columns are laid out inside it.
-		let metrics = makeLayoutMetrics(
-			width: listWidth, widthClass: widthClass, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
-			minimumColumnWidth: 280)
-		if metrics.columnCount > 1 {
-			LazyVGrid(
-				columns: Array(
-					repeating: GridItem(.flexible(), spacing: metrics.spacing, alignment: .topLeading),
-					count: metrics.columnCount),
-				alignment: .leading,
-				spacing: metrics.spacing
-			) {
-				ForEach(rows) { row in
-					content(row)
-				}
-			}
-			.frame(maxWidth: metrics.contentWidth, alignment: .leading)
-		} else {
-			ForEach(rows) { row in
-				content(row)
-			}
-		}
-	}
-
-	private var widthClass: AdaptiveWidthClass {
-		#if os(iOS)
-			if sizeClass == .compact { return .compact }
-			if sizeClass == .regular { return .regular }
-		#endif
-		return .regular
 	}
 
 	private func row(for server: McpServerStatus, subAgent: SubAgentRef?) -> some View {
@@ -357,9 +306,9 @@ private struct McpServerStatusRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack(alignment: .top, spacing: HareSpacing.sm) {
+		AIWrappingRow(alignment: .top, spacing: HareSpacing.sm) {
 			VStack(alignment: .leading, spacing: 2) {
-				HStack(spacing: HareSpacing.xs) {
+				AIWrappingRow(spacing: HareSpacing.xs) {
 					Image(systemName: statusSymbol)
 						.font(HareTypography.caption)
 						.foregroundStyle(statusTint)
@@ -417,7 +366,7 @@ private struct McpServerStatusRow: View, Equatable {
 				.accessibilityIdentifier(identifier("retry"))
 		case .connected, .ready:
 			if subAgentID == nil {
-				HStack(spacing: HareSpacing.xs) {
+				AIWrappingRow(spacing: HareSpacing.xs) {
 					Button("Restart", action: onReconnect)
 						.disabled(isAnyBusy)
 						.accessibilityLabel("Restart \(accessibleName)")

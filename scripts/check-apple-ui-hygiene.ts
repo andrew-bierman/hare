@@ -1,20 +1,24 @@
 #!/usr/bin/env bun
 /**
- * Anti-regression hygiene check for `apps/apple/Hare` SwiftUI views.
+ * Anti-regression hygiene check for Hare's SwiftUI views (`apps/apple/Hare` and HareUI).
  *
  * Fails on any NEW:
  *   1. `colorLiteral`: `Color(red:` hardcoded RGB literals (use `HareColors` instead).
  *   2. `fixedTextWidth`: `.frame(width:` on text containers (`Text`, `TextField`, `TextEditor`, `Label`, `Button`).
  *   3. `forceUnwrapLayout`: force-unwrapped layout constants (`CGFloat(...)!`, `LayoutMetrics.*!`, etc.).
+ *   4. `handMadeSurface`: a hand-painted background, border, shadow, material or glass. Use `List`, `Form`,
+ *      `GroupBox`, a system button style or a library component instead.
+ *   5. `collapsedSection`: an `Equatable` view whose body is a `Section`. `.equatable()` turns it into one list row.
  *
- * Uses a shrink-only baseline (`docs/apple-ui-hygiene-baseline.json`) for pre-polish files so
- * subsequent screen PRs ratchet violations down to zero.
+ * `docs/apple-ui-hygiene-baseline.json` is the allow-list: the few places that need one, counted per file.
+ * It only shrinks.
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const DEFAULT_APPLE_DIR = 'apps/apple/Hare'
+const HARE_UI_DIR = 'apps/apple/HareKit/Sources/HareUI'
 const DEFAULT_BASELINE_PATH = 'docs/apple-ui-hygiene-baseline.json'
 
 export type HygieneRule =
@@ -23,6 +27,8 @@ export type HygieneRule =
 	| 'forceUnwrapLayout'
 	| 'fixedTaskSleep'
 	| 'redundantCheckmarkButton'
+	| 'handMadeSurface'
+	| 'collapsedSection'
 
 export type FileViolationCounts = Partial<Record<HygieneRule, number>>
 
@@ -46,6 +52,12 @@ const FIXED_TASK_SLEEP_RE = /\bTask\.sleep\s*\(/
 const REDUNDANT_CHECKMARK_BUTTON_RE =
 	/\bButton\(\s*"(?:Save|Create|Join|Done)"\s*,\s*systemImage:\s*"checkmark"/
 
+const HAND_MADE_SURFACE_RE =
+	/\.(?:background|listRowBackground)(?:\((?!\s*(?:(?:nil|Color\.clear|\.clear|\.background)\s*\)|\.background,\s*ignoresSafeAreaEdges\b))|\s*\{)|\.(?:stroke|strokeBorder|border|shadow|glassEffect|hareGlassSurface|liquidGlassSurface)\(|\bColor\(\s*hex\s*:/
+
+const COLLAPSED_SECTION_RE =
+	/struct \w+[^{\n]*\b(?:View, Equatable|Equatable, View)\b[^{\n]*\{(?:(?!\bstruct )[\s\S])*?var body: some View \{\s*(?:(?:let|if) [^\n]*\n\s*)*Section\b/g
+
 export function listSwiftFiles(dir: string, prefix = ''): string[] {
 	if (!existsSync(dir)) return []
 	const out: string[] = []
@@ -68,6 +80,7 @@ export function scanSwiftSource(source: string): FileViolationCounts {
 	let forceUnwrapLayout = 0
 	let fixedTaskSleep = 0
 	let redundantCheckmarkButton = 0
+	let handMadeSurface = 0
 
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i] ?? ''
@@ -82,6 +95,9 @@ export function scanSwiftSource(source: string): FileViolationCounts {
 		}
 		if (FIXED_TASK_SLEEP_RE.test(line)) {
 			fixedTaskSleep++
+		}
+		if (HAND_MADE_SURFACE_RE.test(line)) {
+			handMadeSurface++
 		}
 		if (REDUNDANT_CHECKMARK_BUTTON_RE.test(line)) {
 			redundantCheckmarkButton++
@@ -101,6 +117,9 @@ export function scanSwiftSource(source: string): FileViolationCounts {
 	if (forceUnwrapLayout > 0) counts.forceUnwrapLayout = forceUnwrapLayout
 	if (fixedTaskSleep > 0) counts.fixedTaskSleep = fixedTaskSleep
 	if (redundantCheckmarkButton > 0) counts.redundantCheckmarkButton = redundantCheckmarkButton
+	if (handMadeSurface > 0) counts.handMadeSurface = handMadeSurface
+	const collapsedSection = (source.match(COLLAPSED_SECTION_RE) ?? []).length
+	if (collapsedSection > 0) counts.collapsedSection = collapsedSection
 	return counts
 }
 
@@ -139,7 +158,14 @@ export function checkAppleUiHygiene(options?: {
 		}
 	}
 
-	const files = listSwiftFiles(appleDir)
+	const hareUIDir = path.resolve(root, HARE_UI_DIR)
+	const files = [
+		...listSwiftFiles(appleDir).map((rel) => ({ rel, full: path.join(appleDir, rel) })),
+		...listSwiftFiles(hareUIDir, 'HareUI').map((rel) => ({
+			rel,
+			full: path.join(path.dirname(hareUIDir), rel),
+		})),
+	]
 	const counts: Record<string, FileViolationCounts> = {}
 	const rules: HygieneRule[] = [
 		'colorLiteral',
@@ -147,10 +173,12 @@ export function checkAppleUiHygiene(options?: {
 		'forceUnwrapLayout',
 		'fixedTaskSleep',
 		'redundantCheckmarkButton',
+		'handMadeSurface',
+		'collapsedSection',
 	]
 
-	for (const rel of files) {
-		const source = readFileSync(path.join(appleDir, rel), 'utf8')
+	for (const { rel, full } of files) {
+		const source = readFileSync(full, 'utf8')
 		const fileCounts = scanSwiftSource(source)
 		if (Object.keys(fileCounts).length > 0) {
 			counts[rel] = fileCounts
@@ -161,7 +189,7 @@ export function checkAppleUiHygiene(options?: {
 			const maxAllowed = allowed[rule] ?? 0
 			if (actual > maxAllowed) {
 				errors.push(
-					`${rel}: ${rule} increased (${actual} > baseline ${maxAllowed}). Use HareUI tokens/components instead.`,
+					`${rel}: ${rule} increased (${actual} > baseline ${maxAllowed}). Use a system or library component instead.`,
 				)
 			}
 		}

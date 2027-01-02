@@ -1,3 +1,4 @@
+import AIElementsSwift
 import HareKit
 import HareUI
 import SwiftUI
@@ -143,7 +144,7 @@ struct MembersView: View {
 				}
 				.formStyle(.grouped)
 				.searchable(text: $searchQuery, prompt: "Search members or invites")
-				.readableListWidth()
+				.readableListWidth(isScreen: true)
 			} else if let error = model.membersError {
 				ContentUnavailableView {
 					Label("Couldn't Load Members", systemImage: "person.3")
@@ -158,30 +159,13 @@ struct MembersView: View {
 				.frame(maxWidth: .infinity)
 			} else {
 				HareSkeletonPlaceholder(isLoading: true) {
-					VStack(alignment: .leading, spacing: HareSpacing.md) {
-						HareCard {
-							VStack(alignment: .leading, spacing: HareSpacing.sm) {
-								Text("Organization Owner")
-									.font(HareTypography.headline)
-								Text("owner@example.com")
-									.font(HareTypography.caption)
-							}
-							.frame(maxWidth: .infinity, alignment: .leading)
-						}
-						HareCard {
-							VStack(alignment: .leading, spacing: HareSpacing.sm) {
-								Text("Team Member")
-									.font(HareTypography.headline)
-								Text("member@example.com")
-									.font(HareTypography.caption)
-							}
-							.frame(maxWidth: .infinity, alignment: .leading)
-						}
+					Form {
+						HareListRow(title: "Organization Owner", subtitle: "owner@example.com")
+						HareListRow(title: "Team Member", subtitle: "member@example.com")
 					}
-					.padding(HareSpacing.lg)
-					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+					.formStyle(.grouped)
+					.readableListWidth(isScreen: true)
 				}
-				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 				.accessibilityLabel("Loading members")
 			}
 		}
@@ -406,7 +390,7 @@ private struct MemberRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack(alignment: .center, spacing: HareSpacing.sm) {
+		AIWrappingRow(spacing: HareSpacing.sm) {
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text(person)
 				Text(member.email)
@@ -447,6 +431,7 @@ private struct MemberRow: View, Equatable {
 				} label: {
 					Image(systemName: "ellipsis.circle")
 				}
+				.menuIndicator(.hidden)
 				.accessibilityLabel("Actions for \(person)")
 				.accessibilityIdentifier("memberActions-\(member.id)")
 			}
@@ -473,7 +458,7 @@ private struct InviteRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack {
+		AIWrappingRow {
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text("Invite link (\(invite.role.memberLabel))")
 				Text("Expires \(HareISO8601.shortDate(fromISO: invite.expiresAt))")

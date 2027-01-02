@@ -1,3 +1,4 @@
+import AIElementsSwift
 import SwiftUI
 
 /// Semantic tone for status badges.
@@ -16,73 +17,6 @@ public enum HareBadgeTone: Equatable, Sendable {
 		case .warning: return HareColors.warning
 		case .error: return HareColors.error
 		}
-	}
-
-	public var backgroundColor: Color {
-		foregroundColor.opacity(0.14)
-	}
-}
-
-/// Primary prominent action button style.
-public struct HarePrimaryButtonStyle: ButtonStyle {
-	@Environment(\.isEnabled) private var isEnabled
-
-	public init() {}
-
-	public func makeBody(configuration: Configuration) -> some View {
-		configuration.label
-			.font(HareTypography.headline)
-			.padding(.horizontal, HareSpacing.lg)
-			.padding(.vertical, HareSpacing.sm)
-			.frame(minHeight: 40)
-			.foregroundStyle(.white)
-			.background(
-				HareColors.accent.opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1.0) : 0.4),
-				in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-			)
-	}
-}
-
-/// Secondary bordered/tinted action button style.
-public struct HareSecondaryButtonStyle: ButtonStyle {
-	@Environment(\.isEnabled) private var isEnabled
-
-	public init() {}
-
-	public func makeBody(configuration: Configuration) -> some View {
-		configuration.label
-			.font(HareTypography.subheadline.weight(.medium))
-			.padding(.horizontal, HareSpacing.md)
-			.padding(.vertical, HareSpacing.sm)
-			.frame(minHeight: 36)
-			.foregroundStyle(isEnabled ? HareColors.label : HareColors.tertiaryLabel)
-			.background(
-				HareColors.secondaryBackground.opacity(configuration.isPressed ? 0.7 : 1.0),
-				in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-			)
-	}
-}
-
-/// Padded container card using `HareSpacing` and `hareSurface`.
-public struct HareCard<Content: View>: View {
-	private let tone: HareSurfaceTone
-	private let padding: CGFloat
-	private let content: Content
-
-	public init(
-		tone: HareSurfaceTone = .regular,
-		padding: CGFloat = HareSpacing.lg,
-		@ViewBuilder content: () -> Content
-	) {
-		self.tone = tone
-		self.padding = padding
-		self.content = content()
-	}
-
-	public var body: some View {
-		content
-			.padding(padding)
-			.hareSurface(tone, cornerRadius: HareRadius.lg)
 	}
 }
 
@@ -117,41 +51,6 @@ public struct HareBadge: View, Equatable {
 	}
 }
 
-/// Consistent section header with optional subtitle and trailing action.
-public struct HareSectionHeader<Accessory: View>: View {
-	private let title: String
-	private let subtitle: String?
-	private let accessory: Accessory
-
-	public init(
-		_ title: String,
-		subtitle: String? = nil,
-		@ViewBuilder accessory: () -> Accessory = { EmptyView() }
-	) {
-		self.title = title
-		self.subtitle = subtitle
-		self.accessory = accessory()
-	}
-
-	public var body: some View {
-		HStack(alignment: .firstTextBaseline, spacing: HareSpacing.sm) {
-			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-				Text(title)
-					.font(HareTypography.headline)
-					.foregroundStyle(HareColors.label)
-					.accessibilityAddTraits(.isHeader)
-				if let subtitle, !subtitle.isEmpty {
-					Text(subtitle)
-						.font(HareTypography.caption)
-						.foregroundStyle(HareColors.secondaryLabel)
-				}
-			}
-			Spacer(minLength: HareSpacing.sm)
-			accessory
-		}
-	}
-}
-
 /// Dynamic-Type-friendly list row with optional leading/trailing slots and no fixed text widths.
 public struct HareListRow<Leading: View, Trailing: View>: View {
 	private let title: String
@@ -172,7 +71,7 @@ public struct HareListRow<Leading: View, Trailing: View>: View {
 	}
 
 	public var body: some View {
-		HStack(alignment: .center, spacing: HareSpacing.md) {
+		AIWrappingRow(spacing: HareSpacing.md) {
 			leading
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text(title)

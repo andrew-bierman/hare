@@ -1,3 +1,4 @@
+import AIElementsSwift
 import Charts
 import HareKit
 import HareUI
@@ -33,7 +34,6 @@ struct UsageView: View {
 						turnsToday: model.dailySpend?.turnsToday,
 						onChangeTimezone: { showsTimezonePicker = true }
 					)
-					.equatable()
 
 					if !summary.todayByAgent.isEmpty {
 						Section("Today by Agent") {
@@ -76,14 +76,12 @@ struct UsageView: View {
 						let byokCount = ledger.items.reduce(0) { $0 + ($1.credential == "byok" ? 1 : 0) }
 						if byokCount > 0 {
 							ByokUsageSection(byokCount: byokCount)
-								.equatable()
 						}
 						LedgerSection(ledger: ledger)
-							.equatable()
 					}
 				}
 				.formStyle(.grouped)
-				.readableListWidth()
+				.readableListWidth(isScreen: true)
 			} else if let error = model.usageError {
 				ContentUnavailableView {
 					Label("Couldn't Load Usage", systemImage: "chart.bar")
@@ -98,30 +96,13 @@ struct UsageView: View {
 				.frame(maxWidth: .infinity)
 			} else {
 				HareSkeletonPlaceholder(isLoading: true) {
-					VStack(alignment: .leading, spacing: HareSpacing.md) {
-						HareCard {
-							VStack(alignment: .leading, spacing: HareSpacing.sm) {
-								Text("Overview")
-									.font(HareTypography.headline)
-								Text("Balance · Today's Spend · Daily Cap")
-									.font(HareTypography.caption)
-							}
-							.frame(maxWidth: .infinity, alignment: .leading)
-						}
-						HareCard {
-							VStack(alignment: .leading, spacing: HareSpacing.sm) {
-								Text("Provider Keys")
-									.font(HareTypography.headline)
-								Text("OpenAI · Anthropic")
-									.font(HareTypography.caption)
-							}
-							.frame(maxWidth: .infinity, alignment: .leading)
-						}
+					Form {
+						HareListRow(title: "Overview", subtitle: "Balance · Today's Spend · Daily Cap")
+						HareListRow(title: "Provider Keys", subtitle: "OpenAI · Anthropic")
 					}
-					.padding(HareSpacing.lg)
-					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+					.formStyle(.grouped)
+					.readableListWidth(isScreen: true)
 				}
-				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 				.accessibilityLabel("Loading usage")
 			}
 		}
@@ -226,14 +207,10 @@ struct UsageView: View {
 	}
 }
 
-private struct OverviewSection: View, Equatable {
+private struct OverviewSection: View {
 	let summary: UsageSummary
 	let turnsToday: Int?
 	let onChangeTimezone: () -> Void
-
-	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.summary == rhs.summary && lhs.turnsToday == rhs.turnsToday
-	}
 
 	var body: some View {
 		Section("Overview") {
@@ -263,10 +240,11 @@ private struct OverviewSection: View, Equatable {
 			LabeledContent("Voice", value: summary.voiceEnabled ? "Enabled" : "Disabled by admin")
 			LabeledContent("Mode", value: summary.mode == .hosted ? "Hosted" : "Self-hosted")
 			if summary.canManageTimezone {
-				Button(action: onChangeTimezone) {
-					LabeledContent("Spend-Day Timezone", value: summary.timezone)
+				LabeledContent("Spend-Day Timezone") {
+					Button(summary.timezone, action: onChangeTimezone)
+						.accessibilityLabel("Spend-day timezone, \(summary.timezone)")
+						.accessibilityIdentifier("changeTimezoneButton")
 				}
-				.accessibilityIdentifier("changeTimezoneButton")
 			} else {
 				LabeledContent("Spend-Day Timezone", value: summary.timezone)
 			}
@@ -290,7 +268,7 @@ private struct DailyCapProgressRow: View, Equatable {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.xs) {
-			HStack(spacing: HareSpacing.sm) {
+			AIWrappingRow(spacing: HareSpacing.sm) {
 				Text(detailLabel)
 					.font(HareTypography.caption)
 					.foregroundStyle(status.isOverCap ? HareColors.error : HareColors.secondaryLabel)
@@ -427,7 +405,7 @@ private struct DailySpendChart: View, Equatable {
 					.annotation(
 						position: .top,
 						spacing: HareSpacing.xs,
-						overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
+						overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))
 					) {
 						VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 							Text(selectedBar.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
@@ -436,10 +414,7 @@ private struct DailySpendChart: View, Equatable {
 								.font(HareTypography.caption2.monospacedDigit())
 								.foregroundStyle(HareColors.secondaryLabel)
 						}
-						.padding(.horizontal, HareSpacing.sm)
-						.padding(.vertical, HareSpacing.xs)
-						.hareGlassSurface(cornerRadius: HareRadius.sm)
-						.accessibilityHidden(true)
+						.chartCallout()
 					}
 			}
 		}
@@ -543,9 +518,9 @@ private struct ProviderKeyRow: View, Equatable {
 	}
 
 	var body: some View {
-		HStack {
+		AIWrappingRow {
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-				HStack(spacing: HareSpacing.xs) {
+				AIWrappingRow(spacing: HareSpacing.xs) {
 					Text(key.provider)
 						.fontWeight(.medium)
 					Text("•••• \(key.last4)")
@@ -603,12 +578,8 @@ private struct ProviderKeyRow: View, Equatable {
 	}
 }
 
-private struct ByokUsageSection: View, Equatable {
+private struct ByokUsageSection: View {
 	let byokCount: Int
-
-	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.byokCount == rhs.byokCount
-	}
 
 	var body: some View {
 		Section {
@@ -623,12 +594,8 @@ private struct ByokUsageSection: View, Equatable {
 	}
 }
 
-private struct LedgerSection: View, Equatable {
+private struct LedgerSection: View {
 	let ledger: LedgerEntriesResponse
-
-	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.ledger == rhs.ledger
-	}
 
 	var body: some View {
 		Section("Ledger") {
@@ -679,7 +646,6 @@ private struct LedgerEntryRow: View, Equatable {
 				Text(subtitle)
 					.font(.caption)
 					.foregroundStyle(.secondary)
-					.lineLimit(1)
 			}
 		}
 	}

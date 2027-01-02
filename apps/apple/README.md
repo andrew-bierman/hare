@@ -40,11 +40,9 @@ screen bounds. On iOS, `AppTabView` uses `TabView` with `.sidebarAdaptable` so c
 and Account tabs while iPad and a wide or unfolded Duo show a sidebar that also lists Members and Usage. Home and
 Agents each own a `NavigationStack` that pushes the chat; the Mac uses `AppSplitView`.
 
-`HareKit`'s `AdaptiveLayoutMetrics` / `makeLayoutMetrics(width:widthClass:isAccessibilitySize:)` holds the shared
-layout math, with unit tests in `HareKit/Tests/HareKitTests/AdaptiveLayoutMetricsTests.swift`. Long lists, forms
+`HareKit`'s `AdaptiveLayoutMetrics` holds the readable measure. Long lists, forms
 and sign-in content (Home, Agents, Account, Members/Usage, Sign-in, agent settings and Memory) cap their readable
-measure at 700pt and center on wide screens; `ConnectedAppsView` reflows its server rows into a two-column,
-row-major grid once two readable columns and their gutter fit (280pt minimum per row, leaving room for list insets). Compact width and accessibility Dynamic Type sizes
+measure at 700pt and center on wide screens. Compact width and accessibility Dynamic Type sizes
 always stay in one column, and controls remain reachable on compact iPhones. Safe areas around folds and camera
 regions are left to the system containers and directional safe areas rather than measured and re-applied.
 

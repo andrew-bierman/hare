@@ -1,3 +1,4 @@
+import AIElementsSwift
 import HareKit
 import HareUI
 import SwiftUI
@@ -18,7 +19,7 @@ struct BackgroundRunRow: View, Equatable {
 	var body: some View {
 		GroupBox {
 			VStack(alignment: .leading, spacing: HareSpacing.xs) {
-				HStack(spacing: HareSpacing.sm) {
+				AIWrappingRow(spacing: HareSpacing.sm) {
 					if run.status == .running {
 						ProgressView().controlSize(.small)
 					} else {
@@ -148,7 +149,7 @@ struct SubAgentRow: View, Equatable {
 	var body: some View {
 		GroupBox {
 			VStack(alignment: .leading, spacing: HareSpacing.xs) {
-				HStack(spacing: HareSpacing.sm) {
+				AIWrappingRow(spacing: HareSpacing.sm) {
 					Image(systemName: icon)
 						.foregroundStyle(badgeTone.foregroundColor)
 						.accessibilityHidden(true)

@@ -109,13 +109,17 @@ private struct GitHubSignInButton: View {
 		Button(action: action) {
 			HStack(spacing: HareSpacing.sm) {
 				GitHubMarkIcon()
-				Text("Sign In with GitHub")
+				Text("Sign in with GitHub")
 					.font(HareTypography.headline)
+					// Apple's button above shrinks its label the same way.
+					.lineLimit(1)
+					.minimumScaleFactor(0.5)
 			}
+			.padding(.horizontal, HareSpacing.sm)
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
 		}
 		.buttonStyle(GitHubSignInButtonStyle())
-		.accessibilityLabel("Sign In with GitHub")
+		.accessibilityLabel("Sign in with GitHub")
 		.accessibilityHint("Opens GitHub authentication in a browser sheet")
 	}
 }

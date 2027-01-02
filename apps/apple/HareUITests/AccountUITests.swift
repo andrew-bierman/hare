@@ -28,7 +28,7 @@ final class AccountUITests: XCTestCase {
 		askToDeleteAccount(in: app).buttons["Delete Account"].tap()
 
 		XCTAssertTrue(
-			app.buttons["Sign In with GitHub"].waitForExistence(timeout: 10),
+			app.buttons["Sign in with GitHub"].waitForExistence(timeout: 10),
 			"Deleting the account should return to the sign-in screen")
 		XCTAssertFalse(app.navigationBars["Account"].exists, "The Account screen should be gone")
 	}

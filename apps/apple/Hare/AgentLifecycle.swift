@@ -115,6 +115,8 @@ struct AgentListItemRow: View {
 	@Binding var settings: Agent?
 	@Binding var action: AgentAction?
 	@Environment(AppModel.self) private var model
+	/// Keeps the button clear of the row's own chevron, which grows with the text.
+	@ScaledMetric(relativeTo: .body) private var chevronRoom = HareSpacing.sm
 
 	var body: some View {
 		let paused = agent.status == .suspended
@@ -123,7 +125,7 @@ struct AgentListItemRow: View {
 				.equatable()
 				.frame(maxWidth: .infinity, alignment: .leading)
 				// Room for the button laid over the row.
-				.padding(.trailing, 44)
+				.padding(.trailing, 44 + chevronRoom)
 		}
 		.accessibilityLabel(agent.name)
 		.accessibilityValue(agent.modelId ?? "No version yet")
@@ -131,6 +133,8 @@ struct AgentListItemRow: View {
 			AgentMoreButton(name: agent.name) {
 				AgentMenuItems(agent: agent, settings: $settings, action: $action)
 			}
+			.hareIconControlTextSize()
+			.padding(.trailing, chevronRoom)
 		}
 		.swipeActions(edge: .trailing, allowsFullSwipe: false) {
 			if model.canManageAgents {

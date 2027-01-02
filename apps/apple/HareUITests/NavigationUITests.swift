@@ -163,7 +163,7 @@ final class NavigationUITests: XCTestCase {
 		scrollToAndTap(signOut, in: app)
 
 		XCTAssertTrue(
-			app.buttons["Sign In with GitHub"].waitForExistence(timeout: 10),
+			app.buttons["Sign in with GitHub"].waitForExistence(timeout: 10),
 			"Signing out should return RootView to the sign-in screen")
 		XCTAssertTrue(app.staticTexts["Sign in to chat with your organization's agents."].exists)
 		XCTAssertTrue(
