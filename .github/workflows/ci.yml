@@ -4,27 +4,13 @@ on:
 permissions:
   contents: read
 jobs:
-  main:
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-      - working-directory: apps/apple
-        run: |
-          git log -1 --format='%H %s'
-          swift test --package-path HareKit 2>&1 | grep -E "recorded an issue|Test run with|error:|Executed" ; s=${PIPESTATUS[0]}
-          swift test --package-path HareSettingsKit 2>&1 | grep -E "recorded an issue|Test run with|error:|Executed"; t=${PIPESTATUS[0]}
-          xcodebuild build -quiet -project Hare.xcodeproj -scheme Hare -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DD" CODE_SIGNING_ALLOWED=NO || exit 1
-          xcodebuild build -quiet -project Hare.xcodeproj -scheme Hare -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath "$RUNNER_TEMP/DDmac" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS= || exit 1
-          echo "HareKit=$s HareSettingsKit=$t, iOS and Mac builds passed"
-          [[ $s == 0 && $t == 0 ]]
   kit:
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 1d96217d020d61f685b43b00458ac77d81bcdd61
       - working-directory: apps/apple
         run: |
           git log -1 --format='%H %s'
@@ -37,7 +23,7 @@ jobs:
   iphone:
     runs-on: macos-latest
     timeout-minutes: 60
-    needs: [main]
+    needs: [kit]
     if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +39,7 @@ jobs:
   ipad:
     runs-on: macos-latest
     timeout-minutes: 60
-    needs: [kit]
+    needs: [iphone]
     if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +55,7 @@ jobs:
   mac:
     runs-on: macos-latest
     timeout-minutes: 60
-    needs: [iphone]
+    needs: [ipad]
     if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v4
@@ -82,3 +68,21 @@ jobs:
           name: pictures-mac
           path: ${{ runner.temp }}/pictures
           retention-days: 7
+  main:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    needs: [mac]
+    if: ${{ !cancelled() }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fcbd0cf0cd19bc2d4a41ff466303ae4492dfd23b
+      - working-directory: apps/apple
+        run: |
+          git log -1 --format='%H %s'
+          swift test --package-path HareKit 2>&1 | grep -E "recorded an issue|Test run with|error:|Executed" ; s=${PIPESTATUS[0]}
+          swift test --package-path HareSettingsKit 2>&1 | grep -E "recorded an issue|Test run with|error:|Executed"; t=${PIPESTATUS[0]}
+          xcodebuild build -quiet -project Hare.xcodeproj -scheme Hare -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DD" CODE_SIGNING_ALLOWED=NO || exit 1
+          xcodebuild build -quiet -project Hare.xcodeproj -scheme Hare -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath "$RUNNER_TEMP/DDmac" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS= || exit 1
+          echo "HareKit=$s HareSettingsKit=$t, iOS and Mac builds passed"
+          [[ $s == 0 && $t == 0 ]]
