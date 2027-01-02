@@ -886,8 +886,8 @@ describe('HareChat', () => {
 	})
 
 	/** Makes every reminder row due, then lets the scheduler run as its alarm would. */
-	const comeDue = (stub: Awaited<ReturnType<typeof agent>>, secondsAgo: number) =>
-		runInDurableObject(stub, async (instance, state) => {
+	const comeDue = async (agentId: string, secondsAgo: number) =>
+		runInDurableObject(await agent(agentId), async (instance, state) => {
 			state.storage.sql.exec(
 				"UPDATE cf_agents_jobs SET time = ? WHERE fn = 'runReminder'",
 				Date.now() - secondsAgo * 1000,
@@ -901,8 +901,8 @@ describe('HareChat', () => {
 			await ask(agentId, `${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({ name, input })}`),
 		) as T
 
-	const remindersOf = async (stub: Awaited<ReturnType<typeof agent>>) =>
-		(await runInDurableObject(stub, (instance) => instance.listSchedules())).filter(
+	const remindersOf = async (agentId: string) =>
+		(await runInDurableObject(await agent(agentId), (instance) => instance.listSchedules())).filter(
 			(s) => s.callback === 'runReminder',
 		)
 
@@ -928,11 +928,13 @@ describe('HareChat', () => {
 	it('keeps a recurring reminder firing', async () => {
 		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
 		await reminderTool(agentId, 'schedule_reminder', daily('Check deploys'))
-		const stub = await agent(agentId)
 
 		for (const [index, secondsAgo] of [30, 20, 10].entries()) {
-			await comeDue(stub, secondsAgo)
-			expect(await remindersOf(stub), `armed again after firing ${index + 1} times`).toHaveLength(1)
+			await comeDue(agentId, secondsAgo)
+			expect(
+				await remindersOf(agentId),
+				`armed again after firing ${index + 1} times`,
+			).toHaveLength(1)
 			await vi.waitFor(async () =>
 				expect(await firedTurns(agentId, 'Check deploys')).toBe(index + 1),
 			)
@@ -942,19 +944,18 @@ describe('HareChat', () => {
 	it('stops a cancelled recurring reminder, and runs only what replaced an edited one', async () => {
 		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
 		await reminderTool(agentId, 'schedule_reminder', daily('Check deploys'))
-		const stub = await agent(agentId)
-		await comeDue(stub, 30)
+		await comeDue(agentId, 30)
 		await vi.waitFor(async () => expect(await firedTurns(agentId, 'Check deploys')).toBe(1))
 
 		// There is no edit tool: a reminder is changed by cancelling the row now armed and setting another.
-		const [armed] = await remindersOf(stub)
+		const [armed] = await remindersOf(agentId)
 		expect(await reminderTool(agentId, 'cancel_reminder', { id: armed?.id })).toEqual({
 			cancelled: true,
 		})
-		expect(await remindersOf(stub)).toHaveLength(0)
+		expect(await remindersOf(agentId)).toHaveLength(0)
 		await reminderTool(agentId, 'schedule_reminder', daily('Check the backups'))
-		await comeDue(stub, 20)
-		await comeDue(stub, 10)
+		await comeDue(agentId, 20)
+		await comeDue(agentId, 10)
 
 		await vi.waitFor(async () => expect(await firedTurns(agentId, 'Check the backups')).toBe(2))
 		expect(await firedTurns(agentId, 'Check deploys')).toBe(1)
@@ -964,14 +965,14 @@ describe('HareChat', () => {
 		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
 		await reminderTool(agentId, 'schedule_reminder', daily('Check deploys'))
 		const stub = await agent(agentId)
-		const [due] = await remindersOf(stub)
+		const [due] = await remindersOf(agentId)
 		if (!due) throw new Error('no reminder armed')
 
 		// The row that fired is still there when a callback is retried.
 		await stub.runReminder(due.payload as never, due as never)
 		await stub.runReminder(due.payload as never, due as never)
 
-		expect((await remindersOf(stub)).filter((s) => s.id !== due.id)).toHaveLength(1)
+		expect((await remindersOf(agentId)).filter((s) => s.id !== due.id)).toHaveLength(1)
 		// Turns run in order, so by the time this one answers both submissions would have run.
 		await ask(agentId, 'hello')
 		expect(await firedTurns(agentId, 'Check deploys')).toBe(1)
