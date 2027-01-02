@@ -441,6 +441,9 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 	const auth = betterAuth({
 		appName: 'Hare',
 		basePath: AUTH_BASE_PATH,
+		// An account is deleted only by `deleteAccount`: the admin route would remove the user's own rows and
+		// leave their organizations, chats and Apple access behind.
+		disabledPaths: ['/admin/remove-user'],
 		baseURL,
 		secret,
 		trustedOrigins: baseURL ? [baseURL] : [],
