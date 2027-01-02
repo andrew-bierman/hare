@@ -70,6 +70,7 @@ struct ChatToolRow: View, Equatable {
 			if tool.needsApproval {
 				Text("\(UIPart.toolHeading(tool.name)) needs your approval to run.")
 					.font(HareTypography.callout)
+				FullToolName(name: tool.name)
 				ApprovalButtons(subject: "this tool call", decide: answer)
 					.disabled(answered || session?.status != .connected)
 			} else if let codeRun = tool.codeRun, codeRun.status == .paused {
@@ -101,6 +102,20 @@ struct ChatToolRow: View, Equatable {
 		Task {
 			// Offer the buttons again when the answer didn't go out.
 			if await session?.answerApproval(tool, approved: approved) != true { answered = false }
+		}
+	}
+}
+
+/// A connected app's tool by its full name: two apps can offer tools with the same short one.
+private struct FullToolName: View {
+	let name: String
+
+	var body: some View {
+		if UIPart.isConnectedAppTool(name) {
+			Text("Full name: \(name)")
+				.font(HareTypography.caption)
+				.foregroundStyle(.secondary)
+				.textSelection(.enabled)
 		}
 	}
 }
@@ -144,6 +159,7 @@ struct PausedCodeRunView: View {
 			if let action {
 				Text("Allow this code to run \(UIPart.toolTitle(action.method))?")
 					.font(HareTypography.callout.weight(.medium))
+				FullToolName(name: action.method)
 				HareAIToolInput(text: (action.args ?? .object([:])).prettyString)
 				if let decisionError {
 					HareInlineErrorView(decisionError)
