@@ -788,7 +788,59 @@ describe('what deleting an account leaves', () => {
 		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
 		expect(await countFor(agents, eq(agents.id, agentId))).toBe(0)
 		expect(await countFor(agentVersions, eq(agentVersions.agentId, agentId))).toBe(0)
+		expect(await countFor(agentWebhookEndpoints, eq(agentWebhookEndpoints.agentId, agentId))).toBe(
+			0,
+		)
+		expect(await countFor(agentSkills, eq(agentSkills.agentId, agentId))).toBe(0)
+		expect(await countFor(agentMcpServerSecrets, eq(agentMcpServerSecrets.agentId, agentId))).toBe(
+			0,
+		)
 		expect(destroyed).toContain(`${agentId}.${u.id}`)
+	})
+
+	it("keeps a shared organization's archived agent, and destroys the leaver's thread with it", async () => {
+		const u = await seedUser('Archive Leaver')
+		const staying = await seedUser('Archive Stayer')
+		const shared = await seedOrg('Shared', staying.id)
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: shared,
+			userId: u.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		const agentId = await seedFullAgent(shared, staying.id)
+		const theirs = await listIsolated(shared, agentId, u.id)
+		const others = await listIsolated(shared, agentId, staying.id)
+		await db.update(agents).set({ archivedAt: NOW() }).where(eq(agents.id, agentId))
+
+		destroyed.length = 0
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+
+		expect(await countFor(agents, eq(agents.id, agentId))).toBe(1)
+		expect(destroyed).toContain(theirs)
+		expect(destroyed).not.toContain(others)
+	})
+
+	it('refuses an archived agent as closing once its organization is', async () => {
+		const u = await seedUser('Closing Archiver')
+		const staying = await seedUser('Other Archiver')
+		const own = await seedOrg('Personal', u.id)
+		const shared = await seedOrg('Shared', staying.id)
+		const mine = await seedFullAgent(own, u.id)
+		const theirs = await seedFullAgent(shared, staying.id)
+		await db
+			.update(agents)
+			.set({ archivedAt: NOW() })
+			.where(inArray(agents.id, [mine, theirs]))
+		const gate = (orgId: string, agentId: string) =>
+			evaluateSpendGate(db, { orgId, agentId, agentCapMicroUsd: null, unbilled: true })
+
+		await recordAccountDeletion(db, u.id)
+
+		expect(await gate(own, mine)).toMatchObject({ refusal: { code: 'account_closing' } })
+		expect(await gate(shared, theirs)).toMatchObject({ refusal: { code: 'agent_archived' } })
+		await completeAccountDeletion(db, u.id)
 	})
 
 	it('destroys an agent and an organization made while the account is being deleted', async () => {
