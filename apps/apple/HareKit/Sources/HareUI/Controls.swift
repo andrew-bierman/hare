@@ -86,7 +86,7 @@ public struct HareCard<Content: View>: View {
 	}
 }
 
-/// Compact capsule badge for statuses, counts, and capability tags.
+/// Compact coloured label for statuses, counts, and capability tags.
 public struct HareBadge: View, Equatable {
 	private let text: String
 	private let systemImage: String?
@@ -114,9 +114,6 @@ public struct HareBadge: View, Equatable {
 		}
 		.font(HareTypography.caption2.weight(.medium))
 		.foregroundStyle(tone.foregroundColor)
-		.padding(.horizontal, HareSpacing.sm)
-		.padding(.vertical, HareSpacing.xxs)
-		.background(tone.backgroundColor, in: Capsule())
 	}
 }
 
@@ -245,5 +242,63 @@ public struct HareMinimizeButton: View {
 		Button(label, systemImage: "chevron.down", action: action)
 			.labelStyle(.iconOnly)
 			.accessibilityLabel(label)
+	}
+}
+
+public extension View {
+	/// Caps icon-only controls at the first accessibility size, as system bars do, so they never crowd out the
+	/// text beside them or cover the thread. Text itself always follows the full size.
+	func hareIconControlTextSize(upTo limit: DynamicTypeSize = .accessibility1) -> some View {
+		dynamicTypeSize(...limit)
+	}
+
+	/// Fades the content that scrolls under controls floating over its end.
+	@ViewBuilder
+	func hareFadedBottomEdge() -> some View {
+		#if compiler(>=6.2)
+			if #available(iOS 26.0, macOS 26.0, watchOS 26.0, tvOS 26.0, *) {
+				scrollEdgeEffectStyle(.soft, for: .bottom)
+			} else {
+				self
+			}
+		#else
+			self
+		#endif
+	}
+
+	/// Attaches controls that float over the end of a scroll view. On iOS 26 and macOS 26 the system fades the
+	/// content scrolling under them. Large text stays readable through that fade, and the Mac's fade is too
+	/// light, so there the bar is solid.
+	func hareBottomBar(@ViewBuilder content: () -> some View) -> some View {
+		modifier(HareBottomBarModifier(bar: content()))
+	}
+}
+
+private struct HareBottomBarModifier<Bar: View>: ViewModifier {
+	let bar: Bar
+	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+	private var isSolid: Bool {
+		#if os(macOS)
+			true
+		#else
+			dynamicTypeSize.isAccessibilitySize
+		#endif
+	}
+
+	private var filledBar: some View {
+		bar.background(isSolid ? AnyShapeStyle(.background) : AnyShapeStyle(.clear), ignoresSafeAreaEdges: .bottom)
+	}
+
+	func body(content: Content) -> some View {
+		#if compiler(>=6.2)
+			if #available(iOS 26.0, macOS 26.0, watchOS 26.0, tvOS 26.0, *) {
+				content.safeAreaBar(edge: .bottom) { filledBar }
+			} else {
+				content.safeAreaInset(edge: .bottom) { filledBar }
+			}
+		#else
+			content.safeAreaInset(edge: .bottom) { filledBar }
+		#endif
 	}
 }

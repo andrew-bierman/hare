@@ -16,62 +16,62 @@ struct BackgroundRunRow: View, Equatable {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: HareSpacing.xs) {
-			HStack(spacing: HareSpacing.sm) {
-				if run.status == .running {
-					ProgressView().controlSize(.small)
-				} else {
-					Image(systemName: icon)
-						.foregroundStyle(badgeTone.foregroundColor)
-						.accessibilityHidden(true)
-				}
-				Text(UIPart.toolTitle(run.toolName))
-					.font(HareTypography.subheadline.weight(.medium))
-					.lineLimit(1)
-				HareBadge(statusLabel, tone: badgeTone)
-				elapsedLabel
-				Spacer(minLength: HareSpacing.xs)
-				if run.status == .running {
-					Button("Cancel", systemImage: "xmark") {
-						cancelRun()
+		GroupBox {
+			VStack(alignment: .leading, spacing: HareSpacing.xs) {
+				HStack(spacing: HareSpacing.sm) {
+					if run.status == .running {
+						ProgressView().controlSize(.small)
+					} else {
+						Image(systemName: icon)
+							.foregroundStyle(badgeTone.foregroundColor)
+							.accessibilityHidden(true)
 					}
-					.font(HareTypography.caption)
-					.buttonStyle(.bordered)
-					.controlSize(.mini)
-					.disabled(cancelling || session?.status != .connected)
-					.accessibilityHint("Cancels the running \(UIPart.toolTitle(run.toolName)) task")
-				} else if run.summary != nil || run.error != nil {
-					Button(expanded ? "Hide" : "Details") {
-						withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
-							expanded.toggle()
+					Text(UIPart.toolHeading(run.toolName))
+						.font(HareTypography.subheadline.weight(.medium))
+					HareBadge(statusLabel, tone: badgeTone)
+					elapsedLabel
+					Spacer(minLength: HareSpacing.xs)
+					if run.status == .running {
+						Button("Cancel", systemImage: "xmark") {
+							cancelRun()
 						}
+						.font(HareTypography.caption)
+						.buttonStyle(.bordered)
+						.controlSize(.mini)
+						.disabled(cancelling || session?.status != .connected)
+						.accessibilityHint("Cancels the running \(UIPart.toolTitle(run.toolName)) task")
+					} else if run.summary != nil || run.error != nil {
+						Button(expanded ? "Hide" : "Details") {
+							withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
+								expanded.toggle()
+							}
+						}
+						.font(HareTypography.caption)
+						.buttonStyle(.borderless)
+						.accessibilityHint(expanded ? "Hides run details" : "Shows run details")
 					}
-					.font(HareTypography.caption)
-					.buttonStyle(.borderless)
-					.accessibilityHint(expanded ? "Hides run details" : "Shows run details")
 				}
-			}
 
-			if let cancelError {
-				HareInlineErrorView(cancelError)
-			}
+				if let cancelError {
+					HareInlineErrorView(cancelError)
+				}
 
-			if expanded || run.error != nil || run.status == .timedOut {
-				if let error = run.error {
-					HareInlineErrorView(error)
-				} else if run.status == .timedOut {
-					HareInlineErrorView("Timed out after reaching its budget.")
-				}
-				if expanded, let summary = run.summary, !summary.isEmpty {
-					Text(summary)
-						.font(HareTypography.callout)
-						.foregroundStyle(.secondary)
-						.textSelection(.enabled)
+				if expanded || run.error != nil || run.status == .timedOut {
+					if let error = run.error {
+						HareInlineErrorView(error)
+					} else if run.status == .timedOut {
+						HareInlineErrorView("Timed out after reaching its budget.")
+					}
+					if expanded, let summary = run.summary, !summary.isEmpty {
+						Text(summary)
+							.font(HareTypography.callout)
+							.foregroundStyle(.secondary)
+							.textSelection(.enabled)
+					}
 				}
 			}
+			.frame(maxWidth: .infinity, alignment: .leading)
 		}
-		.padding(HareSpacing.sm)
-		.hareSurface(.ultraThin, cornerRadius: HareRadius.sm)
 		.hareSensoryFeedback(.warning, trigger: cancelFeedbackCount)
 	}
 
@@ -146,31 +146,31 @@ struct SubAgentRow: View, Equatable {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: HareSpacing.xs) {
-			HStack(spacing: HareSpacing.sm) {
-				Image(systemName: icon)
-					.foregroundStyle(badgeTone.foregroundColor)
-					.accessibilityHidden(true)
-				Text(run.name)
-					.font(HareTypography.subheadline.weight(.medium))
-					.lineLimit(1)
-				Spacer(minLength: HareSpacing.xs)
-				HareBadge(statusText, tone: badgeTone)
+		GroupBox {
+			VStack(alignment: .leading, spacing: HareSpacing.xs) {
+				HStack(spacing: HareSpacing.sm) {
+					Image(systemName: icon)
+						.foregroundStyle(badgeTone.foregroundColor)
+						.accessibilityHidden(true)
+					Text(run.name)
+						.font(HareTypography.subheadline.weight(.medium))
+					Spacer(minLength: HareSpacing.xs)
+					HareBadge(statusText, tone: badgeTone)
+				}
+				.accessibilityElement(children: .combine)
+				.accessibilityLabel("\(run.name), \(statusText)")
+				if let error = run.error {
+					HareInlineErrorView(error)
+				}
+				if run.status == .completed, let summary = run.summary {
+					Text(summary)
+						.font(HareTypography.callout)
+						.foregroundStyle(.secondary)
+						.textSelection(.enabled)
+				}
 			}
-			.accessibilityElement(children: .combine)
-			.accessibilityLabel("\(run.name), \(statusText)")
-			if let error = run.error {
-				HareInlineErrorView(error)
-			}
-			if run.status == .completed, let summary = run.summary {
-				Text(summary)
-					.font(HareTypography.callout)
-					.foregroundStyle(.secondary)
-					.textSelection(.enabled)
-			}
+			.frame(maxWidth: .infinity, alignment: .leading)
 		}
-		.padding(HareSpacing.sm)
-		.hareSurface(.thin, cornerRadius: HareRadius.sm)
 	}
 
 	private var statusText: String {

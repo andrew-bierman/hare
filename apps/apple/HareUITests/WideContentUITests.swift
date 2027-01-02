@@ -58,6 +58,9 @@ final class WideContentUITests: XCTestCase {
 		XCTAssertTrue(element("chatMoreMenu", in: app).waitForExistence(timeout: 20), "The chat should open")
 		let reply = app.staticTexts["I can post it once you approve."]
 		XCTAssertTrue(reply.waitForExistence(timeout: 10))
+		XCTAssertTrue(
+			app.staticTexts["Full name: tool_slack1_send_message"].waitForExistence(timeout: 5),
+			"An approval should say which connected app's tool runs")
 		#if os(macOS)
 			resizeWindow(of: app)
 		#endif

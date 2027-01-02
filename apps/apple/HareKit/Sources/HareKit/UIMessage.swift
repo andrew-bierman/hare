@@ -260,4 +260,16 @@ public enum UIPart: Hashable, Sendable {
 	public static func toolTitle(_ name: String) -> String {
 		stripToolPrefix(name).replacingOccurrences(of: "_", with: " ")
 	}
+
+	/// Whether the name carries a connected app's `tool_<server id>_` prefix, which `toolTitle` leaves out.
+	public static func isConnectedAppTool(_ name: String) -> Bool {
+		stripToolPrefix(name) != name[...]
+	}
+
+	/// `toolTitle` with a capital, for where it starts a line.
+	public static func toolHeading(_ name: String) -> String {
+		let title = toolTitle(name)
+		guard !title.isEmpty else { return name }
+		return title.prefix(1).uppercased() + title.dropFirst()
+	}
 }

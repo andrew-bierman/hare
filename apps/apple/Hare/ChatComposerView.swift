@@ -15,7 +15,6 @@ struct ChatComposer: View {
 	let aiConsentAcknowledged: Bool
 	@Environment(AppModel.self) private var model
 	@Environment(\.skillAutocompleteAgentID) private var agentID: Agent.ID?
-	@ScaledMetric(relativeTo: .title2) private var composerButtonSize: CGFloat = 32
 	@FocusState private var isFocused: Bool
 	@State private var showsPhotoPicker = false
 	@State private var showsFileImporter = false
@@ -78,23 +77,23 @@ struct ChatComposer: View {
 					Button("Photo Library", systemImage: "photo.on.rectangle") {
 						showsPhotoPicker = true
 					}
+					.labelStyle(.titleAndIcon)
 					Button("Choose Files", systemImage: "doc") {
 						showsFileImporter = true
 					}
+					.labelStyle(.titleAndIcon)
 				} label: {
 					if isImportingAttachments {
-						ProgressView()
-							.controlSize(.small)
-							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
+						ProgressView().controlSize(.small)
 					} else {
-						Image(systemName: "plus.circle.fill")
-							.font(HareTypography.title2)
-							.foregroundStyle(canAttachMore ? Color.secondary : Color.secondary.opacity(0.35))
-							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
+						Label("Attach", systemImage: "plus")
 					}
 				}
-				.menuStyle(.borderlessButton)
+				.menuStyle(.button)
+				.menuIndicator(.hidden)
+				.buttonStyle(.bordered)
 				.fixedSize()
+				.hareIconControlTextSize(upTo: .accessibility3)
 				.disabled(!canAttachMore)
 				.accessibilityLabel("Attach")
 				.accessibilityHint("Attach photos or files")
@@ -148,79 +147,58 @@ struct ChatComposer: View {
 						}
 					}
 
-				HareGlassContainer(spacing: HareSpacing.xs) {
-					HStack(spacing: HareSpacing.xs) {
-						if session.isBusy {
-							Button {
-								stopTrigger += 1
-								Task { await session.stop() }
-							} label: {
-								Image(systemName: "stop.circle.fill")
-									.font(HareTypography.title2)
-									.foregroundStyle(.red)
-									.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
-							}
-							.buttonStyle(.plain)
-							.keyboardShortcut(.escape, modifiers: [])
-							.disabled(session.status != .connected)
-							.accessibilityLabel("Stop")
-							.accessibilityHint("Stops the active reply")
-							.help("Stop generating")
+				Group {
+					if session.isBusy {
+						Button("Stop", systemImage: "stop.fill", role: .destructive) {
+							stopTrigger += 1
+							Task { await session.stop() }
+						}
+						.buttonStyle(.bordered)
+						.keyboardShortcut(.escape, modifiers: [])
+						.disabled(session.status != .connected)
+						.accessibilityHint("Stops the active reply")
+						.help("Stop generating")
 
-							if canSend {
-								Button(action: steer) {
-									Image(systemName: "arrow.turn.down.right.circle.fill")
-										.font(HareTypography.title2)
-										.foregroundStyle(HareColors.accent)
-										.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
-								}
-								.buttonStyle(.plain)
-								.accessibilityLabel("Steer")
+						if canSend {
+							Button("Steer", systemImage: "arrow.turn.down.right", action: steer)
+								.buttonStyle(.bordered)
 								.accessibilityHint("Stops the active reply and sends this message immediately")
 								.help("Steer active reply with this message")
-							}
 						}
-
-						// Sending while a reply runs queues the message.
-						Button(action: send) {
-							if session.isUploadingAttachments {
-								ProgressView()
-									.controlSize(.small)
-									.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
-							} else {
-								Image(systemName: "arrow.up.circle.fill")
-									.font(HareTypography.title2)
-									.foregroundStyle(canSend ? HareColors.accent : Color.secondary.opacity(0.4))
-									.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
-							}
-						}
-						.buttonStyle(.plain)
-						.keyboardShortcut(.return, modifiers: .command)
-						.disabled(!canSend)
-						.accessibilityLabel(
-							session.isUploadingAttachments
-								? "Uploading"
-								: (session.isBusy ? "Queue message" : "Send")
-						)
-						.accessibilityHint(session.isBusy ? "Queues message behind the active reply" : "Sends message")
-						.accessibilityIdentifier("chatSend")
-						.help(session.isBusy ? "Queue message" : "Send message")
 					}
+
+					// Sending while a reply runs queues the message.
+					Button(action: send) {
+						if session.isUploadingAttachments {
+							ProgressView().controlSize(.small)
+						} else {
+							Label(session.isBusy ? "Queue message" : "Send", systemImage: "arrow.up")
+						}
+					}
+					.buttonStyle(.borderedProminent)
+					// A disabled prominent button stays pale blue on the Mac, which reads as ready to send.
+					.tint(canSend ? nil : Color.secondary)
+					.keyboardShortcut(.return, modifiers: .command)
+					.disabled(!canSend)
+					.accessibilityLabel(
+						session.isUploadingAttachments ? "Uploading" : (session.isBusy ? "Queue message" : "Send")
+					)
+					.accessibilityHint(session.isBusy ? "Queues message behind the active reply" : "Sends message")
+					.accessibilityIdentifier("chatSend")
+					.help(session.isBusy ? "Queue message" : "Send message")
 				}
+				.hareIconControlTextSize(upTo: .accessibility3)
+			}
+			.labelStyle(.iconOnly)
+			.buttonBorderShape(.circle)
+		}
+		.padding(HareSpacing.sm)
+		.hareGlassSurface(cornerRadius: HareRadius.xl, interactive: true)
+		.overlay {
+			if isDropTargeted {
+				RoundedRectangle(cornerRadius: HareRadius.xl).strokeBorder(.tint, lineWidth: 2)
 			}
 		}
-		.padding(.horizontal, HareSpacing.md)
-		.padding(.vertical, HareSpacing.xs)
-		.hareGlassSurface(cornerRadius: HareRadius.xl, interactive: true)
-		.overlay(
-			RoundedRectangle(cornerRadius: HareRadius.xl, style: .continuous)
-				.strokeBorder(
-					isDropTargeted
-						? HareColors.accent
-						: (isFocused ? HareColors.accent.opacity(0.5) : HareColors.separator.opacity(0.5)),
-					lineWidth: isDropTargeted ? 2 : 1
-				)
-		)
 		.hareSensoryFeedback(.impact, trigger: sendTrigger)
 		.hareSensoryFeedback(.warning, trigger: stopTrigger)
 		.padding(.horizontal)

@@ -46,7 +46,6 @@ struct AIElementsBridgeTests {
 
 	@Test func hareAIElementsThemeMapsDesignTokens() {
 		let theme = HareAIElementsTheme.standard
-		#expect(theme.surface == HareColors.secondaryBackground)
 		#expect(theme.accent == HareColors.accent)
 		#expect(theme.muted == HareColors.secondaryLabel)
 		#expect(theme.glassCornerRadius == HareRadius.lg)

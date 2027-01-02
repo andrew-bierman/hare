@@ -55,7 +55,7 @@ rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs `#available(iO
   `AdaptiveLayoutUITests` (iPad). Sidebar items may surface as buttons, cells or static text; use
   `sidebarItem(_:in:)`. PRs skip the macOS jobs, so start `ci.yml` by hand to run them on a branch.
   SwiftUI/Xcode are not available on Linux, so `HareKit` unit tests cover the layout math.
-- **iPhone Duo vertical bars**: Never hide action bars with `.toolbar(.hidden, ...)` or add hand-built bottom/overlay action bars; use `Button("Title", systemImage: ...)` on every toolbar/sheet action, reuse `AdaptiveToolbar.swift` gated with `#if os(iOS) && compiler(>=6.4)` + `#available(iOS 27.0/27.1, *)`, and verify iOS UI PRs with an `iPhone Duo` Simulator build on `macmini-andrew` (see [REVIEW.md](REVIEW.md)).
+- **iPhone Duo vertical bars**: A chat hides the tab bar at compact width; nothing else hides a bar. Never hide action bars with `.toolbar(.hidden, ...)` or add hand-built bottom/overlay action bars; use `Button("Title", systemImage: ...)` on every toolbar/sheet action, reuse `AdaptiveToolbar.swift` gated with `#if os(iOS) && compiler(>=6.4)` + `#available(iOS 27.0/27.1, *)`, and verify iOS UI PRs with an `iPhone Duo` Simulator build on `macmini-andrew` (see [REVIEW.md](REVIEW.md)).
 
 ## Watch, TV and CarPlay
 

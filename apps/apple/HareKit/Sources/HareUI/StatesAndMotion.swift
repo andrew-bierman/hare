@@ -109,8 +109,6 @@ public struct HareInlineErrorView: View {
 				}
 			}
 		}
-		.padding(HareSpacing.md)
-		.background(HareColors.error.opacity(0.1), in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
 	}
 }
 

@@ -10,7 +10,7 @@ let package = Package(
 	],
 	dependencies: [
 		.package(url: "https://github.com/pointfreeco/swift-sharing", from: "2.0.0"),
-		.package(url: "https://github.com/andrew-bierman/ai-elements-swift", exact: "1.0.0"),
+		.package(url: "https://github.com/andrew-bierman/ai-elements-swift", revision: "3d6cb1a7b3e948bb277210878c981553851742cd"),  // Becomes exact: "2.0.0" once it is released.
 	],
 	targets: [
 		.target(

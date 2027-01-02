@@ -167,12 +167,6 @@ struct ActivityGroup: Identifiable, Equatable {
 			"Activity"
 		}
 	}
-
-	/// Alternating columns for the two-column activity card reflow.
-	func cardColumn(for item: IdentifiedPart) -> Int? {
-		guard let index = items.firstIndex(where: { $0.id == item.id }) else { return nil }
-		return index % 2
-	}
 }
 
 enum ReportState: Equatable {
@@ -282,14 +276,8 @@ struct MessageRow: View, Equatable {
 					Spacer(minLength: 48)
 					messageContent
 						.padding(HareSpacing.md)
-						.background(
-							HareColors.accent.opacity(0.14),
-							in: RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
-						)
-						.overlay(
-							RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
-								.strokeBorder(HareColors.accent.opacity(0.22))
-						)
+						// SwiftUI has no message bubble, so this one fill is drawn by hand.
+						.background(.fill.tertiary, in: .rect(cornerRadius: HareRadius.lg))
 				}
 			} else {
 				messageContent

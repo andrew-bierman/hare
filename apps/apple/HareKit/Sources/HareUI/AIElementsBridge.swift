@@ -7,7 +7,6 @@ import SwiftUI
 public enum HareAIElementsTheme {
 	public static var standard: AIElementsTheme {
 		AIElementsTheme(
-			surface: HareColors.secondaryBackground,
 			border: HareColors.secondaryLabel.opacity(0.16),
 			accent: HareColors.accent,
 			muted: HareColors.secondaryLabel,
@@ -69,7 +68,7 @@ public func hareCodeBlockTitle(for fenceTag: String?, resolvedLanguage: AICodeLa
 }
 
 /// Bridges a Markdown fenced code block onto `AIElementsSwift.AICodeBlock` with Hare theme tokens,
-/// syntax highlighting, Liquid Glass header, line-wrap/line-number controls, and `Equatable` diffing.
+/// syntax highlighting, line-wrap/line-number controls, and `Equatable` diffing.
 public struct HareAICodeBlock: View, Equatable {
 	private let code: String
 	private let languageTag: String?
@@ -110,6 +109,26 @@ public extension View {
 	/// Applies Hare's `AIElementsTheme` tokens to descendant `AIElementsSwift` components.
 	func hareAIElementsTheme() -> some View {
 		environment(\.aiElementsTheme, HareAIElementsTheme.standard)
+	}
+}
+
+public extension View {
+	/// Gives every disclosure in a conversation the same quiet arrow and uncoloured title.
+	func hareDisclosureStyle() -> some View {
+		disclosureGroupStyle(.aiElements)
+	}
+}
+
+/// What a tool will do: labelled rows for simple arguments, with the exact JSON one tap away.
+public struct HareAIToolInput: View {
+	private let text: String
+
+	public init(text: String) {
+		self.text = text
+	}
+
+	public var body: some View {
+		AIToolInput(text).hareAIElementsTheme()
 	}
 }
 
@@ -160,7 +179,7 @@ public struct HareAIToolCard: View {
 
 	public var body: some View {
 		AITool(
-			title: part.name,
+			title: UIPart.toolHeading(part.name),
 			state: hareToolState(for: part.effectiveState),
 			input: inputText,
 			output: outputText,
@@ -247,8 +266,8 @@ public func hareDefaultPromptSuggestions(agentName: String) -> [HarePromptSugges
 	]
 }
 
-/// Bridges `HarePromptSuggestion` items onto `AIElementsSwift.AISuggestions` with Liquid Glass chips
-/// and `HareAIElementsTheme.standard`.
+/// Bridges `HarePromptSuggestion` items onto `AIElementsSwift.AISuggestions` with
+///  `HareAIElementsTheme.standard`.
 public struct HareAISuggestionsBar: View, Equatable {
 	private let suggestions: [HarePromptSuggestion]
 	private let layout: AISuggestionsLayout

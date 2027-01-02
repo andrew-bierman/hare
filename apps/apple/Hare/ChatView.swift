@@ -9,8 +9,6 @@ import UniformTypeIdentifiers
 /// activity cards reflow into two columns when the display offers room for both.
 enum ChatLayoutMetrics {
 	static let readableWidth: CGFloat = 700
-	static let cardSpacing: CGFloat = HareSpacing.xs
-	static let minimumCardColumnWidth: CGFloat = 260
 }
 
 /// The thread with an agent: messages rendered from `UIMessage` parts, streaming, send while busy with
@@ -152,12 +150,12 @@ private struct ChatThread: View {
 	let onShowSettings: () -> Void
 	@Environment(AppModel.self) private var model
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-	@ScaledMetric(relativeTo: .body) private var jumpButtonSize: CGFloat = 36
 	@State private var showsConnectedApps = false
 	@State private var showsContext = false
 	@State private var showsElicitations = false
 	@State private var showsExport = false
 	@State private var speechReader = SpeechReader()
+	@State private var jumpToBottomTrigger = 0
 	@State private var replyCompletedTrigger = 0
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var scrollPolicy = ChatScrollController()
@@ -384,33 +382,28 @@ private struct ChatThread: View {
 									.frame(maxWidth: .infinity, alignment: .leading)
 							}
 							if let firstPrompt = session.elicitations.first {
-								HStack(spacing: 10) {
-									Label {
-										VStack(alignment: .leading, spacing: 2) {
-											Text("\(firstPrompt.server) is asking")
-												.font(.subheadline.weight(.medium))
-											Text(firstPrompt.message)
-												.font(.caption)
-												.foregroundStyle(.secondary)
-												.lineLimit(2)
+								GroupBox {
+									HStack(spacing: 10) {
+										Label {
+											VStack(alignment: .leading, spacing: 2) {
+												Text("\(firstPrompt.server) is asking")
+													.font(.subheadline.weight(.medium))
+												Text(firstPrompt.message)
+													.font(.caption)
+													.foregroundStyle(.secondary)
+											}
+										} icon: {
+											Image(systemName: "questionmark.bubble")
+												.foregroundStyle(.orange)
 										}
-									} icon: {
-										Image(systemName: "questionmark.bubble")
-											.foregroundStyle(.orange)
+										Spacer(minLength: 8)
+										Button("Respond", systemImage: "arrow.up.forward.square") {
+											showsElicitations = true
+										}
+										.buttonStyle(.borderedProminent)
+										.controlSize(.small)
 									}
-									Spacer(minLength: 8)
-									Button("Respond", systemImage: "arrow.up.forward.square") {
-										showsElicitations = true
-									}
-									.buttonStyle(.borderedProminent)
-									.controlSize(.small)
 								}
-								.padding(HareSpacing.sm)
-								.hareSurface(.regular, cornerRadius: HareRadius.md)
-								.overlay(
-									RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-										.strokeBorder(HareColors.warning.opacity(0.35))
-								)
 								.accessibilityElement(children: .contain)
 								.accessibilityIdentifier("elicitationInlinePrompt")
 							}
@@ -439,6 +432,8 @@ private struct ChatThread: View {
 					.defaultScrollAnchor(.bottom, for: .initialOffset)
 					.scrollPosition($scrollPosition)
 					.scrollDismissesKeyboard(.interactively)
+					.hareDisclosureStyle()
+					.hareFadedBottomEdge()
 					.onScrollPhaseChange { _, phase, _ in
 						scrollPolicy.scrollPhaseChanged(
 							isUserScrolling: phase == .tracking || phase == .interacting || phase == .decelerating)
@@ -489,35 +484,29 @@ private struct ChatThread: View {
 							}
 						}
 					}
-					.overlay(alignment: .bottomTrailing) {
-						Group {
-							if !scrollPolicy.isNearBottom {
-								Button {
-									scrollPolicy.jumpToBottom()
-									withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
-										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
-									}
-								} label: {
-									Image(systemName: "arrow.down")
-										.font(HareTypography.body.weight(.semibold))
-										.frame(width: jumpButtonSize, height: jumpButtonSize)
-								}
-								.hareFloatingButtonStyle()
-								.shadow(radius: 4, y: 2)
-								.padding()
-								.accessibilityLabel("Jump to bottom")
-								.accessibilityHint("Scrolls to the latest message")
-								.transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
-							}
+					.onChange(of: jumpToBottomTrigger) { _, _ in
+						scrollPolicy.jumpToBottom()
+						withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
+							proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
 						}
-						.animation(HareMotion.animation(.easeInOut(duration: 0.18), reduceMotion: reduceMotion), value: scrollPolicy.isNearBottom)
 					}
 				}
 			}
 		}
 		.background(.background, ignoresSafeAreaEdges: .all)
-		.safeAreaInset(edge: .bottom) {
+		.hareBottomBar {
 			VStack(spacing: HareSpacing.xs) {
+				// In the bar rather than over the thread, so it never covers the end of a line or a control.
+				if !scrollPolicy.isNearBottom {
+					Button("Jump to bottom", systemImage: "arrow.down") { jumpToBottomTrigger += 1 }
+						.labelStyle(.iconOnly)
+						.font(HareTypography.body.weight(.semibold))
+						.hareFloatingButtonStyle()
+						.controlSize(.large)
+						.hareIconControlTextSize()
+						.accessibilityHint("Scrolls to the latest message")
+						.transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+				}
 				if speechReader.speakingMessageID != nil {
 					ReadAloudBar { speechReader.stop() }
 						.padding(.horizontal)
@@ -525,6 +514,8 @@ private struct ChatThread: View {
 				ChatComposer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
 					.environment(\.skillAutocompleteAgentID, agent.id)
 			}
+			.animation(
+				HareMotion.animation(.easeInOut(duration: 0.18), reduceMotion: reduceMotion), value: scrollPolicy.isNearBottom)
 			// iOS 26 gives a tap on a button drawn here to the thread behind it, so Send did nothing on an iPad.
 			.contentShape(Rectangle())
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
@@ -572,6 +563,7 @@ private struct ChatThread: View {
 						.lineLimit(1)
 				}
 			}
+			.plainTitleBackground()
 			if session.status != .connected {
 				ToolbarItem {
 					if session.status == .reconnecting {
