@@ -7,6 +7,7 @@ public enum HareLaunch {
 	/// `-HareStubDeleteAccountFails YES` refuses deletion.
 	/// `-HareStubActivity sample` fills Home with a busy week; `unsupported` acts as a server without activity.
 	/// `-HareStubFirstReplyFails YES` fails the first reply in a thread; a retry works.
+	/// `-HareStubVeryLongThread YES` opens a thread of 200 messages with 112 older ones to page in.
 	/// `-HareStubSlowReply YES` streams each reply over about 12 seconds.
 	/// `-HareStubMascot fox` gives the sample agents that mascot instead of the orb, in the finish of
 	/// `-HareStubFinish clay` if given.
@@ -14,7 +15,10 @@ public enum HareLaunch {
 		#if DEBUG
 			let defaults = UserDefaults.standard
 			if defaults.bool(forKey: "HareStubData") {
-				var thread: [UIMessage] = if defaults.bool(forKey: "HareStubLongThread") {
+				let veryLong = defaults.bool(forKey: "HareStubVeryLongThread") ? StubHareClient.veryLongSampleThread : []
+				var thread: [UIMessage] = if !veryLong.isEmpty {
+					Array(veryLong.suffix(200))
+				} else if defaults.bool(forKey: "HareStubLongThread") {
 					StubHareClient.longSampleThread
 				} else if defaults.bool(forKey: "HareStubThread") {
 					StubHareClient.sampleThread
@@ -37,6 +41,7 @@ public enum HareLaunch {
 					firstReplyFails: defaults.bool(forKey: "HareStubFirstReplyFails"),
 					repliesSlowly: defaults.bool(forKey: "HareStubSlowReply"),
 					thread: thread,
+					olderThread: Array(veryLong.dropLast(200)),
 					initialFrames: initialFrames,
 					mascot: defaults.string(forKey: "HareStubMascot").map { shape in
 						var mascot = PersonaMascot(shape: shape)

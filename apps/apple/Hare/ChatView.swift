@@ -301,7 +301,9 @@ private struct ChatThread: View {
 				// starts LazyVStack layout from the bottom message instead of burning initial offset on an empty list.
 				ScrollViewReader { proxy in
 					ScrollView {
-						LazyVStack(spacing: 12) {
+						// Not lazy: with rows taller than the screen, as at accessibility text sizes, a lazy stack on
+						// iOS 26.5 never settles on a height, and scrolling up froze the app.
+						VStack(spacing: 12) {
 							if session.hasOlder {
 								Button {
 									Task { await session.loadOlder() }
@@ -320,8 +322,9 @@ private struct ChatThread: View {
 								.foregroundStyle(.secondary)
 								.disabled(session.isLoadingOlder)
 								.padding(.top, 8)
-								.onAppear {
-									if session.hasThread, !session.isLoadingOlder, scrollPolicy.shouldAutoLoadOlder {
+								// The stack isn't lazy, so appearing says nothing about being in view.
+								.onScrollVisibilityChange { isVisible in
+									if isVisible, session.hasThread, !session.isLoadingOlder, scrollPolicy.shouldAutoLoadOlder {
 										Task { await session.loadOlder() }
 									}
 								}

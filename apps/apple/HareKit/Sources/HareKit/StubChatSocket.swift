@@ -8,6 +8,8 @@ public actor StubChatSocket: ChatSocket {
 	private var closed = false
 	private var memory = ""
 	private let thread: [UIMessage]
+	/// Messages before `thread`, oldest first, for the history pager.
+	private let olderThread: [UIMessage]
 	private var mcpServers: [McpServerStatus]
 
 	/// Whether the next reply fails, as a provider error does. Only the first one can.
@@ -17,12 +19,13 @@ public actor StubChatSocket: ChatSocket {
 
 	public init(
 		mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false, repliesSlowly: Bool = false,
-		thread: [UIMessage] = [], initialFrames: [JSONValue] = []
+		thread: [UIMessage] = [], olderThread: [UIMessage] = [], initialFrames: [JSONValue] = []
 	) {
 		self.mcpServers = mcpServers
 		nextReplyFails = firstReplyFails
 		self.repliesSlowly = repliesSlowly
 		self.thread = thread
+		self.olderThread = olderThread
 		inbox = [
 			#"{"type":"cf_agent_identity","name":"stub","agent":"hare-chat"}"#,
 			JSONValue.object(["type": "cf_agent_chat_messages", "messages": .array(thread.map(\.json))]).jsonString,
@@ -37,6 +40,17 @@ public actor StubChatSocket: ChatSocket {
 		}
 		guard let id = frame["id"] else { return }
 		if frame["type"] == "rpc" {
+			if frame["method"] == "getHistoryPage", !olderThread.isEmpty {
+				let request = frame["args"]?.array?.first
+				let all = olderThread + thread
+				let end = all.firstIndex { $0.id == request?["before"]?.string } ?? all.endIndex
+				let start = max(0, end - Int(request?["limit"]?.number ?? 50))
+				reply(to: id, with: [
+					"messages": .array(all[start..<end].reversed().map(\.json)),
+					"nextBefore": start > 0 ? .string(all[start].id) : .null,
+				])
+				return
+			}
 			answer(id: id, method: frame["method"]?.string ?? "", argument: frame["args"]?.array?.first?.string ?? "")
 			return
 		}
