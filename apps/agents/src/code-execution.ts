@@ -11,11 +11,12 @@ import {
 	DynamicWorkerExecutor,
 	type PendingAction,
 	type ProxyToolOutput,
+	sanitizeToolName,
 	type ToolExecuteContext,
 } from '@cloudflare/codemode'
 import { ToolSetConnector } from '@cloudflare/codemode/ai'
 import { truncatePausedExecutionOutput } from '@cloudflare/think/tools/execute'
-import { capToolResult, redact, redactToolResult } from '@hare/kit'
+import { capToolResult, redactToolResult } from '@hare/kit'
 import type { Tool, ToolSet } from 'ai'
 
 /** Longest one pass of a run may take, tool calls included; a resumed run starts a new pass. */
@@ -48,27 +49,13 @@ export function isToolErrorResult(output: unknown): boolean {
 	)
 }
 
-const MAX_FAILURE_CHARS = 500
-
-/**
- * What a failed call said, for the log. The AI SDK's validation errors quote the input they refuse, so that
- * part is left out.
- */
-export function toolFailureMessage(failure: unknown, secrets: readonly string[]): string {
-	const { message, error, content } = Object(failure) as Record<string, unknown>
-	const [first] = (Array.isArray(content) ? content : []) as Array<{ text?: unknown } | undefined>
-	const said = [failure, message, error, first?.text].find((s) => typeof s === 'string' && s)
-	return redact(String(said ?? 'The call gave no message'), secrets)
-		.replace(/(?:Value|Text): [\s\S]*\nError message: /, '')
-		.slice(0, MAX_FAILURE_CHARS)
-}
-
 /**
  * Told of each call from code that failed, a name that is no tool and refused arguments included, and of a run
  * that failed once approved.
  */
 export type OnToolFailure = (call: {
-	tool: string
+	/** Undefined when it is none of the given tools: the code made the name up, and it can say anything. */
+	tool: string | undefined
 	failure: unknown
 	executionId: string | undefined
 	/** The turn whose `execute` call ran the code; none when an approval resumed it. */
@@ -77,6 +64,7 @@ export type OnToolFailure = (call: {
 
 /** Codemode looks a tool up and checks its arguments itself, so only here is every failed call seen. */
 class ReportingConnector extends ToolSetConnector {
+	readonly #names: Set<string>
 	readonly #onFailure: (call: Omit<Parameters<OnToolFailure>[0], 'turnId'>) => void
 
 	constructor(options: {
@@ -85,13 +73,15 @@ class ReportingConnector extends ToolSetConnector {
 		onFailure: (call: Omit<Parameters<OnToolFailure>[0], 'turnId'>) => void
 	}) {
 		super(options.ctx, { tools: options.tools })
+		this.#names = new Set(Object.keys(options.tools).map(sanitizeToolName))
 		this.#onFailure = options.onFailure
 	}
 
-	override async executeTool(tool: string, args: unknown, ctx?: ToolExecuteContext) {
+	override async executeTool(method: string, args: unknown, ctx?: ToolExecuteContext) {
+		const tool = this.#names.has(method) ? method : undefined
 		const executionId = ctx?.executionId
 		try {
-			const output: unknown = await super.executeTool(tool, args, ctx)
+			const output: unknown = await super.executeTool(method, args, ctx)
 			if (isToolErrorResult(output)) this.#onFailure({ tool, failure: output, executionId })
 			return output
 		} catch (error) {

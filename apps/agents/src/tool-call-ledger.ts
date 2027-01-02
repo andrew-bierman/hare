@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto'
 import type { SqlExec } from './hare-chat-turns'
 
-const OUTCOME_UNKNOWN = {
+export const OUTCOME_UNKNOWN = {
 	isError: true,
 	error:
 		'Not run again: this exact call was started before the reply was interrupted and never finished, so its outcome is unknown and it may have run. Say so, and ask the person before trying it again.',

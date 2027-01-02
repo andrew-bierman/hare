@@ -187,6 +187,7 @@ import {
 	asSchema,
 	defaultSettingsMiddleware,
 	generateText,
+	InvalidToolInputError,
 	type LanguageModel,
 	type Tool,
 	type ToolSet,
@@ -225,7 +226,6 @@ import {
 	createCodeExecution,
 	isToolErrorResult,
 	sandboxTool,
-	toolFailureMessage,
 } from './code-execution'
 import {
 	answeredAsMiddleware,
@@ -258,6 +258,7 @@ import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { canStreamSpeech, streamWorkersAiSpeech } from './streaming-tts'
 import { warnIfSlow } from './voice-timing'
 import { decidedTurnId, ToolCallLedger } from './tool-call-ledger'
+import { describeToolFailure, NOT_RECORDED } from './tool-failure'
 import {
 	callOnOwner,
 	type McpOwner,
@@ -537,6 +538,8 @@ interface CompactionRun {
 	result: ReturnType<ThinkSession['compact']>
 	/** Abort for this run's summary call: shorter for one a turn is waiting on. */
 	timeoutMs: number
+	/** The turn it was started for, which a background one outlives. */
+	requestId: string | undefined
 }
 
 const LAST_STEP_NOTE =
@@ -747,6 +750,8 @@ export class HareChat extends VoiceThink<Env> {
 		sql: this.sql.bind(this),
 		broadcast: (message) => this.broadcast(message),
 	})
+	/** Main thread blocks that could not be read. Think reads them before the turn has an id, so it logs them. */
+	#unreadBlocks = new Map<string, unknown>()
 	/** What tool search reaches this turn; replaced in beforeTurn before any tool runs. */
 	#reachable: Record<string, Tool> = {}
 	/** The last tool built under each name, so call_tool renders its output as that tool would. */
@@ -1774,6 +1779,7 @@ export class HareChat extends VoiceThink<Env> {
 		const calls = new Set<string>()
 		let step = ''
 		let needsApproval = false
+		let requestId: string | undefined
 		// The same socket carries the next call, so the call is told apart from its connection.
 		const askedBy = this.#calls.get(connectionId)
 		console.warn('Voice task started', { task: id, model: options.model })
@@ -1802,6 +1808,10 @@ export class HareChat extends VoiceThink<Env> {
 					channel: VOICE_CHANNEL,
 					callback: {
 						...callback,
+						onStart: (info) => {
+							requestId = info.requestId
+							return callback.onStart(info)
+						},
 						onEvent: (json) => {
 							const chunk = JSON.parse(json) as { type?: string; toolName?: unknown }
 							if (chunk.type === 'tool-approval-request') needsApproval = true
@@ -1825,6 +1835,7 @@ export class HareChat extends VoiceThink<Env> {
 			this.#delegated--
 			const asking = askedBy !== undefined && this.#calls.get(connectionId) === askedBy
 			const details = {
+				requestId,
 				task: id,
 				model: options.model,
 				ms: Date.now() - startedAt,
@@ -2483,7 +2494,7 @@ export class HareChat extends VoiceThink<Env> {
 			const main = await this.#memberInstance(this.#identity())
 			return await main.readContextBlock(label)
 		} catch (error) {
-			console.warn(`Main thread block ${label} could not be read`, error)
+			this.#unreadBlocks.set(label, error)
 			return null
 		}
 	}
@@ -2545,7 +2556,8 @@ export class HareChat extends VoiceThink<Env> {
 					})
 				: settings.summaryTimeoutMs
 			const running = control.running
-			if (!running) return await this.#startCompaction(control, { leafId, timeoutMs })
+			const requestId = this.activeTurn?.requestId
+			if (!running) return await this.#startCompaction(control, { leafId, timeoutMs, requestId })
 			// The compaction in flight covers the same thread; take its result, or go on without one.
 			let timer: ReturnType<typeof setTimeout> | undefined
 			try {
@@ -2565,12 +2577,12 @@ export class HareChat extends VoiceThink<Env> {
 	/** Starts the session's one compaction; callers check `control.running` first. */
 	#startCompaction(
 		control: CompactionControl,
-		options: { leafId?: string | null; timeoutMs: number },
+		options: { leafId?: string | null; timeoutMs: number; requestId: string | undefined },
 	): CompactionRun['result'] {
 		const token = Symbol('compact')
 		control.allowed.add(token)
 		// Registered before the call, so the compaction function finds its timeout however soon it runs.
-		const run = { timeoutMs: options.timeoutMs } as CompactionRun
+		const run = { timeoutMs: options.timeoutMs, requestId: options.requestId } as CompactionRun
 		control.running = run
 		run.result = control
 			.rawCompact(options.leafId)
@@ -2610,6 +2622,7 @@ export class HareChat extends VoiceThink<Env> {
 				// Built per compaction, so changed sizes and the summary model's last speed apply to the next one.
 				const settings = (this.#loaded?.def ?? DEFAULTS).session
 				const timeoutMs = control.running?.timeoutMs ?? settings.summaryTimeoutMs
+				const requestId = control.running?.requestId
 				const plan = planSummaryRound({
 					summaryRoundTokens: settings.summaryRoundTokens,
 					timeoutMs,
@@ -2619,7 +2632,12 @@ export class HareChat extends VoiceThink<Env> {
 				})
 				return createCompactFunction({
 					summarize: (prompt) =>
-						this.#summarize({ prompt, timeoutMs, maxOutputTokens: plan.maxOutputTokens }),
+						this.#summarize({
+							prompt,
+							timeoutMs,
+							maxOutputTokens: plan.maxOutputTokens,
+							requestId,
+						}),
 					keepRecentTokens: settings.keepRecentTokens,
 				})(
 					boundSummaryRound(messages, {
@@ -2628,15 +2646,17 @@ export class HareChat extends VoiceThink<Env> {
 					}),
 				)
 			},
-			onError: (error) => this.#reportPostTurnFailure('compaction', error),
+			onError: (error) =>
+				this.#reportPostTurnFailure('compaction', error, control.running?.requestId),
 		})
 	}
 
 	/** Runs an append-triggered compaction after the turn's reply is committed, visibly reported. */
 	#scheduleBackgroundCompaction(control: CompactionControl) {
 		if (control.background) return
-		const task = this.#compactInRounds(control)
-			.catch((error: unknown) => this.#reportPostTurnFailure('compaction', error))
+		const requestId = this.activeTurn?.requestId
+		const task = this.#compactInRounds(control, requestId)
+			.catch((error: unknown) => this.#reportPostTurnFailure('compaction', error, requestId))
 			.finally(() => {
 				control.background = undefined
 			})
@@ -2644,7 +2664,7 @@ export class HareChat extends VoiceThink<Env> {
 		try {
 			this.ctx.waitUntil(task)
 		} catch (error) {
-			this.#reportPostTurnFailure('hook', error)
+			this.#reportPostTurnFailure('hook', error, requestId)
 		}
 	}
 
@@ -2652,7 +2672,7 @@ export class HareChat extends VoiceThink<Env> {
 	 * Summarizes a round at a time until nothing is left before the recent tail. Each round is stored as
 	 * it lands and is bounded by the summary timeout, so a failure keeps the progress made before it.
 	 */
-	async #compactInRounds(control: CompactionControl) {
+	async #compactInRounds(control: CompactionControl, requestId: string | undefined) {
 		// Yield a task so the reply's commit and done frame settle before the summary model call starts.
 		await new Promise<void>((resolve) => setTimeout(resolve, 0))
 		let summarizedTo: string | undefined
@@ -2664,7 +2684,7 @@ export class HareChat extends VoiceThink<Env> {
 				continue
 			}
 			const timeoutMs = (this.#loaded?.def ?? DEFAULTS).session.summaryTimeoutMs
-			const result = await this.#startCompaction(control, { timeoutMs })
+			const result = await this.#startCompaction(control, { timeoutMs, requestId })
 			if (!result || result.toMessageId === summarizedTo) return
 			summarizedTo = result.toMessageId
 		}
@@ -2676,8 +2696,9 @@ export class HareChat extends VoiceThink<Env> {
 		timeoutMs: number
 		/** Bounds how long the call can run; the prompt is told, so the summary is written to fit. */
 		maxOutputTokens: number
+		requestId: string | undefined
 	}): Promise<string> {
-		const { timeoutMs, maxOutputTokens } = options
+		const { timeoutMs, maxOutputTokens, requestId } = options
 		const prompt = capSummaryPrompt(options.prompt, maxOutputTokens)
 		const loaded = this.#loaded
 		const fallback = (loaded?.def ?? DEFAULTS).model.fallbackId
@@ -2699,7 +2720,7 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		const started = Date.now()
 		const call = {
-			requestId: this.activeTurn?.requestId,
+			requestId,
 			model: fallback,
 			promptChars: prompt.length,
 			timeoutMs,
@@ -2772,7 +2793,7 @@ export class HareChat extends VoiceThink<Env> {
 			outputTokens,
 			finishReason: result.finishReason,
 		})
-		await this.#chargeCompaction(fallback, result)
+		await this.#chargeCompaction(fallback, result, requestId)
 		if (!result.text.trim() && result.finishReason === 'length') {
 			// An empty summary compacts nothing and says nothing; this one is reported.
 			throw new Error(
@@ -2783,23 +2804,25 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/** Charges a compaction summary (meter `compaction`) at the summarizing model's catalog price. */
-	async #chargeCompaction(model: string, result: { usage: unknown; providerMetadata?: unknown }) {
+	async #chargeCompaction(
+		model: string,
+		result: { usage: unknown; providerMetadata?: unknown },
+		requestId: string | undefined,
+	) {
 		const loaded = this.#loaded
 		if (!loaded) return
 		const answeredBy = answeringModel(result.providerMetadata) ?? model
 		const gatewayLogId = gatewayLogIdOf(result.providerMetadata)
-		const turn = this.activeTurn?.requestId
 		const billing = await this.#billingFor(loaded, [answeredBy])
 		const price = billing.prices.get(answeredBy) as TokenPrice | undefined
 		const byok =
 			this.#byokCache.get(answeredBy)?.kind === 'byok' ||
 			this.#byokCache.get(model)?.kind === 'byok'
 		if (!price && !byok) {
-			console.error(`No catalog price for ${answeredBy}; compaction not charged`, {
-				requestId: turn,
-			})
+			console.error(`No catalog price for ${answeredBy}; compaction not charged`, { requestId })
 			return
 		}
+		const turn = this.activeTurn?.requestId
 		await this.#charge(loaded, {
 			meter: 'compaction',
 			ref: `compaction:${crypto.randomUUID()}:0:compaction`,
@@ -2925,6 +2948,7 @@ export class HareChat extends VoiceThink<Env> {
 			orgId: '',
 			promptTo: this.name,
 		}
+		const requestId = this.activeTurn?.requestId
 		const active = this.#activeMcpCalls.get(serverId) ?? new Set<McpCallContext>()
 		if (!this.#activeMcpCalls.has(serverId)) this.#activeMcpCalls.set(serverId, active)
 		active.add(call)
@@ -2935,7 +2959,9 @@ export class HareChat extends VoiceThink<Env> {
 				if (call.promptTo === this.name) return this.#elicitations.cancel(call.id)
 				void this.#memberChat(call.promptTo)
 					.then((chat) => chat.cancelProxiedElicitation(call.orgId, call.id))
-					.catch((error: unknown) => console.warn('Cancelling a proxied MCP prompt failed', error))
+					.catch((error: unknown) =>
+						console.warn('Cancelling a proxied MCP prompt failed', { requestId }, error),
+					)
 			}
 			signal?.addEventListener('abort', cancel)
 			try {
@@ -3391,6 +3417,7 @@ export class HareChat extends VoiceThink<Env> {
 	 * the dead link until the server is reconnected; a live link is left alone.
 	 */
 	async #renewExpiredSignIns(def: AgentDefinition) {
+		const requestId = this.activeTurn?.requestId
 		const servers = this.getMcpServers().servers
 		await Promise.all(
 			def.mcp.servers.map(async ({ name }) => {
@@ -3400,7 +3427,7 @@ export class HareChat extends VoiceThink<Env> {
 				const provider = this.mcp.mcpConnections[name]?.options.transport.authProvider
 				if (!state || !provider || (await provider.checkState(state)).valid) return
 				await this.reconnectMcpServer(name).catch((error: unknown) =>
-					console.error(`MCP server ${name} did not renew its sign-in link`, error),
+					console.error(`MCP server ${name} did not renew its sign-in link`, { requestId }, error),
 				)
 			}),
 		)
@@ -3675,6 +3702,7 @@ export class HareChat extends VoiceThink<Env> {
 						return this.#startAsyncToolRun({
 							def,
 							toolName: targetName,
+							known: !isCallTool || Object.hasOwn(this.#reachable, targetName),
 							toolCallId: options?.toolCallId ?? '',
 							serverId,
 							turnId: this.activeTurn?.requestId ?? null,
@@ -3747,6 +3775,7 @@ export class HareChat extends VoiceThink<Env> {
 							return this.#startAsyncToolRun({
 								def,
 								toolName: CODE_EXECUTION_TOOL_NAME,
+								known: true,
 								toolCallId: options?.toolCallId ?? '',
 								serverId: null,
 								turnId: this.activeTurn?.requestId ?? null,
@@ -4790,6 +4819,9 @@ export class HareChat extends VoiceThink<Env> {
 
 	async #beforeTurnInner(ctx: TurnContext): Promise<TurnConfig | void> {
 		const turn = ctx.requestId ?? null
+		for (const [label, error] of this.#unreadBlocks)
+			console.warn(`Main thread block ${label} could not be read`, { requestId: turn }, error)
+		this.#unreadBlocks.clear()
 		const origin = turnOriginFor({
 			trigger: ctx.trigger,
 			channel: this.activeTurn?.channel,
@@ -5078,8 +5110,10 @@ export class HareChat extends VoiceThink<Env> {
 			(ctx as StepContext & { requestId?: string }).requestId ?? this.activeTurn?.requestId
 		// A call to no tool, or with input its schema refuses, never runs: `afterToolCall` does not see it.
 		for (const part of ctx.content ?? []) {
-			if (part.type === 'tool-call' && part.invalid)
-				this.#logToolFailure({ turn, tool: part.toolName, failure: part.error })
+			if (part.type !== 'tool-call' || !part.invalid) continue
+			// Only refused input proves that the tool exists; otherwise the model made the name up.
+			const tool = InvalidToolInputError.isInstance(part.error) ? part.toolName : undefined
+			this.#logToolFailure({ turn, tool, failure: part.error })
 		}
 		const answeredBy = answeringModel(ctx.providerMetadata)
 		const gatewayLogId = gatewayLogIdOf(ctx.providerMetadata)
@@ -5146,10 +5180,10 @@ export class HareChat extends VoiceThink<Env> {
 			if (answer) return { action: 'substitute', output: answer.output }
 		} catch (error) {
 			// Unrecorded, a recovered turn could run it twice, so it does not run at all.
-			console.error('Recording a tool call failed', { requestId: ctx.requestId, tool }, error)
+			console.error('Recording a tool call failed', { requestId: ctx.requestId }, error)
 			return {
 				action: 'block',
-				reason: 'Not run: the call could not be recorded first. Try again.',
+				reason: NOT_RECORDED,
 			}
 		}
 	}
@@ -5188,12 +5222,12 @@ export class HareChat extends VoiceThink<Env> {
 		if (turn) await this.#reportSubAgentProgress(`Used ${tool}`)
 	}
 
-	/** Logs a failed call under its turn. The input is never logged: it can hold what the member typed. */
-	#logToolFailure(call: { turn: string | undefined; tool: string; failure: unknown }) {
+	/** Logs a failed call under its turn; `tool` is undefined when the name called is no tool of this turn's. */
+	#logToolFailure(call: { turn: string | undefined; tool: string | undefined; failure: unknown }) {
 		console.error('Tool call failed', {
 			requestId: call.turn,
-			tool: call.tool,
-			message: toolFailureMessage(call.failure, this.#runtimeSecrets()),
+			...(call.tool !== undefined && { tool: call.tool }),
+			...describeToolFailure(call.tool, call.failure),
 		})
 	}
 
@@ -5320,14 +5354,17 @@ export class HareChat extends VoiceThink<Env> {
 			!this.#isIsolatedRun() &&
 			![...this.getConnections()].length
 		) {
-			this.#notifyPush(() => ({
-				title: this.#loaded?.def.name || 'Hare',
-				previewText: result.message.parts
-					.filter((part): part is { type: 'text'; text: string } => part.type === 'text')
-					.map((part) => part.text)
-					.join(' '),
-				url: `/chat/${encodeURIComponent(this.#identity().agentId)}`,
-			}))
+			this.#notifyPush(
+				() => ({
+					title: this.#loaded?.def.name || 'Hare',
+					previewText: result.message.parts
+						.filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+						.map((part) => part.text)
+						.join(' '),
+					url: `/chat/${encodeURIComponent(this.#identity().agentId)}`,
+				}),
+				result.requestId,
+			)
 		}
 	}
 
@@ -5341,16 +5378,21 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/** Sends the member a Web Push in the background, when the platform has keys for it. */
-	#notifyPush(notification: () => PushNotification) {
+	#notifyPush(notification: () => PushNotification, requestId?: string) {
 		const vapid = this.vapidConfig()
 		if (!vapid.privateKey || !vapid.publicKey || !vapid.subject) return
-		this.#runPostTurnTask('push', () => this.#deliverPush(notification(), vapid))
+		this.#runPostTurnTask(
+			'push',
+			() => this.#deliverPush(notification(), vapid, requestId),
+			requestId,
+		)
 	}
 
 	/** Bounded per request; reports the failures that the push helper itself only logs as warnings. */
 	async #deliverPush(
 		notification: PushNotification,
 		vapid: { publicKey?: string; privateKey?: string; subject?: string },
+		requestId: string | undefined,
 	) {
 		const hareHosts = [this.env.HARE_WEB_ORIGIN, this.env.HARE_AGENTS_ORIGIN].filter(
 			(v): v is string => Boolean(v?.trim()),
@@ -5365,25 +5407,25 @@ export class HareChat extends VoiceThink<Env> {
 			pushFetch: (input, init) => this.pushFetch(input, init),
 			onFailure: (failure) => {
 				failed = true
-				this.#reportPostTurnFailure('push', failure)
+				this.#reportPostTurnFailure('push', failure, requestId)
 			},
 		})
 		if (!failed) this.#postTurnErrors.resolve('push')
 	}
 
 	/** Runs post-turn work on waitUntil so it never delays the reply or a following turn. */
-	#runPostTurnTask(kind: PostTurnErrorKind, task: () => Promise<void>) {
+	#runPostTurnTask(kind: PostTurnErrorKind, task: () => Promise<void>, requestId?: string) {
 		const run = (async () => {
 			try {
 				await task()
 			} catch (error) {
-				this.#reportPostTurnFailure(kind, error)
+				this.#reportPostTurnFailure(kind, error, requestId)
 			}
 		})()
 		try {
 			this.ctx.waitUntil(run)
 		} catch (error) {
-			this.#reportPostTurnFailure('hook', error)
+			this.#reportPostTurnFailure('hook', error, requestId)
 		}
 	}
 
@@ -5690,6 +5732,8 @@ export class HareChat extends VoiceThink<Env> {
 	async #startAsyncToolRun(options: {
 		def: AgentDefinition
 		toolName: string
+		/** Whether the turn has a tool of that name; `call_tool` takes any the model writes. */
+		known: boolean
 		toolCallId: string
 		serverId: string | null
 		turnId: string | null
@@ -5742,7 +5786,7 @@ export class HareChat extends VoiceThink<Env> {
 			if (controller.signal.reason === 'cancelled') return
 			this.#logToolFailure({
 				turn: options.turnId ?? undefined,
-				tool: options.toolName,
+				tool: options.known ? options.toolName : undefined,
 				failure,
 			})
 		}
