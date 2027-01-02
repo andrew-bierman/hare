@@ -57,5 +57,10 @@ export async function endAppleAccess(ctx: OperationDeps, userId: string) {
 		} catch (error) {
 			console.error('Revoking Apple tokens failed', error)
 		}
-	return { revoked, remains: !revoked || tokens.length !== access.length }
+	// A token cleared before Apple confirmed is not revoked, though there is nothing left to revoke it with.
+	const dropped = access.some((entry) => entry.dropped)
+	return {
+		revoked: revoked && !dropped,
+		remains: !revoked || dropped || tokens.length !== access.length,
+	}
 }

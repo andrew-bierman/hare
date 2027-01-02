@@ -272,6 +272,8 @@ export type PendingAppleAccess = {
 	appleId: string
 	client: 'app' | 'web'
 	refreshToken: string | null
+	/** There was a token, and it was cleared before Apple confirmed. */
+	dropped?: boolean
 }
 
 /**

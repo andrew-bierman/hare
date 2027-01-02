@@ -203,14 +203,30 @@ export async function completeAccountDeletion(db: Db, userId: string) {
  * and any Apple tokens they hold are dropped every time.
  */
 export async function failedAccountDeletions(db: Db, now: Date) {
+	const spent = and(gte(accountDeletions.attempts, MAX_DELETION_ATTEMPTS), unclaimed(now))
+	const held = await db
+		.select({ userId: accountDeletions.userId, appleAccess: accountDeletions.appleAccess })
+		.from(accountDeletions)
+		.where(and(spent, isNotNull(accountDeletions.appleAccess)))
+	for (const { userId, appleAccess } of held) {
+		if (!appleAccess?.some(({ refreshToken }) => refreshToken)) continue
+		// Marked, so that a later run does not take access it can no longer revoke for revoked.
+		await db
+			.update(accountDeletions)
+			.set({
+				appleAccess: appleAccess.map((access) =>
+					access.refreshToken ? { ...access, refreshToken: null, dropped: true } : access,
+				),
+			})
+			.where(and(eq(accountDeletions.userId, userId), spent))
+	}
 	await db
 		.update(accountDeletions)
 		.set({
 			failedAt: sql`coalesce(${accountDeletions.failedAt}, ${now.getTime()})`,
-			appleAccess: null,
 			claimedUntil: null,
 		})
-		.where(and(gte(accountDeletions.attempts, MAX_DELETION_ATTEMPTS), unclaimed(now)))
+		.where(spent)
 	return db
 		.select({
 			userId: accountDeletions.userId,
