@@ -9,7 +9,7 @@ import { agents, agentVersions, modelCatalog, orgBilling } from './schema'
 export interface AgentTurnRow {
 	agentId: string
 	organizationId: string
-	/** Why the agent may not run: its org is suspended, or it is itself paused (stored as `suspended`). */
+	/** Why the agent may not run: its org is suspended, or it is archived or paused (stored as `suspended`). */
 	blocked: Refusal | null
 	/** Whether the agent's org allows voice calls (`org_billing.voice_enabled`). */
 	voiceEnabled: boolean
@@ -19,13 +19,24 @@ export interface AgentTurnRow {
 	definition: unknown
 }
 
-function blockedBy(row: { agentStatus: string; orgStatus: string | null }): Refusal | null {
+/** Why an agent itself may not run, whatever its org's state. */
+export function agentRefusal(row: {
+	status: string
+	archivedAt: Date | null
+}): 'agent_archived' | 'agent_suspended' | null {
+	if (row.archivedAt) return 'agent_archived'
+	return row.status === 'suspended' ? 'agent_suspended' : null
+}
+
+function blockedBy(row: {
+	agentStatus: string
+	archivedAt: Date | null
+	orgStatus: string | null
+}): Refusal | null {
 	const code =
 		row.orgStatus === 'suspended'
 			? 'org_suspended'
-			: row.agentStatus === 'suspended'
-				? 'agent_suspended'
-				: null
+			: agentRefusal({ status: row.agentStatus, archivedAt: row.archivedAt })
 	return code && { code, message: REFUSALS[code] }
 }
 
@@ -36,6 +47,7 @@ export async function loadAgentTurn(db: Db, agentId: string): Promise<AgentTurnR
 			agentId: agents.id,
 			organizationId: agents.organizationId,
 			agentStatus: agents.status,
+			archivedAt: agents.archivedAt,
 			orgStatus: orgBilling.status,
 			voiceEnabled: orgBilling.voiceEnabled,
 			versionId: agentVersions.id,
@@ -99,6 +111,7 @@ export async function loadAgentAccess(
 			organizationId: agents.organizationId,
 			activeVersionId: agents.activeVersionId,
 			agentStatus: agents.status,
+			archivedAt: agents.archivedAt,
 			orgStatus: orgBilling.status,
 		})
 		.from(agents)
@@ -150,6 +163,7 @@ export async function loadSubAgentSummaries(
 					organizationId: agents.organizationId,
 					name: agents.name,
 					status: agents.status,
+					archivedAt: agents.archivedAt,
 					orgStatus: orgBilling.status,
 					description: sql<unknown>`CASE WHEN json_type(${agentVersions.definition}, '$.description') = 'text' THEN json_extract(${agentVersions.definition}, '$.description') ELSE '' END`,
 				})
@@ -160,7 +174,7 @@ export async function loadSubAgentSummaries(
 		),
 	)
 	return batches.flat().map((row) => {
-		const suspended = row.status === 'suspended' || row.orgStatus === 'suspended'
+		const suspended = agentRefusal(row) !== null || row.orgStatus === 'suspended'
 		return {
 			agentId: row.agentId,
 			organizationId: row.organizationId,

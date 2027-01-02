@@ -80,6 +80,7 @@ export function Row({
 	extra,
 	value,
 	note,
+	action,
 }: {
 	icon?: ReactNode
 	title: ReactNode
@@ -88,6 +89,8 @@ export function Row({
 	extra?: ReactNode
 	value?: ReactNode
 	note?: ReactNode
+	/** A control at the very end of the line. */
+	action?: ReactNode
 }) {
 	const hasValue = value !== undefined && value !== null
 	const hasNote = note !== undefined && note !== null
@@ -107,6 +110,7 @@ export function Row({
 					{hasNote ? <div className="text-muted-foreground">{note}</div> : null}
 				</div>
 			) : null}
+			{action}
 		</li>
 	)
 }

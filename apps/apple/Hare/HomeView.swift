@@ -12,8 +12,7 @@ struct HomeView: View {
 	@State private var settingsAgent: Agent?
 	@State private var showsCreateAgent = false
 	@State private var showsUsage = false
-	@State private var pauseError: String?
-	@State private var pauseFeedbackCount = 0
+	@State private var agentAction: AgentAction?
 	@State private var refreshFeedbackCount = 0
 
 	private var canManage: Bool { model.canManageAgents }
@@ -49,7 +48,6 @@ struct HomeView: View {
 			refreshFeedbackCount += 1
 		}
 		.hareSensoryFeedback(.selection, trigger: model.selectedOrgID)
-		.hareSensoryFeedback(.success, trigger: pauseFeedbackCount)
 		.hareSensoryFeedback(.impact, trigger: refreshFeedbackCount)
 		.animation(HareMotion.animation(HareMotion.standard, reduceMotion: reduceMotion), value: model.agents.count)
 		.toolbar {
@@ -106,17 +104,7 @@ struct HomeView: View {
 					}
 			}
 		}
-		.alert(
-			"Couldn't Update Agent",
-			isPresented: Binding(
-				get: { pauseError != nil },
-				set: { if !$0 { pauseError = nil } }
-			)
-		) {
-			Button("OK", role: .cancel) {}
-		} message: {
-			Text(pauseError ?? "")
-		}
+		.agentLifecycle($agentAction)
 	}
 
 	private var organizationMenu: some View {
@@ -178,18 +166,7 @@ struct HomeView: View {
 	private var agents: some View {
 		Section("Agents") {
 			ForEach(model.agents) { agent in
-				NavigationLink(value: agent.id) {
-					AgentRow(agent: agent)
-						.equatable()
-				}
-				.accessibilityLabel(agent.name)
-				.accessibilityValue(agent.modelId ?? "No version yet")
-				.agentActions(
-					agent,
-					settings: $settingsAgent,
-					canManage: canManage,
-					onTogglePause: { togglePause($0) }
-				)
+				AgentListItemRow(agent: agent, settings: $settingsAgent, action: $agentAction)
 			}
 			if model.agents.isEmpty {
 				if model.isLoadingAgents {
@@ -209,21 +186,6 @@ struct HomeView: View {
 						}
 					}
 				}
-			}
-		}
-	}
-
-	private func togglePause(_ agent: Agent) {
-		guard let orgID = model.selectedOrgID else { return }
-		let paused = agent.status != .suspended
-		Task {
-			do {
-				_ = try await model.client.setAgentPaused(
-					orgId: orgID, agentId: agent.id, paused: paused)
-				pauseFeedbackCount += 1
-				await model.loadAgents()
-			} catch {
-				pauseError = error.localizedDescription
 			}
 		}
 	}

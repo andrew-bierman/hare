@@ -31,6 +31,19 @@ extension APIClient {
 			body: try encoder.encode(body))
 	}
 
+	public func archivedAgents(orgId: Org.ID) async throws -> [Agent] {
+		try await get(AgentsResponse.self, "orgs/\(escape(orgId))/agents/archived").agents
+	}
+
+	public func setAgentArchived(
+		orgId: Org.ID, agentId: Agent.ID, archived: Bool
+	) async throws -> SetAgentArchivedResponse {
+		let body: JSONValue = ["archived": .bool(archived)]
+		return try await call(
+			SetAgentArchivedResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/archived", method: "PUT",
+			body: try encoder.encode(body))
+	}
+
 	public func deleteAgent(orgId: Org.ID, agentId: Agent.ID) async throws -> DeleteAgentResponse {
 		try await call(
 			DeleteAgentResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))", method: "DELETE")

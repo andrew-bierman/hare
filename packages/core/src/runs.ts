@@ -49,6 +49,7 @@ export const REFUSAL_STATUS: Record<RefusalCode, OperationErrorStatus> = {
 	agent_cap: 'TOO_MANY_REQUESTS',
 	org_suspended: 'FORBIDDEN',
 	agent_suspended: 'FORBIDDEN',
+	agent_archived: 'FORBIDDEN',
 }
 
 export const runAgentOp = defineOperation({

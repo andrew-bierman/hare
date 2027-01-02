@@ -9,7 +9,7 @@ import {
 } from '@hare/definition'
 import { fetchCatalog } from '@hare/kit'
 import { offeredTemplates, resolve, TEMPLATE_KINDS, templateKindOf } from '@hare/templates'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { byokProvidersForOrg, ByokModelOptionOutput } from './byok-models'
 import { byokForOrg } from './live-byok-models'
@@ -58,8 +58,15 @@ export async function ensureCatalogFresh(deps: Pick<OperationDeps, 'db' | 'ai' |
 	await ensureFreshCatalog(deps.db, () => fetchCatalog(ai), { background: deps.background })
 }
 
-/** An org's agents, newest first; the caller has checked membership. */
-export async function listAgentsIn(db: Db, organizationId: string) {
+/**
+ * An org's agents, newest first; the caller has checked membership. Archived agents are listed only on
+ * their own, so nothing that picks from the list (pickers, Home, the apps) offers one.
+ */
+export async function listAgentsIn(
+	db: Db,
+	organizationId: string,
+	options: { archived?: boolean } = {},
+) {
 	const rows = await db
 		.select({
 			id: agents.id,
@@ -71,7 +78,12 @@ export async function listAgentsIn(db: Db, organizationId: string) {
 		})
 		.from(agents)
 		.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
-		.where(eq(agents.organizationId, organizationId))
+		.where(
+			and(
+				eq(agents.organizationId, organizationId),
+				options.archived ? isNotNull(agents.archivedAt) : isNull(agents.archivedAt),
+			),
+		)
 		.orderBy(desc(agents.createdAt))
 	return rows.map(({ definition, createdAt, ...row }) => ({
 		...row,
@@ -93,6 +105,21 @@ export const listAgentsOp = defineOperation({
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		return { role: org.role, agents: await listAgentsIn(ctx.db, org.id) }
+	},
+})
+
+export const listArchivedAgentsOp = defineOperation({
+	name: 'listArchivedAgents',
+	summary: 'List the archived agents in an organization',
+	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/agents/archived' },
+	input: EmptyInput,
+	output: apiV1Agents,
+	run: async (ctx) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		return { role: org.role, agents: await listAgentsIn(ctx.db, org.id, { archived: true }) }
 	},
 })
 
@@ -311,6 +338,41 @@ export const setAgentPausedOp = defineOperation({
 		if (!agent) throw new OperationError('NOT_FOUND', 'Agent not found.')
 		await suspend(ctx.db, { agentId: agent.id, suspended: input.paused })
 		return { paused: input.paused }
+	},
+})
+
+export const SetAgentArchivedBody = z.object({ archived: z.boolean() })
+export const SetAgentArchivedOutput = z.object({ archived: z.boolean() })
+
+/**
+ * Archiving only marks the row: every turn, schedule, webhook and workflow reads it and is refused, as
+ * for a pause, and restoring brings the agent back as it was (a paused one stays paused).
+ */
+export const setAgentArchivedOp = defineOperation({
+	name: 'setAgentArchived',
+	summary:
+		'Archive an agent (hidden, nothing starts on it, everything is kept) or restore an archived one',
+	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'PUT', path: '/orgs/:orgId/agents/:agentId/archived' },
+	input: SetAgentArchivedBody.extend(AgentIdInput.shape),
+	output: SetAgentArchivedOutput,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const [agent] = await ctx.db
+			.select({ id: agents.id, archivedAt: agents.archivedAt })
+			.from(agents)
+			.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, org.id)))
+			.limit(1)
+		if (!agent) throw new OperationError('NOT_FOUND', 'Agent not found.')
+		if (Boolean(agent.archivedAt) !== input.archived) {
+			await ctx.db
+				.update(agents)
+				.set({ archivedAt: input.archived ? new Date(ctx.now?.() ?? Date.now()) : null })
+				.where(eq(agents.id, agent.id))
+		}
+		return { archived: input.archived }
 	},
 })
 

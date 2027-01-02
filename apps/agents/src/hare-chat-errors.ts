@@ -23,7 +23,9 @@ export class SpendRefusedError extends AgentUnavailableError {
 	constructor(refusal: Refusal) {
 		super(
 			refusal.message,
-			['account_closing', 'org_suspended', 'agent_suspended'].includes(refusal.code)
+			['account_closing', 'org_suspended', 'agent_suspended', 'agent_archived'].includes(
+				refusal.code,
+			)
 				? 'FORBIDDEN'
 				: 'BAD_REQUEST',
 		)

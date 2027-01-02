@@ -51,6 +51,7 @@ const REFUSAL_STATUS: Record<RefusalCode, RunAgentRpcErrorStatus> = {
 	agent_cap: 'TOO_MANY_REQUESTS',
 	org_suspended: 'FORBIDDEN',
 	agent_suspended: 'FORBIDDEN',
+	agent_archived: 'FORBIDDEN',
 	account_closing: 'FORBIDDEN',
 }
 

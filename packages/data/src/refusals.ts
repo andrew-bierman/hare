@@ -2,7 +2,13 @@
 import { ACCOUNT_CLOSING_MESSAGE } from '@hare/kit/browser'
 
 export type RefusalCode =
-	'account_closing' | 'org_suspended' | 'agent_suspended' | 'no_balance' | 'org_cap' | 'agent_cap'
+	| 'account_closing'
+	| 'org_suspended'
+	| 'agent_suspended'
+	| 'agent_archived'
+	| 'no_balance'
+	| 'org_cap'
+	| 'agent_cap'
 
 export interface Refusal {
 	code: RefusalCode
@@ -14,6 +20,7 @@ export const REFUSALS: Record<RefusalCode, string> = {
 	account_closing: ACCOUNT_CLOSING_MESSAGE,
 	org_suspended: 'This organization is suspended.',
 	agent_suspended: 'This agent is paused.',
+	agent_archived: 'This agent is archived.',
 	no_balance: 'Out of credits: add credits to keep chatting.',
 	org_cap: "The organization's daily spend cap is reached. It resets at midnight.",
 	agent_cap: "This agent's daily spend cap is reached. It resets at midnight.",

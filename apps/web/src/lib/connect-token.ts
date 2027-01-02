@@ -1,5 +1,5 @@
 // Connect tokens: what the browser presents to hare-agents to open its thread with an agent.
-import { type createDb, listOrgProviderKeys, loadAgentTurn } from '@hare/data'
+import { agentRefusal, type createDb, listOrgProviderKeys, loadAgentTurn } from '@hare/data'
 import {
 	CONNECT_AUDIENCE,
 	CONNECT_TOKEN_TTL,
@@ -17,7 +17,7 @@ import { requireMember } from './auth-guards'
 
 /**
  * Signs a connect token for the caller's own thread with an agent in their active org. Refuses a
- * non-member, an agent in another org, a suspended agent or org, and an org without credit whose agent
+ * non-member, an agent in another org, a paused or archived agent, a suspended org, and an org without credit whose agent
  * runs on a model Hare bills.
  */
 export async function issueConnectToken(options: {
@@ -45,7 +45,7 @@ export async function signConnectToken(options: {
 }) {
 	const { auth, db, userId, organizationId, agentId, mode } = options
 	const [row] = await db
-		.select({ agentStatus: agents.status, billing: orgBilling })
+		.select({ agentStatus: agents.status, archivedAt: agents.archivedAt, billing: orgBilling })
 		.from(agents)
 		.leftJoin(orgBilling, eq(orgBilling.organizationId, agents.organizationId))
 		.where(and(eq(agents.id, agentId), eq(agents.organizationId, organizationId)))
@@ -53,8 +53,8 @@ export async function signConnectToken(options: {
 	if (!row) throw new APIError('NOT_FOUND', { message: 'No such agent in this organization.' })
 	if (row.billing?.status !== 'active')
 		throw new APIError('FORBIDDEN', { message: REFUSALS.org_suspended })
-	if (row.agentStatus !== 'active')
-		throw new APIError('FORBIDDEN', { message: REFUSALS.agent_suspended })
+	const refusal = agentRefusal({ status: row.agentStatus, archivedAt: row.archivedAt })
+	if (refusal) throw new APIError('FORBIDDEN', { message: REFUSALS[refusal] })
 	if (
 		mode !== 'self' &&
 		row.billing.balanceMicroUsd <= 0 &&

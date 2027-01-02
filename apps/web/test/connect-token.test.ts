@@ -2,6 +2,7 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
 import { CONNECT_AUDIENCE } from '@hare/data/connect'
+import { REFUSALS } from '@hare/data/refusals'
 import { agents, agentVersions, orgBilling, orgProviderKeys } from '@hare/data/schema'
 import { eq } from 'drizzle-orm'
 import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from 'jose'
@@ -127,6 +128,15 @@ describe('connectToken for an org without credit', () => {
 	it('refuses one when the key does not cover the agent’s model', async () => {
 		const owner = await brokeOwner({ modelId: 'anthropic/claude-sonnet-5', keyProvider: 'openai' })
 		await expect(issue(owner.headers, owner.agentId)).rejects.toMatchObject({ statusCode: 402 })
+	})
+
+	it('refuses an archived agent as archived, not for the empty balance', async () => {
+		const owner = await brokeOwner({ modelId: 'openai/gpt-5', keyProvider: 'openai' })
+		await db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, owner.agentId))
+		await expect(issue(owner.headers, owner.agentId)).rejects.toMatchObject({
+			statusCode: 403,
+			message: REFUSALS.agent_archived,
+		})
 	})
 })
 

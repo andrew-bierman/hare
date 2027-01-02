@@ -1,9 +1,16 @@
 import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import { BotIcon, FileUpIcon, MoreHorizontalIcon, SearchIcon } from 'lucide-react'
+import {
+	ArchiveRestoreIcon,
+	BotIcon,
+	FileUpIcon,
+	MoreHorizontalIcon,
+	SearchIcon,
+} from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { ImportAgentDialog } from '@/components/agent-export-import'
+import { AgentMenu } from '@/components/agent-lifecycle'
 import { LoadError } from '@/components/load-error'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
 import { NoAgentsEmpty } from '@/components/no-agents-empty'
@@ -27,7 +34,8 @@ import {
 	ItemTitle,
 } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
-import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
+import { useSetAgentArchived } from '@/lib/agent-archive'
+import { agentsQuery, archivedAgentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { agentDefinitionQuery } from '@/lib/agent-settings'
 import { useAgentsLive } from '@/lib/db'
 
@@ -39,13 +47,21 @@ interface AgentRow {
 	status: string
 }
 
-type AgentStatusFilter = 'all' | 'active' | 'paused'
+const STATUS_FILTERS = [
+	{ id: 'all', label: 'All' },
+	{ id: 'active', label: 'Active' },
+	{ id: 'paused', label: 'Paused' },
+	{ id: 'archived', label: 'Archived' },
+] as const
+
+type AgentStatusFilter = (typeof STATUS_FILTERS)[number]['id']
 
 function AgentsListBody({
 	isPending,
 	isError,
 	list,
 	agents,
+	archived,
 	orgId,
 	canCreate,
 	templateTitle,
@@ -58,6 +74,7 @@ function AgentsListBody({
 		typeof useQuery<Awaited<ReturnType<NonNullable<ReturnType<typeof agentsQuery>['queryFn']>>>>
 	>
 	agents: readonly AgentRow[]
+	archived: readonly AgentRow[]
 	orgId: string
 	canCreate: boolean
 	templateTitle: (id: string) => string
@@ -67,9 +84,11 @@ function AgentsListBody({
 	const [search, setSearch] = useState('')
 	const [statusFilter, setStatusFilter] = useState<AgentStatusFilter>('all')
 
+	const showsArchived = statusFilter === 'archived'
+
 	const filteredAgents = useMemo(() => {
 		const q = search.trim().toLowerCase()
-		return agents.filter((agent) => {
+		return (showsArchived ? archived : agents).filter((agent) => {
 			if (statusFilter === 'active' && agent.status !== 'active') return false
 			if (statusFilter === 'paused' && agent.status === 'active') return false
 			if (!q) return true
@@ -79,7 +98,7 @@ function AgentsListBody({
 				modelLabel(agent.modelId).toLowerCase().includes(q)
 			)
 		})
-	}, [agents, search, statusFilter, templateTitle, modelLabel])
+	}, [agents, archived, showsArchived, search, statusFilter, templateTitle, modelLabel])
 
 	if (isPending) {
 		return (
@@ -93,12 +112,13 @@ function AgentsListBody({
 	if (isError) {
 		return <LoadError title="Could not load agents" query={list} />
 	}
-	if (agents.length === 0) {
+	if (agents.length === 0 && archived.length === 0 && !showsArchived) {
 		return <NoAgentsEmpty orgId={orgId} canCreate={canCreate} />
 	}
+	const total = agents.length + archived.length
 	return (
 		<div className="flex flex-col gap-3">
-			{agents.length > 1 && (
+			{(total > 1 || archived.length > 0 || showsArchived) && (
 				<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 					<div className="relative max-w-xs flex-1">
 						<SearchIcon
@@ -113,54 +133,93 @@ function AgentsListBody({
 							className="pl-8"
 						/>
 					</div>
-					<div className="flex items-center gap-1.5" role="group" aria-label="Filter by status">
-						{(['all', 'active', 'paused'] as const).map((status) => (
+					<div
+						className="flex flex-wrap items-center gap-1.5"
+						role="group"
+						aria-label="Filter by status"
+					>
+						{STATUS_FILTERS.map(({ id, label }) => (
 							<Button
-								key={status}
+								key={id}
 								type="button"
 								size="sm"
-								variant={statusFilter === status ? 'default' : 'outline'}
-								aria-pressed={statusFilter === status}
-								onClick={() => setStatusFilter(status)}
+								variant={statusFilter === id ? 'default' : 'outline'}
+								aria-pressed={statusFilter === id}
+								onClick={() => setStatusFilter(id)}
 							>
-								{status === 'all' ? 'All' : status === 'active' ? 'Active' : 'Paused'}
+								{label}
+								{id === 'archived' && archived.length > 0 ? ` (${archived.length})` : ''}
 							</Button>
 						))}
 					</div>
 				</div>
 			)}
 			{filteredAgents.length === 0 ? (
-				<p className="text-muted-foreground text-sm">No agents match this filter.</p>
+				<p className="text-muted-foreground text-sm">
+					{search.trim() || statusFilter === 'active' || statusFilter === 'paused'
+						? 'No agents match this filter.'
+						: showsArchived
+							? 'No archived agents. Archiving hides an agent and keeps everything in it.'
+							: 'Every agent is archived. Open Archived to restore one.'}
+				</p>
 			) : (
 				<ItemGroup>
 					{filteredAgents.map((agent) => (
-						<Item key={agent.id} variant="outline" asChild>
-							<Link
-								to="/chat/$agentId"
-								params={{ agentId: agent.id }}
-								onMouseEnter={() => onPrefetchAgent(agent.id)}
-								onFocus={() => onPrefetchAgent(agent.id)}
-							>
-								<ItemMedia variant="icon">
-									<BotIcon />
-								</ItemMedia>
-								<ItemContent>
-									<ItemTitle title={agent.name}>{agent.name}</ItemTitle>
-									<ItemDescription>
-										{templateTitle(agent.templateId)} · {modelLabel(agent.modelId)}
-									</ItemDescription>
-								</ItemContent>
-								{agent.status === 'active' ? null : (
-									<ItemActions>
-										<Badge variant="secondary">Paused</Badge>
-									</ItemActions>
+						<Item
+							key={agent.id}
+							variant="outline"
+							className="relative flex-nowrap has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-[3px] has-[a:focus-visible]:ring-ring/50 has-[a:hover]:bg-muted"
+						>
+							<ItemMedia variant="icon">
+								<BotIcon />
+							</ItemMedia>
+							<ItemContent className="min-w-0">
+								<ItemTitle title={agent.name}>
+									{/* The link covers the row; the buttons sit above it. */}
+									<Link
+										to="/chat/$agentId"
+										params={{ agentId: agent.id }}
+										className="outline-none after:absolute after:inset-0"
+										onMouseEnter={() => onPrefetchAgent(agent.id)}
+										onFocus={() => onPrefetchAgent(agent.id)}
+									>
+										{agent.name}
+									</Link>
+								</ItemTitle>
+								<ItemDescription>
+									{templateTitle(agent.templateId)} · {modelLabel(agent.modelId)}
+								</ItemDescription>
+							</ItemContent>
+							<ItemActions className="relative">
+								{showsArchived ? (
+									canCreate && <RestoreButton orgId={orgId} agentId={agent.id} name={agent.name} />
+								) : agent.status === 'active' ? null : (
+									<Badge variant="secondary">Paused</Badge>
 								)}
-							</Link>
+								<AgentMenu orgId={orgId} agentId={agent.id} />
+							</ItemActions>
 						</Item>
 					))}
 				</ItemGroup>
 			)}
 		</div>
+	)
+}
+
+function RestoreButton({ orgId, agentId, name }: { orgId: string; agentId: string; name: string }) {
+	const setArchived = useSetAgentArchived({ orgId, agentId })
+	return (
+		<Button
+			type="button"
+			variant="outline"
+			size="sm"
+			aria-label={`Restore ${name}`}
+			disabled={setArchived.isPending}
+			onClick={() => setArchived.mutate(false)}
+		>
+			<ArchiveRestoreIcon />
+			Restore
+		</Button>
 	)
 }
 
@@ -187,6 +246,8 @@ function AgentsMenu({ orgId }: { orgId: string }) {
 	)
 }
 
+const NONE: readonly AgentRow[] = []
+
 export function AgentsPage() {
 	const queryClient = useQueryClient()
 	const { session } = useRouteContext({ from: '/_app/agents' })
@@ -194,6 +255,7 @@ export function AgentsPage() {
 	const list = useQuery(agentsQuery(orgId))
 	const { data, isPending, isError } = list
 	const liveAgents = useAgentsLive(orgId)
+	const archive = useQuery(archivedAgentsQuery(orgId))
 	const agents = useMemo(
 		() => liveAgents.data ?? data?.agents ?? [],
 		[liveAgents.data, data?.agents],
@@ -238,6 +300,7 @@ export function AgentsPage() {
 					isError={isError}
 					list={list}
 					agents={agents}
+					archived={archive.data?.agents ?? NONE}
 					orgId={orgId}
 					canCreate={canCreate}
 					templateTitle={templateTitle}

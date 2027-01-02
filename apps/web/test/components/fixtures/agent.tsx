@@ -22,6 +22,8 @@ import { AgentVersions } from '@/components/agent-versions'
 import { SkillEditorCard } from '@/components/agent-skill-editor'
 import { AgentSkills } from '@/components/agent-skills'
 import { AgentWebhooks } from '@/components/agent-webhooks'
+import { Button } from '@/components/ui/button'
+import { AgentMenu, AgentRemovalSection } from '@/components/agent-lifecycle'
 import { AgentsPage } from '@/components/agents-page'
 import { ArtifactPreview } from '@/components/artifact-preview'
 import { VaultedToolOutputControl } from '@/components/tool-output-viewer'
@@ -222,6 +224,7 @@ export const fixtures: Fixture[] = [
 					]}
 				/>
 				<AgentList
+					renderMenu={() => <Button size="icon-sm" aria-label="More actions" />}
 					agents={many(7, (i) => ({
 						id: `a${i}`,
 						name: `${i}${LONG_NAME}`,
@@ -410,6 +413,27 @@ export const fixtures: Fixture[] = [
 			await click(/Test signed request/)
 		},
 		ready: 'Copy your signing secret now',
+	},
+	{
+		file: 'agent-lifecycle.tsx',
+		render: () =>
+			inShell(
+				<div className="p-4">
+					<AgentRemovalSection orgId="o" agentId="a0" />
+					<AgentMenu orgId="o" agentId="a0" />
+				</div>,
+			),
+		api: [
+			[
+				/^GET .*\/agents(\?|$)/,
+				{
+					role: 'owner',
+					agents: [{ id: 'a0', name: LONG_NAME, templateId: 't', modelId: 'm', status: 'active' }],
+				},
+			],
+		],
+		act: () => click(`More actions for ${LONG_NAME}`),
+		ready: 'Archive or delete',
 	},
 	{
 		file: 'agents-page.tsx',

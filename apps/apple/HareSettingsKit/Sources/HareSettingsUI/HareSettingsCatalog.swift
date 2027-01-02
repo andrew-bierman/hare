@@ -74,6 +74,7 @@ private struct Hinted<Content: View>: View {
 /// The root: a segmented picker of the spec's pages over a grouped `Form`.
 private struct FormRoot: View {
 	let ctx: Context
+	@Environment(\.settingsFooter) private var footer
 	@State private var page: String?
 	@State private var initialModelID: String?
 	@State private var offeredForModel: String?
@@ -170,6 +171,7 @@ private struct FormRoot: View {
 					child.content
 				}
 			}
+			footer
 		}
 		.formStyle(.grouped)
 		.sensoryFeedback(.selection, trigger: selected)
@@ -805,14 +807,22 @@ extension String {
 /// Renders a loaded settings spec with `HareSettingsCatalog`.
 public struct SettingsSpecForm: View {
 	@ObservedObject var model: JSONRenderModel
+	private let footer: AnyView
 
-	public init(model: JSONRenderModel) {
+	/// `footer` is the host's own sections, shown at the bottom of every page of the form.
+	public init(model: JSONRenderModel, @ViewBuilder footer: () -> some View = { EmptyView() }) {
 		self.model = model
+		self.footer = AnyView(footer())
 	}
 
 	public var body: some View {
 		if let tree = model.tree() {
 			tree.content
+				.environment(\.settingsFooter, footer)
 		}
 	}
+}
+
+extension EnvironmentValues {
+	@Entry fileprivate var settingsFooter: AnyView?
 }
