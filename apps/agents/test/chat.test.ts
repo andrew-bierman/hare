@@ -1886,6 +1886,35 @@ describe('Tool approval', () => {
 		ws.close()
 	})
 
+	it('refuses an approval when code was turned off while the definition was being read', async () => {
+		const tools = {
+			codeExecution: true,
+			approval: { codeExecution: 'always', webSearch: 'ask' },
+		} as const
+		const agentId = await seedAgent(definition({ tools }))
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).webSearch
+		const { ws, frames } = await connect(agentId)
+		const req = sendChat(ws, runCode(SEARCH_CODE))
+		await done(frames, req.request)
+		const [action] = await call<PendingAction[]>(ws, 'pendingExecutions')
+
+		const outcome = await runInDurableObject(stub, async (instance) => {
+			// A read that began before the publish, and is still going when the approval arrives.
+			const earlier = instance.getDefaultTimezone()
+			await publish(agentId, definition({ tools: { ...tools, codeExecution: false } }))
+			const approved = await instance.approveExecution(action!.executionId, action!.seq)
+			await earlier
+			return approved
+		})
+		expect(outcome).toMatchObject({
+			status: 'error',
+			error: expect.stringContaining('turned off'),
+		})
+		expect((await stub.stubCallsForTest()).webSearch).toBe(before)
+		ws.close()
+	})
+
 	it.each(BROWSER_ENGINES)(
 		'asks before running the %s browser by default',
 		async (browserEngine) => {
