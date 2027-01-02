@@ -175,6 +175,12 @@ public actor APIClient: HareClient {
 		try? store.clear()
 	}
 
+	/// Failures to connect at all: the request did not leave the device.
+	private static let neverSent: Set<URLError.Code> = [
+		.notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .dataNotAllowed,
+		.internationalRoamingOff, .secureConnectionFailed,
+	]
+
 	public func deleteAccount() async throws -> Bool {
 		// A renewal that fails here has sent nothing, so it is not mistaken for a lost reply.
 		_ = try await validTokens()
@@ -183,7 +189,7 @@ public actor APIClient: HareClient {
 		do {
 			(data, response) = try await send("me", method: "DELETE")
 		} catch let error as URLError
-			where ![.notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains(error.code)
+			where !Self.neverSent.contains(error.code)
 		{
 			throw DeletionUnanswered(error)
 		}

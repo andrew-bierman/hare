@@ -303,9 +303,12 @@ struct APIClientTests {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
 		let transport = FakeTransport { _ in (500, #"{"error":"INTERNAL","message":"Could not delete your account."}"#) }
 		let client = APIClient(baseURL: base, store: store, transport: transport)
-		await #expect(throws: APIError.server(status: 500, error: "INTERNAL", message: "Could not delete your account.")) {
+		let failure = await #expect(throws: DeletionUnanswered.self) {
 			_ = try await client.deleteAccount()
 		}
+		#expect(
+			failure?.underlying as? APIError
+				== .server(status: 500, error: "INTERNAL", message: "Could not delete your account."))
 		#expect(try store.load() != nil)
 	}
 
