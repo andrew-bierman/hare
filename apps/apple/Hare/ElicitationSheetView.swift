@@ -26,8 +26,7 @@ struct ElicitationSheetView: View {
 					)
 				}
 			}
-			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-			.frame(maxWidth: .infinity)
+			.readableListWidth()
 			.overlay {
 				if session.elicitations.isEmpty {
 					ContentUnavailableView(

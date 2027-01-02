@@ -42,8 +42,7 @@ struct HomeView: View {
 	var body: some View {
 		list
 		// Keep the feed at a readable measure on wide or unfolded displays; compact iPhone is unchanged.
-		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-		.frame(maxWidth: .infinity)
+		.readableListWidth()
 		.navigationTitle("Home")
 		.refreshable {
 			await model.refresh()
