@@ -23,6 +23,7 @@
 //   5. Ask Apple to revoke the person's Sign in with Apple tokens. Last, so that a refusal or an outage there
 //      can neither stop the deletion nor cut off an account that is still here. The answer says if it failed,
 //      and the job tries again. The tokens wait in `account_deletions` until Apple confirms or the last quick try.
+//      Hare's GitHub grant is ended the same way, with the same limits.
 import {
 	claimAccountDeletion,
 	completeAccountDeletion,
@@ -35,6 +36,7 @@ import {
 	listForDestruction,
 	noteDeletionStep,
 	organizationThreads,
+	pendingAccess,
 	postponeAccountDeletion,
 	recordAccountDeletion,
 	retryTransient,
@@ -42,7 +44,6 @@ import {
 	describeError,
 } from '@hare/data'
 import {
-	account,
 	invitation,
 	member,
 	organization,
@@ -67,6 +68,7 @@ import { and, eq, exists, gt, inArray, isNotNull, ne, not, notExists, or, sql } 
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { appleAccessOf, endAppleAccess } from './delete-account-apple'
+import { endGithubGrants, githubGrantsOf } from './delete-account-github'
 import { promoteSuccessor } from './members'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 
@@ -308,19 +310,6 @@ const failureOf = (error: unknown) =>
 				.map(({ name, message }) => [name, ...(message.match(/SQLITE_\w+/) ?? [])].join(' '))
 				.join(' < ')
 
-/** While the tokens are still there. GitHub being unreachable does not keep anyone's account. */
-async function endGithubGrant(ctx: OperationDeps, userId: string) {
-	try {
-		const rows = await ctx.db
-			.select({ accessToken: account.accessToken })
-			.from(account)
-			.where(and(eq(account.userId, userId), eq(account.providerId, 'github')))
-		for (const { accessToken } of rows) if (accessToken) await ctx.revokeGithubGrant?.(accessToken)
-	} catch (error) {
-		console.error('Could not end a GitHub grant', failureOf(error))
-	}
-}
-
 /** Steps 1 to 4 for a user row that is still there. */
 async function deleteUserRow(ctx: OperationDeps, of: { userId: string; email: string }) {
 	const { db } = ctx
@@ -349,9 +338,10 @@ async function deleteUserRow(ctx: OperationDeps, of: { userId: string; email: st
 				]
 			},
 		)
-		// Kept before the user row goes, and `apple_tokens` with it.
-		await keepPendingAccess(db, { userId, pendingAccess: appleAccess })
-		await endGithubGrant(ctx, userId)
+		// A failure here stops the run: going on would read as GitHub having confirmed.
+		const githubGrants = await retryTransient(() => githubGrantsOf(db, userId))
+		// Kept before the user row goes, and the tokens with it.
+		await keepPendingAccess(db, { userId, pendingAccess: [...appleAccess, ...githubGrants] })
 		await db.batch([
 			db
 				.delete(verification)
@@ -388,10 +378,7 @@ async function deleteUserRow(ctx: OperationDeps, of: { userId: string; email: st
 	return [...organizationIds]
 }
 
-/**
- * All that is left of a deletion this run holds, from wherever an earlier one stopped. `revoked` false: the
- * account is gone but Apple is still to be asked again.
- */
+/** All that is left of a deletion this run holds, from wherever an earlier one stopped. */
 async function runDeletion(ctx: OperationDeps, userId: string) {
 	const { db } = ctx
 	const [row] = await db
@@ -404,6 +391,16 @@ async function runDeletion(ctx: OperationDeps, userId: string) {
 	else await destroyListed(ctx, { userId, organizationIds: [] })
 
 	const apple = await endAppleAccess(ctx, userId)
+	const githubEnded = await endGithubGrants(ctx, userId)
+	// One provider confirmed and one did not: only the other is asked again, or reported.
+	if (apple.revoked !== githubEnded) {
+		const left = apple.revoked ? 'github' : 'apple'
+		const pending = await pendingAccess(db, userId)
+		await keepPendingAccess(db, {
+			userId,
+			pendingAccess: pending.filter(({ provider }) => provider === left),
+		})
+	}
 	const kept = new Set<string>()
 	for (let i = 0; i < ids.length; i += ID_CHUNK) {
 		const rows = await db
@@ -413,7 +410,12 @@ async function runDeletion(ctx: OperationDeps, userId: string) {
 		for (const { id } of rows) kept.add(id)
 	}
 	return {
-		revoked: apple.revoked,
+		/** Set while a provider is still to be asked again. */
+		unconfirmed: !apple.revoked
+			? 'Apple did not confirm'
+			: !githubEnded
+				? 'GitHub did not confirm'
+				: undefined,
 		output: {
 			ok: true as const,
 			deletedOrganizations: ids.filter((id) => !kept.has(id)),
@@ -440,8 +442,8 @@ async function runClaimed(ctx: OperationDeps, of: { userId: string; retryAt: () 
 		throw error
 	}
 	try {
-		if (result.revoked) await completeAccountDeletion(db, userId)
-		else await postpone('Apple did not confirm')
+		if (result.unconfirmed) await postpone(result.unconfirmed)
+		else await completeAccountDeletion(db, userId)
 	} catch (error) {
 		// The account is gone: the job finds nothing left to do and removes the row.
 		console.error('Could not close an account deletion', failureOf(error))

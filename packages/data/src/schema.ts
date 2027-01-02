@@ -270,12 +270,23 @@ export const accountDeletionSteps = [
 ] as const
 
 /** Access still to end at a provider once the user row, and so the tokens kept with it, is gone. */
-export type PendingAccess = {
+export type PendingAccess = PendingAppleAccess | PendingGithubGrant
+
+export type PendingAppleAccess = {
 	provider: 'apple'
 	appleId: string
 	client: 'app' | 'web'
 	refreshToken: string | null
 	/** There was a token, and it was cleared before Apple confirmed. */
+	dropped?: boolean
+}
+
+/** Hare's grant on a GitHub account, ended with one of the access tokens it gave. */
+export type PendingGithubGrant = {
+	provider: 'github'
+	githubId: string
+	githubToken: string | null
+	/** As for Apple: the token was cleared before GitHub confirmed. */
 	dropped?: boolean
 }
 
