@@ -134,8 +134,7 @@ public struct ElicitationField: Codable, Hashable, Sendable, Identifiable {
 	private static func optionalDouble(_ raw: JSONValue?) -> Double?? {
 		switch raw {
 		case nil, .null: .some(nil)
-		case .number(let value): .some(value)
-		default: nil
+		default: raw?.number.map { .some($0) }
 		}
 	}
 
@@ -144,6 +143,8 @@ public struct ElicitationField: Codable, Hashable, Sendable, Identifiable {
 		case nil, .null: .some(nil)
 		case .number(let value):
 			Int(exactly: value).map { .some($0) }
+		case .largeInteger(let value):
+			Int(value.description).map { .some($0) }
 		default: nil
 		}
 	}
@@ -515,14 +516,14 @@ public enum ElicitationDraft {
 				if case .text(let s) = value {
 					let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
 					if !trimmed.isEmpty, let num = Double(trimmed), num.isFinite {
-						result[field.key] = .number(num)
+						result[field.key] = Int(trimmed).map(JSONValue.init(wholeNumber:)) ?? .number(num)
 					}
 				}
 			case .integer:
 				if case .text(let s) = value {
 					let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
 					if !trimmed.isEmpty, let intVal = Int(trimmed) {
-						result[field.key] = .number(Double(intVal))
+						result[field.key] = JSONValue(wholeNumber: intVal)
 					}
 				}
 			case .select:

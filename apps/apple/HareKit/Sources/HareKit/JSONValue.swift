@@ -51,11 +51,23 @@ public enum JSONValue: Hashable, Sendable, Codable {
 	/// From 2^53 up, neighbouring whole numbers can share one `Double`.
 	private static let exactIntegerLimit = 9_007_199_254_740_992.0
 
+	/// `largeInteger` when `value` would print as a different number.
 	private static func exactNumber(_ value: Double, decimal: Decimal?) -> JSONValue {
 		guard value.magnitude >= exactIntegerLimit, let decimal, decimal.isFinite, decimal.exponent >= 0,
-			Decimal(string: String(format: "%.0f", value)) != decimal
+			Decimal(string: "\(value)") != decimal
 		else { return .number(value) }
 		return .largeInteger(decimal)
+	}
+
+	private static func exactNumber(_ number: NSNumber) -> JSONValue {
+		// A number written with an exponent arrives as a `Double`; turning that into a `Decimal` makes up digits.
+		let isDouble = !(number is NSDecimalNumber) && ["d", "f"].contains(String(cString: number.objCType))
+		return exactNumber(number.doubleValue, decimal: isDouble ? nil : number.decimalValue)
+	}
+
+	/// A whole number with every digit kept.
+	public init(wholeNumber value: Int) {
+		self = Self.exactNumber(Double(value), decimal: Decimal(value))
 	}
 
 	private static func makeEncoder(pretty: Bool) -> JSONEncoder {
@@ -86,13 +98,13 @@ public enum JSONValue: Hashable, Sendable, Codable {
 				if CFGetTypeID(number) == CFBooleanGetTypeID() {
 					self = .bool(number.boolValue)
 				} else {
-					self = Self.exactNumber(number.doubleValue, decimal: number.decimalValue)
+					self = Self.exactNumber(number)
 				}
 			#else
 				if type(of: number) == type(of: NSNumber(value: true)) {
 					self = .bool(number.boolValue)
 				} else {
-					self = Self.exactNumber(number.doubleValue, decimal: number.decimalValue)
+					self = Self.exactNumber(number)
 				}
 			#endif
 		} else if let array = raw as? [Any] {

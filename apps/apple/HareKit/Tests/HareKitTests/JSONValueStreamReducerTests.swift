@@ -24,7 +24,8 @@ struct JSONValueStreamReducerTests {
 	}
 
 	@Test func wholeNumbersTooLargeForADoubleKeepEveryDigit() throws {
-		for digits in ["9007199254740993", "-9007199254740993", "1234567890123456789", "18446744073709551615"] {
+		for digits in ["9007199254740993", "-9007199254740993", "1152921504606846976", "1234567890123456768", "1234567890123456789",
+			"18446744073709551615", "1234567890123456789012345"] {
 			let text = "{\"id\":\(digits)}"
 			let parsed = try #require(JSONValue.parse(text))
 			#expect(parsed.jsonString == text)
@@ -35,7 +36,25 @@ struct JSONValueStreamReducerTests {
 		}
 		// Numbers a `Double` holds exactly stay ordinary numbers.
 		#expect(JSONValue.parse("9007199254740992") == .number(9_007_199_254_740_992))
-		#expect(JSONValue.parse("1e300") == .number(1e300))
+		for text in ["1e23", "1.2345678901234568e25", "1e300"] {
+			let expected = JSONValue.number(try #require(Double(text)))
+			#expect(JSONValue.parse(text) == expected)
+			#expect(try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) == expected)
+		}
+	}
+
+	@Test func questionsKeepLargeWholeNumbers() throws {
+		let frame: JSONValue = try #require(JSONValue.parse("""
+			{"type":"hare_elicitations","pending":[{"id":"e1","server":"linear","expiresAt":1900000000000,"mode":"form",
+			"message":"Pick an ID","fields":[
+			{"key":"id","label":"ID","required":true,"type":"integer","maximum":9223372036854775807},
+			{"key":"ref","label":"Ref","required":true,"type":"number","maximum":9223372036854775807}]}]}
+			"""))
+		let prompt = try #require(ElicitationPrompt.parseFrame(frame)?.first, "A large limit must not hide the question")
+		guard case .form(_, let fields) = prompt.mode else { Issue.record("expected a form"); return }
+		let typed: [String: ElicitationDraftValue] = ["id": .text("9007199254740993"), "ref": .text("9007199254740993")]
+		let answer = JSONValue.object(ElicitationDraft.content(fields: fields, draft: typed))
+		#expect(answer.jsonString == #"{"id":9007199254740993,"ref":9007199254740993}"#)
 	}
 
 	@Test func appendStringAndSubscriptMutationPreserveValuesInPlace() {
