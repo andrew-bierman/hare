@@ -572,7 +572,7 @@ describe('what deleting an account leaves', () => {
 			(await db.select().from(organization).where(eq(organization.id, orgId)))[0],
 		).toMatchObject({
 			name: 'Deleted organization',
-			slug: `deleted-${orgId}`,
+			slug: expect.stringMatching(/^deleted-[0-9a-f]{32}$/),
 			logo: null,
 			metadata: null,
 		})
@@ -589,6 +589,88 @@ describe('what deleting an account leaves', () => {
 			.where(eq(ledgerEntries.organizationId, orgId))
 		expect(ledger).toHaveLength(3)
 		expect(JSON.stringify(ledger)).not.toMatch(/jane|@example|scout/i)
+	})
+
+	it('ends the GitHub grant before the tokens go, and deletes the account even when GitHub refuses', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const u = await seedUser('GitHub User')
+		await db.insert(account).values({
+			id: `account-${tag()}`,
+			accountId: '123',
+			providerId: 'github',
+			userId: u.id,
+			accessToken: 'gho_secret',
+			updatedAt: NOW(),
+		})
+		const revokeGithubGrant = vi.fn(async () => {
+			throw new Error('GitHub is unreachable')
+		})
+
+		await invoke(deleteAccountOp, { ...deps, revokeGithubGrant }, principalOf(u), undefined)
+
+		expect(revokeGithubGrant).toHaveBeenCalledExactlyOnceWith('gho_secret')
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		expect(JSON.stringify(logged.mock.calls)).not.toContain('gho_secret')
+		logged.mockRestore()
+	})
+
+	it('is not blocked by someone who took a slug it could have guessed', async () => {
+		const u = await seedUser('Squatted')
+		const stays = await seedUser('Squatter')
+		const shared = await seedOrg('Squatted', u.id)
+		const own = await seedOrg('Own', u.id, { ledger: true })
+		await db
+			.update(organization)
+			.set({ slug: `personal-${u.id.toLowerCase()}` })
+			.where(eq(organization.id, shared))
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: shared,
+			userId: stays.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		for (const slug of [`left-${shared}`, `deleted-${own}`]) {
+			const taken = await seedOrg('Taken', stays.id)
+			await db.update(organization).set({ slug }).where(eq(organization.id, taken))
+		}
+
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+	})
+
+	it('takes the name and user id off a personal organization that others stay in', async () => {
+		const u = await seedUser('Named Owner')
+		const stays = await seedUser('Stays')
+		// The one they were given, and one from an earlier time whose owner they are no longer.
+		const own = await seedOrg('Named Owner', u.id)
+		const handedOver = await seedOrg('Named Owner', stays.id)
+		await db
+			.update(organization)
+			.set({ slug: `personal-${u.id.toLowerCase()}` })
+			.where(eq(organization.id, own))
+		await db
+			.update(organization)
+			.set({ slug: `personal-${u.id.toLowerCase()}-1a2b3c4d` })
+			.where(eq(organization.id, handedOver))
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: own,
+			userId: stays.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+
+		for (const id of [own, handedOver]) {
+			const [row] = await db.select().from(organization).where(eq(organization.id, id))
+			expect(row).toMatchObject({
+				name: 'Shared organization',
+				slug: expect.stringMatching(/^left-[0-9a-f]{32}$/),
+			})
+		}
 	})
 
 	it("destroys only the leaver's threads in a shared organization, and keeps its data", async () => {

@@ -1,3 +1,4 @@
+import { ACCOUNT_CLOSING_MESSAGE } from '@hare/kit/browser'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -92,6 +93,16 @@ describe('DeleteAccountConfirmation markup', () => {
 		expect(html).toContain('role="alert"')
 		expect(html).toContain('Could not delete your account (HTTP 500).')
 		expect(html).toContain('Cancel')
+	})
+
+	it('offers only signing out once the account is closing, and not as an error', () => {
+		const html = render({ error: ACCOUNT_CLOSING_MESSAGE })
+		expect(html).toContain('This account is being deleted')
+		expect(html).toContain('Sign out')
+		expect(html).not.toContain('role="alert"')
+		expect(html).not.toContain('Cancel')
+		expect(html).not.toContain('permanently deletes')
+		expect(html.match(/<button/g)).toHaveLength(1)
 	})
 
 	it('disables the actions and shows progress while deleting', () => {

@@ -147,7 +147,7 @@ test('deleting an account leaves only the ledger of an organization nobody else 
 	expect(d1Mentioning(user.id)).toEqual(['ledger_entries'])
 	expect(d1Mentioning(agentId)).toEqual(['ledger_entries'])
 	// The seeded credit grant keeps the organization, with no name of its own.
-	expect(d1Mentioning(`deleted-${orgId}`)).toEqual(['organization'])
+	expect(d1Mentioning('Deleted organization')).toContain('organization')
 	expect((await page.request.get('/api/v1/me')).status()).toBe(401)
 })
 

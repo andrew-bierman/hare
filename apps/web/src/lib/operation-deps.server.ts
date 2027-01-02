@@ -10,6 +10,7 @@ import { isSelfHosted, parseHareMode } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { type AppleConfigEnv, isAppleConfigured } from './apple-config'
 import { type AppleTokenEnv, endUnlinkedAppleAccess, revokeAppleTokens } from './apple-tokens'
+import { revokeGithubGrant } from './github-grant'
 import { isLaunched } from './auth'
 import { getAuth } from './auth-guards'
 import { emailSignInStatus, writeEmailSignInSwitch } from './email-sign-in'
@@ -91,6 +92,8 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 		destroyAgentInstances: destroyAgentInstancesViaBinding,
 		destroyInstances: destroyInstancesViaBinding,
 		revokeAppleTokens: (tokens) => revokeAppleTokens(env as unknown as AppleTokenEnv, tokens),
+		revokeGithubGrant: (accessToken) =>
+			revokeGithubGrant(env as unknown as Parameters<typeof revokeGithubGrant>[0], accessToken),
 		endUnlinkedAppleAccess: (unlinked) =>
 			endUnlinkedAppleAccess({ db, env: env as unknown as AppleTokenEnv, unlinked }),
 		files: agentFilesViaBinding,
