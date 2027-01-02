@@ -516,7 +516,9 @@ public enum ElicitationDraft {
 				if case .text(let s) = value {
 					let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
 					if !trimmed.isEmpty, let num = Double(trimmed), num.isFinite {
-						result[field.key] = Int(trimmed).map(JSONValue.init(wholeNumber:)) ?? .number(num)
+						// Reading it as JSON keeps the digits of a whole number too long for `Int`.
+						let long = trimmed.allSatisfy(\.isNumber) ? JSONValue.parse(trimmed) : nil
+						result[field.key] = Int(trimmed).map(JSONValue.init(wholeNumber:)) ?? long ?? .number(num)
 					}
 				}
 			case .integer:
@@ -549,11 +551,6 @@ public enum ElicitationDraft {
 	}
 
 	private static func formatNumber(_ value: Double) -> String {
-		if value.truncatingRemainder(dividingBy: 1) == 0,
-			value >= Double(Int.min), value <= Double(Int.max)
-		{
-			return String(Int(value))
-		}
-		return String(value)
+		Int(exactly: value).map(String.init) ?? String(value)
 	}
 }

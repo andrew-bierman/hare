@@ -48,13 +48,19 @@ struct JSONValueStreamReducerTests {
 			{"type":"hare_elicitations","pending":[{"id":"e1","server":"linear","expiresAt":1900000000000,"mode":"form",
 			"message":"Pick an ID","fields":[
 			{"key":"id","label":"ID","required":true,"type":"integer","maximum":9223372036854775807},
-			{"key":"ref","label":"Ref","required":true,"type":"number","maximum":9223372036854775807}]}]}
+			{"key":"ref","label":"Ref","required":true,"type":"number","maximum":9223372036854775807,"default":9223372036854775807}]}]}
 			"""))
 		let prompt = try #require(ElicitationPrompt.parseFrame(frame)?.first, "A large limit must not hide the question")
 		guard case .form(_, let fields) = prompt.mode else { Issue.record("expected a form"); return }
 		let typed: [String: ElicitationDraftValue] = ["id": .text("9007199254740993"), "ref": .text("9007199254740993")]
 		let answer = JSONValue.object(ElicitationDraft.content(fields: fields, draft: typed))
 		#expect(answer.jsonString == #"{"id":9007199254740993,"ref":9007199254740993}"#)
+
+		// Neither the default nor the message about the limit may crash on a number past `Int`.
+		#expect(ElicitationDraft.initial(for: fields)["ref"] == .text("9.223372036854776e+18"))
+		#expect(ElicitationDraft.validationError(fields: fields, draft: ["id": .text("1"), "ref": .text("10000000000000000000")]) != nil)
+		let long = ElicitationDraft.content(fields: fields, draft: ["ref": .text("10000000000000000001")])
+		#expect(JSONValue.object(long).jsonString == #"{"ref":10000000000000000001}"#)
 	}
 
 	@Test func appendStringAndSubscriptMutationPreserveValuesInPlace() {
