@@ -267,8 +267,9 @@ export const accountDeletionSteps = [
 	'account_deleted',
 ] as const
 
-/** Apple access still to end once the user row, and so `apple_tokens`, is gone. */
-export type PendingAppleAccess = {
+/** Access still to end at a provider once the user row, and so the tokens kept with it, is gone. */
+export type PendingAccess = {
+	provider: 'apple'
 	appleId: string
 	client: 'app' | 'web'
 	refreshToken: string | null
@@ -279,7 +280,7 @@ export type PendingAppleAccess = {
 /**
  * An account deletion its owner asked for and that is not finished, so the hourly job can finish it. The row
  * is written before anything is deleted and removed when all of it is done. No foreign key to `user`: it
- * outlives the user row while Apple access is still to be ended.
+ * outlives the user row while access at a provider is still to be ended.
  */
 export const accountDeletions = sqliteTable('account_deletions', {
 	userId: text('user_id').primaryKey(),
@@ -288,7 +289,7 @@ export const accountDeletions = sqliteTable('account_deletions', {
 	attempts: integer('attempts').default(0).notNull(),
 	/** Where it failed and the kind of error; never a message with data in it. */
 	lastError: text('last_error'),
-	appleAccess: text('apple_access', { mode: 'json' }).$type<PendingAppleAccess[]>(),
+	pendingAccess: text('pending_access', { mode: 'json' }).$type<PendingAccess[]>(),
 	requestedAt: createdAt(),
 	updatedAt: updatedAt(),
 	nextAttemptAt: integer('next_attempt_at', { mode: 'timestamp_ms' }).default(now).notNull(),

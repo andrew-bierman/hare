@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "738e00dc-7651-4b67-ad20-1a0ee2a09caa",
+  "id": "9d96fa9c-c181-4fdf-b588-e17a88946240",
   "prevId": "7a8fc7ca-ad82-4929-a4bd-47e15a5915a6",
   "tables": {
     "account": {
@@ -1826,8 +1826,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "apple_access": {
-          "name": "apple_access",
+        "pending_access": {
+          "name": "pending_access",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

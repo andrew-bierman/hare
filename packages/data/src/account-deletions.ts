@@ -2,7 +2,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
 import { account, member, oauthAccessToken, oauthRefreshToken, session, user } from './auth-schema'
 import type { Db } from './index'
-import { accountDeletions, type PendingAppleAccess } from './schema'
+import { accountDeletions, type PendingAccess } from './schema'
 import { describeError } from './transient'
 
 /** Longer than a cron run can last, so a claim cannot lapse under a run that is still going. */
@@ -133,23 +133,23 @@ export async function noteDeletionStep(
 		.where(eq(accountDeletions.userId, input.userId))
 }
 
-export async function keepPendingAppleAccess(
+export async function keepPendingAccess(
 	db: Db,
-	input: { userId: string; appleAccess: PendingAppleAccess[] },
+	input: { userId: string; pendingAccess: PendingAccess[] },
 ) {
 	await db
 		.update(accountDeletions)
-		.set({ appleAccess: input.appleAccess })
+		.set({ pendingAccess: input.pendingAccess })
 		.where(eq(accountDeletions.userId, input.userId))
 }
 
-export async function pendingAppleAccess(db: Db, userId: string): Promise<PendingAppleAccess[]> {
+export async function pendingAccess(db: Db, userId: string): Promise<PendingAccess[]> {
 	const [row] = await db
-		.select({ appleAccess: accountDeletions.appleAccess })
+		.select({ pendingAccess: accountDeletions.pendingAccess })
 		.from(accountDeletions)
 		.where(eq(accountDeletions.userId, userId))
 		.limit(1)
-	return row?.appleAccess ?? []
+	return row?.pendingAccess ?? []
 }
 
 /**
@@ -205,16 +205,16 @@ export async function completeAccountDeletion(db: Db, userId: string) {
 export async function failedAccountDeletions(db: Db, now: Date) {
 	const spent = and(gte(accountDeletions.attempts, MAX_DELETION_ATTEMPTS), unclaimed(now))
 	const held = await db
-		.select({ userId: accountDeletions.userId, appleAccess: accountDeletions.appleAccess })
+		.select({ userId: accountDeletions.userId, pendingAccess: accountDeletions.pendingAccess })
 		.from(accountDeletions)
-		.where(and(spent, isNotNull(accountDeletions.appleAccess)))
-	for (const { userId, appleAccess } of held) {
-		if (!appleAccess?.some(({ refreshToken }) => refreshToken)) continue
+		.where(and(spent, isNotNull(accountDeletions.pendingAccess)))
+	for (const { userId, pendingAccess } of held) {
+		if (!pendingAccess?.some(({ refreshToken }) => refreshToken)) continue
 		// Marked, so that a later run does not take access it can no longer revoke for revoked.
 		await db
 			.update(accountDeletions)
 			.set({
-				appleAccess: appleAccess.map((access) =>
+				pendingAccess: pendingAccess.map((access) =>
 					access.refreshToken ? { ...access, refreshToken: null, dropped: true } : access,
 				),
 			})
