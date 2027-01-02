@@ -477,5 +477,24 @@ final class FreezeProbe: XCTestCase {
 	@MainActor func testPNoBubble() { go(["-XNoBubble", "YES"]) }
 	@MainActor func testPNoSelect() { go(["-XNoSelect", "YES"]) }
 	@MainActor func testPNoMd() { go(["-XNoMd", "YES"]) }
+	@MainActor private func long(size: String, _ extra: [String]) {
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubVeryLongThread", "YES",
+			"-XLabel", String(name.split(separator: " ").last!.dropLast()), "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
+		] + extra
+		app.launch()
+		defer { app.terminate() }
+		Thread.sleep(forTimeInterval: 10)
+		for _ in 0..<12 {
+			app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(
+				forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)), withVelocity: .fast, thenHoldForDuration: 0)
+		}
+		let shot = XCTAttachment(screenshot: app.screenshot()); shot.lifetime = .keepAlways; add(shot)
+	}
+	@MainActor func testLongLazyStd() { long(size: "L", []) }
+	@MainActor func testLongPlainStd() { long(size: "L", ["-XPlain", "YES"]) }
+	@MainActor func testLongLazyBig() { long(size: "AccessibilityXXXL", []) }
+	@MainActor func testLongPlainBig() { long(size: "AccessibilityXXXL", ["-XPlain", "YES"]) }
 	@MainActor func testRText() { go(["-XTextRows", "YES"]) }
 }

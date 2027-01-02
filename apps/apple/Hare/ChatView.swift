@@ -22,6 +22,23 @@ struct ProbePosition: ViewModifier {
 	}
 }
 
+/// Logs memory each second and every time the main thread was held up for more than 100 ms.
+@MainActor func heartbeat() async {
+	plog("mount")
+	let clock = ContinuousClock(); var last = clock.now; var n = 0
+	while !Task.isCancelled {
+		try? await Task.sleep(for: .milliseconds(16))
+		let gap = last.duration(to: clock.now); last = clock.now
+		if gap > .milliseconds(100) { plog("stall \(Int(gap / .milliseconds(1)))") }
+		n += 1
+		if n % 60 == 0 {
+			var info = task_vm_info_data_t(); var c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+			_ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }
+			plog("mem \(info.phys_footprint / 1_048_576)")
+		}
+	}
+}
+
 /// Layout measures for chat. The transcript keeps a readable line length on wide displays, and
 /// activity cards reflow into two columns when the display offers room for both.
 enum ChatLayoutMetrics {
@@ -558,6 +575,7 @@ private struct ChatThread: View {
 			.frame(maxWidth: .infinity)
 		}
 		.onDisappear { speechReader.stop() }
+		.task { await heartbeat() }
 		.onChange(of: session.streaming?.id) { oldID, newID in
 			if oldID != nil, newID == nil {
 				replyCompletedTrigger += 1

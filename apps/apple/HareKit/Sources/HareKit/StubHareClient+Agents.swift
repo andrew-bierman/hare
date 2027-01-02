@@ -429,7 +429,7 @@ extension StubHareClient {
 	public func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
 		StubChatSocket(
 			mcpServers: mcpServers, firstReplyFails: firstReplyFails, repliesSlowly: repliesSlowly, thread: thread,
-			initialFrames: initialFrames)
+			olderThread: olderThread, initialFrames: initialFrames)
 	}
 
 	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {

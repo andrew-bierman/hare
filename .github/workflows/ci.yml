@@ -10,10 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: partsA, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testPNoCode testPNoActivity testPNoMenu }
-          - { n: partsB, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testPNoBubble testPNoSelect testPNoMd }
-          - { n: base, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testRFixed testScrollOnly testSPlain }
-          - { n: sizesC, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testSL testSM testSStdXXXL }
+          - { n: long, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testLongLazyStd testLongPlainStd testLongPlainBig testLongLazyBig }
     steps:
       - uses: actions/checkout@v4
       - run: scripts/freeze-bench.sh "${{ matrix.dev }}" "${{ matrix.ios }}" ${{ matrix.t }}
