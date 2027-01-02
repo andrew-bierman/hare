@@ -380,6 +380,31 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(waitForHittable(lastLine), "The thread should follow the reply to its end")
 	}
 
+	/// Stop ends the reply where it is: no more text arrives, and what came before stays.
+	@MainActor
+	func testStopEndsAReplyAndKeepsItsText() throws {
+		let app = launchSignedInApp(extraArguments: [
+			"-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "60", "-HareStubSlowReply", "YES",
+		])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		focusAndType("Hi", into: waitForMessageComposer(in: app), in: app)
+		app.buttons["Send"].tap()
+		XCTAssertTrue(app.staticTexts["Line 3 of a slow reply."].waitForExistence(timeout: 20))
+
+		let stop = app.buttons["Stop"]
+		stop.tap()
+		XCTAssertTrue(waitForDisappearance(of: stop, timeout: 3), "Stop should end the reply at once")
+		let lines = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'of a slow reply.'"))
+		let stopped = lines.count
+		XCTAssertGreaterThanOrEqual(stopped, 3, "The text that had arrived should stay")
+		// Four more lines would arrive in this time.
+		Thread.sleep(forTimeInterval: 3)
+		XCTAssertEqual(lines.count, stopped, "No text should arrive after Stop")
+	}
+
 	/// Returning to the bottom while a reply streams stops drawing the earlier messages before the reply ends.
 	@MainActor
 	func testJumpToBottomDuringAReplyReturnsToTheNewestMessages() throws {

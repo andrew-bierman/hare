@@ -16,6 +16,8 @@ public actor StubChatSocket: ChatSocket {
 	private var nextReplyFails: Bool
 	/// Whether a reply arrives a line at a time over several seconds, as a model writes.
 	private let repliesSlowly: Bool
+	/// The slow reply being written, for Stop.
+	private var slowReply: (id: JSONValue, task: Task<Void, any Error>)?
 
 	public init(
 		mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false, repliesSlowly: Bool = false,
@@ -63,7 +65,8 @@ public actor StubChatSocket: ChatSocket {
 			return
 		}
 		if repliesSlowly {
-			Task { try await streamReply(to: id, lines: (1...240).map { "Line \($0) of a slow reply.\n\n" }, pause: .milliseconds(750)) }
+			let task = Task { try await streamReply(to: id, lines: (1...240).map { "Line \($0) of a slow reply.\n\n" }, pause: .milliseconds(750)) }
+			slowReply = (id, task)
 		} else {
 			try await streamReply(to: id, lines: ["Hello from the **stub** agent."], pause: nil)
 		}
@@ -118,6 +121,12 @@ public actor StubChatSocket: ChatSocket {
 		case "getElicitations":
 			reply(to: id, with: .array([]))
 		case "stopReply":
+			if let slowReply, !slowReply.task.isCancelled {
+				slowReply.task.cancel()
+				deliver(JSONValue.object([
+					"type": "cf_agent_use_chat_response", "id": slowReply.id, "body": "", "done": true,
+				]).jsonString)
+			}
 			reply(to: id, with: .bool(true))
 		case "cancelTask":
 			deliver(JSONValue.object([

@@ -503,6 +503,22 @@ struct ChatSessionTests {
 		task.cancel()
 	}
 
+	@Test func stopKeepsTheTextStillWaitingToShow() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		session.readerIsAway = true
+		let request = try await streamPartialReply(session, socket)
+		await socket.push(chunk(request, ["type": "text-delta", "id": "t", "delta": " way"]))
+		async let stopping: Void = session.stop()
+		_ = try await answer(socket, "stopReply", with: true)
+		await stopping
+		await socket.push(["type": "cf_agent_use_chat_response", "id": .string(request), "body": "", "done": true])
+		await eventually { !session.isBusy }
+		#expect(session.streaming == nil)
+		#expect(session.messages.last?.text == "Half way")
+		task.cancel()
+	}
+
 	/// Sends "hello" and streams the start of its reply, `reply-1`.
 	func streamPartialReply(_ session: ChatSession, _ socket: FakeSocket) async throws -> String {
 		session.draft = "hello"
