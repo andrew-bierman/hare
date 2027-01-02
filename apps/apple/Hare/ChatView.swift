@@ -298,11 +298,11 @@ private struct ChatThread: View {
 					}
 			} else {
 				// Mount the ScrollView only once messages exist so `.defaultScrollAnchor(.bottom, for: .initialOffset)`
-				// starts LazyVStack layout from the bottom message instead of burning initial offset on an empty list.
+				// starts layout from the bottom message instead of burning initial offset on an empty list.
 				ScrollViewReader { proxy in
 					ScrollView {
-						// Not lazy: with rows taller than the screen, as at accessibility text sizes, a lazy stack on
-						// iOS 26.5 never settles on a height, and scrolling up froze the app.
+						// Not lazy: on iOS 26.5 a lazy stack can guess these rows' heights forever, and scrolling up
+						// at large text sizes froze the app. See #1338.
 						VStack(spacing: 12) {
 							if session.hasOlder {
 								Button {
