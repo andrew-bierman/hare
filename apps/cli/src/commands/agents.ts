@@ -1,8 +1,8 @@
 import { integerFlag, parseFlags } from '../args'
 import { type Command, listAgents, resolveAgent, textInput, withApi } from '../context'
-import { usageError } from '../errors'
+import { CliError, usageError } from '../errors'
 import { dollars, printable, printJson, printTable } from '../output'
-import { TimedOutError } from '../session'
+import { TimedOutError, UnansweredError, untilAnswered } from '../retry'
 
 export const agents: Command = {
 	summary: 'List your agents',
@@ -41,6 +41,8 @@ export const run: Command = {
   --key KEY          Idempotency key: the same key returns the first run's reply, charged once.
   --timeout SECONDS  How long to wait for the reply (default 600).
 
+A lost connection is picked up again, and the run is charged once.
+
 Only the reply goes to stdout: git diff | hare run Reviewer - > review.md`,
 	run: async (ctx, argv) => {
 		const { values, positionals } = parseFlags(argv, {
@@ -60,18 +62,25 @@ Only the reply goes to stdout: git diff | hare run Reviewer - > review.md`,
 		await withApi(ctx, values.server, async (api) => {
 			const orgId = values.org ?? (await api.organizationId())
 			const agentId = await resolveAgent({ api, orgId, agent })
-			const result = await api
-				.call<RunResult>(
-					'runAgent',
-					{ orgId, agentId, prompt, thread: values.main ? 'main' : 'isolated', idempotencyKey },
-					{ timeoutMs: timeout * 1_000 },
-				)
-				.catch((error: unknown) => {
-					if (!(error instanceof TimedOutError)) throw error
-					throw new TimedOutError(`No reply after ${timeout} seconds. The run may still finish.`, {
-						hint: `Repeat the command with --key ${idempotencyKey} to get its reply, charged once.`,
-					})
+			const thread = values.main ? 'main' : 'isolated'
+			const deadline = Date.now() + timeout * 1_000
+			const result = await untilAnswered({
+				io: ctx.io,
+				deadline,
+				call: () =>
+					api.call<RunResult>(
+						'runAgent',
+						{ orgId, agentId, prompt, thread, idempotencyKey },
+						{ timeoutMs: Math.max(deadline - Date.now(), 1) },
+					),
+			}).catch((error: unknown) => {
+				if (!(error instanceof UnansweredError)) throw error
+				const message =
+					error instanceof TimedOutError ? `No reply after ${timeout} seconds.` : error.message
+				throw new CliError(`${message} The run may still finish.`, {
+					hint: `Repeat the command with --key ${idempotencyKey} to get its reply, charged once.`,
 				})
+			})
 			if (values.json) return printJson(ctx.io, result)
 			ctx.io.out(
 				printable(ctx.io, result.text || (result.output ? JSON.stringify(result.output) : '')),

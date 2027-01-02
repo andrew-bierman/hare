@@ -72,6 +72,21 @@ test('every template creates an agent, and the dialog works on a phone', async (
 	}
 })
 
+test('the first click after a slow page load still opens the New agent dialog', async ({
+	page,
+	member: _,
+}) => {
+	// The page's code arrives, then takes its time to run: the network is quiet before hydration.
+	await page.route('**/src/routes/_app/agents.tsx?tsr-split=component', async (route) => {
+		const response = await route.fetch()
+		const body = `await new Promise((resolve) => setTimeout(resolve, 3_000))\n${await response.text()}`
+		await route.fulfill({ response, body })
+	})
+	await page.goto('/agents')
+	await page.getByRole('button', { name: 'New agent' }).first().click()
+	await expect(page.getByRole('dialog')).toBeVisible()
+})
+
 test('a paused agent starts nothing until it is resumed with its history', async ({
 	browser,
 	page,

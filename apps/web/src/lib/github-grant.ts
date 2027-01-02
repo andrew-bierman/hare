@@ -20,5 +20,7 @@ export async function revokeGithubGrant(
 	})
 	// 404 and 422: there is no such grant or token any more.
 	if (!response.ok && response.status !== 404 && response.status !== 422)
-		throw new Error(`GitHub answered ${response.status}`)
+		throw Object.assign(new Error(`GitHub answered ${response.status}`), {
+			status: response.status,
+		})
 }

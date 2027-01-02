@@ -394,9 +394,16 @@ const isApiChannel = (channel: string | undefined) =>
 
 /**
  * `cron` marks a recurring reminder hare arms one occurrence at a time, in the agent timezone: the SDK's own
- * cron schedules are UTC only. `series` keeps two reminders with the same text apart when one is re-armed.
+ * cron schedules are UTC only. `series` keeps two reminders with the same text apart when one is re-armed,
+ * and `armedFrom` names the occurrence a re-armed row came from (see `runReminder`).
  */
-type ReminderPayload = { description: string; cron?: string; timezone?: string; series?: string }
+type ReminderPayload = {
+	description: string
+	cron?: string
+	timezone?: string
+	series?: string
+	armedFrom?: number
+}
 
 /** The answer to a proxied MCP call whose server asks for input no one can give. */
 const MCP_INPUT_UNAVAILABLE = 'This tool needs input, which is not available in this run.'
@@ -663,8 +670,10 @@ export class HareChat extends VoiceThink<Env> {
 		onApprovalNeeded: (approval) => this.#notifyApproval(approval),
 	})
 	#loaded: Loaded | undefined
-	/** Coalesces concurrent `#load()` calls onto a single in-flight D1 read sequence. */
-	#inFlightLoad: Promise<Loaded> | null = null
+	/** The `#load()` that has not started reading yet: every caller until it does shares it. */
+	#queuedLoad: Promise<Loaded> | null = null
+	/** Settles when the last `#load()` has, so the next one starts reading only after it. */
+	#lastLoad: Promise<unknown> = Promise.resolve()
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
 	/** Counts what each caller has said or cut off, so a reply that was talked over knows if it is stale. */
@@ -1008,14 +1017,20 @@ export class HareChat extends VoiceThink<Env> {
 		await this.cancelAgentTool(runId, 'Stopped')
 	}
 
-	/** Reads the active version from D1; parses the definition only when the version changed. */
+	/**
+	 * Reads the active version from D1; parses the definition only when the version changed. What it returns
+	 * was read after the call, so a caller never acts on a setting that was off before it asked. A read already
+	 * under way may predate that, so callers share the next one instead, and one read runs at a time.
+	 */
 	#load(): Promise<Loaded> {
-		if (this.#inFlightLoad) return this.#inFlightLoad
-		const pending = this.#loadOnce().finally(() => {
-			if (this.#inFlightLoad === pending) this.#inFlightLoad = null
+		if (this.#queuedLoad) return this.#queuedLoad
+		const queued = this.#lastLoad.then(() => {
+			this.#queuedLoad = null
+			return this.#loadOnce()
 		})
-		this.#inFlightLoad = pending
-		return pending
+		this.#queuedLoad = queued
+		this.#lastLoad = queued.catch(() => undefined)
+		return queued
 	}
 
 	async #loadOnce(): Promise<Loaded> {
@@ -3895,12 +3910,13 @@ export class HareChat extends VoiceThink<Env> {
 	/** Checks an approval against the agent as it is now and rebuilds the runtime for it; null when it may run. */
 	async #codeApprovalProblem(executionId: string, seq: number | undefined) {
 		try {
-			const loaded = await this.#load()
-			const { def, row } = loaded
+			const before = await this.#load()
+			await this.#readyMcp(before.def, before.row.organizationId)
+			// Connecting can take seconds, so read again: what is checked from here is what runs.
+			const { def } = await this.#load()
 			if (this.#approvalResolver(def)(CODE_EXECUTION_TOOL_NAME) === 'never')
 				return 'Code execution is turned off for this agent.'
 			await this.#assertCanSpend('user')
-			await this.#readyMcp(def, row.organizationId)
 			const code = this.#codeExecution(def, 'user')
 			if (!code) return 'Code execution is not available here.'
 			return approvalProblem(await code.runtime.pending(executionId), seq)
@@ -4449,7 +4465,9 @@ export class HareChat extends VoiceThink<Env> {
 			def = null
 		}
 		// Armed before anything can return or throw, so the series outlives a turn that fails or a setting that
-		// is off. Idempotent: a retried callback arms the same occurrence once.
+		// is off. The SDK keeps the row that fired until the callback returns and drops it then, and matches an
+		// idempotent request on the payload, not the time: `armedFrom` makes the next occurrence a row of its
+		// own, and a retried callback still arms it once.
 		if (payload.cron) {
 			try {
 				const timezone = def?.timezone ?? payload.timezone ?? DEFAULTS.timezone
@@ -4457,7 +4475,7 @@ export class HareChat extends VoiceThink<Env> {
 				await this.schedule<ReminderPayload>(
 					nextCronOccurrence({ cron: payload.cron, timeZone: timezone, after }),
 					REMINDER_CALLBACK,
-					{ ...payload, timezone },
+					{ ...payload, timezone, armedFrom: schedule.time },
 					{ idempotent: true },
 				)
 			} catch (error) {

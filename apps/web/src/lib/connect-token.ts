@@ -1,5 +1,5 @@
 // Connect tokens: what the browser presents to hare-agents to open its thread with an agent.
-import type { createDb } from '@hare/data'
+import { type createDb, listOrgProviderKeys, loadAgentTurn } from '@hare/data'
 import {
 	CONNECT_AUDIENCE,
 	CONNECT_TOKEN_TTL,
@@ -8,6 +8,7 @@ import {
 } from '@hare/data/connect'
 import { REFUSALS } from '@hare/data/refusals'
 import { agents, orgBilling } from '@hare/data/schema'
+import { byokProviderOf, byokProvidersOf, parseDefinition } from '@hare/definition'
 import type { HareMode } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, eq } from 'drizzle-orm'
@@ -16,7 +17,8 @@ import { requireMember } from './auth-guards'
 
 /**
  * Signs a connect token for the caller's own thread with an agent in their active org. Refuses a
- * non-member, an agent in another org, a suspended agent or org, and an org without credit.
+ * non-member, an agent in another org, a suspended agent or org, and an org without credit whose agent
+ * runs on a model Hare bills.
  */
 export async function issueConnectToken(options: {
 	auth: Auth
@@ -53,7 +55,11 @@ export async function signConnectToken(options: {
 		throw new APIError('FORBIDDEN', { message: REFUSALS.org_suspended })
 	if (row.agentStatus !== 'active')
 		throw new APIError('FORBIDDEN', { message: REFUSALS.agent_suspended })
-	if (mode !== 'self' && row.billing.balanceMicroUsd <= 0)
+	if (
+		mode !== 'self' &&
+		row.billing.balanceMicroUsd <= 0 &&
+		!(await runsOnOwnKey(db, { agentId, organizationId }))
+	)
 		throw new APIError('PAYMENT_REQUIRED', { message: 'This organization is out of credit.' })
 
 	const claims: ConnectClaims = {
@@ -71,4 +77,17 @@ export async function signConnectToken(options: {
 		},
 	})
 	return { token, agent: claims.cls, name: claims.do }
+}
+
+/** Whether the agent's model runs on the org's own provider key or gateway, which Hare does not bill. */
+async function runsOnOwnKey(
+	db: ReturnType<typeof createDb>,
+	{ agentId, organizationId }: { agentId: string; organizationId: string },
+) {
+	const turn = await loadAgentTurn(db, agentId)
+	if (!turn?.versionId) return false
+	const provider = byokProviderOf(parseDefinition(turn.definition).model.id)
+	if (provider === null) return false
+	const keys = await listOrgProviderKeys(db, { organizationId })
+	return byokProvidersOf(keys).activeProviders.has(provider)
 }

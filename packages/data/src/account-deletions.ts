@@ -153,26 +153,26 @@ export async function pendingAccess(db: Db, userId: string): Promise<PendingAcce
 }
 
 /**
- * Of these Apple Accounts, those another Hare account signs in with now, e.g. after signing up again. Only a
- * sign-in counts: `apple_tokens` can keep a row for an account that has since unlinked.
+ * Of these accounts at a provider, those another Hare account signs in with now, e.g. after signing up again.
+ * Only a sign-in counts: `apple_tokens` can keep a row for an account that has since unlinked.
  */
-export async function appleIdsUsedByOthers(
+export async function accountIdsUsedByOthers(
 	db: Db,
-	input: { userId: string; appleIds: string[] },
+	input: { userId: string; providerId: 'apple' | 'github'; accountIds: string[] },
 ): Promise<Set<string>> {
-	const { userId, appleIds } = input
-	if (appleIds.length === 0) return new Set()
+	const { userId, providerId, accountIds } = input
+	if (accountIds.length === 0) return new Set()
 	const linked = await db
-		.select({ appleId: account.accountId })
+		.select({ accountId: account.accountId })
 		.from(account)
 		.where(
 			and(
-				eq(account.providerId, 'apple'),
-				inArray(account.accountId, appleIds),
+				eq(account.providerId, providerId),
+				inArray(account.accountId, accountIds),
 				ne(account.userId, userId),
 			),
 		)
-	return new Set(linked.map((row) => row.appleId))
+	return new Set(linked.map((row) => row.accountId))
 }
 
 /** Moves a claimed deletion's next turn, before the run, so that a run that dies waits too. */
@@ -198,9 +198,12 @@ export async function completeAccountDeletion(db: Db, userId: string) {
 	await db.delete(accountDeletions).where(eq(accountDeletions.userId, userId))
 }
 
+const tokenOf = (access: PendingAccess) =>
+	access.provider === 'apple' ? access.refreshToken : access.githubToken
+
 /**
  * Marks those that used every attempt as failed and returns every failed one. The job goes on trying them,
- * and any Apple tokens they hold are dropped every time.
+ * and any tokens they hold are dropped every time.
  */
 export async function failedAccountDeletions(db: Db, now: Date) {
 	const spent = and(gte(accountDeletions.attempts, MAX_DELETION_ATTEMPTS), unclaimed(now))
@@ -209,14 +212,17 @@ export async function failedAccountDeletions(db: Db, now: Date) {
 		.from(accountDeletions)
 		.where(and(spent, isNotNull(accountDeletions.pendingAccess)))
 	for (const { userId, pendingAccess } of held) {
-		if (!pendingAccess?.some(({ refreshToken }) => refreshToken)) continue
+		if (!pendingAccess?.some(tokenOf)) continue
 		// Marked, so that a later run does not take access it can no longer revoke for revoked.
 		await db
 			.update(accountDeletions)
 			.set({
-				pendingAccess: pendingAccess.map((access) =>
-					access.refreshToken ? { ...access, refreshToken: null, dropped: true } : access,
-				),
+				pendingAccess: pendingAccess.map((access) => {
+					if (!tokenOf(access)) return access
+					return access.provider === 'apple'
+						? { ...access, refreshToken: null, dropped: true }
+						: { ...access, githubToken: null, dropped: true }
+				}),
 			})
 			.where(and(eq(accountDeletions.userId, userId), spent))
 	}

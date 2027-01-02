@@ -3,8 +3,8 @@
 // cookie signer. Test-only: Playwright runs it from Node; nothing here is bundled into a Worker.
 //
 // Everything is seeded once, in global setup, before any test drives the server: a seeding proxy is its
-// own workerd over the same SQLite files, and seeding while the dev server wrote hit SQLITE_BUSY. Tests
-// then claim members from the pool.
+// own workerd over the same SQLite files, and seeding while the dev server wrote hit SQLITE_BUSY (`seedAll`
+// retries it). Tests then claim members from the pool.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createDb, grant, refreshCatalog } from '@hare/data'
 import {
@@ -40,8 +40,31 @@ export interface Member {
 	cookie: { name: string; value: string; url: string }
 }
 
-/** Seeds the catalog, the member pool and the crowded member. Runs once, before the tests. */
+/** Whether SQLite refused a write because another connection got there first, anywhere down the chain. */
+function isBusy(error: unknown): boolean {
+	if (!(error instanceof Error)) return false
+	return error.message.includes('SQLITE_BUSY') || isBusy(error.cause)
+}
+
+/**
+ * Seeds the catalog, the member pool and the crowded member. Runs once, before the tests.
+ *
+ * The dev server can still write while this runs (a second run over kept state, as the landing one is in
+ * CI), and SQLite then refuses a write here with SQLITE_BUSY_SNAPSHOT, which only starting again clears.
+ * Starting again is safe: every member is new, and the pool file names only the last attempt's.
+ */
 export async function seedAll() {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await seedOnce()
+		} catch (error) {
+			if (attempt === 5 || !isBusy(error)) throw error
+			await new Promise((resolve) => setTimeout(resolve, attempt * 1_000))
+		}
+	}
+}
+
+async function seedOnce() {
 	// The same wrangler.jsonc and .dev.vars as the dev server, so the auth secret and URL match.
 	const { env, dispose } = await getPlatformProxy<Cloudflare.Env>({
 		configPath: 'wrangler.jsonc',

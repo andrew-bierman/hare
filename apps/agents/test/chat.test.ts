@@ -21,6 +21,7 @@ import {
 	voiceAssistantTemplate,
 	webResearcherTemplate,
 } from '../../../packages/templates/src'
+import { quietCodemodeLog } from '../src/codemode-log'
 import { formatModelChatError, turnOriginFor, withReasoningFallback } from '../src/hare-chat'
 import {
 	ask,
@@ -885,6 +886,99 @@ describe('HareChat', () => {
 		ws.close()
 	})
 
+	/** Makes every reminder row due, then lets the scheduler run as its alarm would. */
+	const comeDue = async (agentId: string, secondsAgo: number) =>
+		runInDurableObject(await agent(agentId), async (instance, state) => {
+			state.storage.sql.exec(
+				"UPDATE cf_agents_jobs SET time = ? WHERE fn = 'runReminder'",
+				Date.now() - secondsAgo * 1000,
+			)
+			await instance.alarm()
+		})
+
+	/** Asks the model to use a reminder tool, and returns what the tool said. */
+	const reminderTool = async <T>(agentId: string, name: string, input: unknown) =>
+		JSON.parse(
+			await ask(agentId, `${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({ name, input })}`),
+		) as T
+
+	const remindersOf = async (agentId: string) =>
+		(await runInDurableObject(await agent(agentId), (instance) => instance.listSchedules())).filter(
+			(s) => s.callback === 'runReminder',
+		)
+
+	/** The reminder turns in the thread that carry `description`. */
+	const firedTurns = async (agentId: string, description: string) => {
+		const { ws } = await connect(agentId)
+		const page = await call<{
+			messages: Array<{ role: string; parts: Array<{ text?: string }> }>
+		}>(ws, 'getHistoryPage')
+		ws.close()
+		return page.messages.filter(
+			(m) =>
+				m.role === 'user' &&
+				m.parts.some((p) => p.text?.includes(description) && p.text.includes('due now')),
+		).length
+	}
+
+	const daily = (description: string) => ({
+		description,
+		when: { type: 'cron', cron: '0 9 * * *' },
+	})
+
+	it('keeps a recurring reminder firing', async () => {
+		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
+		await reminderTool(agentId, 'schedule_reminder', daily('Check deploys'))
+
+		for (const [index, secondsAgo] of [30, 20, 10].entries()) {
+			await comeDue(agentId, secondsAgo)
+			expect(
+				await remindersOf(agentId),
+				`armed again after firing ${index + 1} times`,
+			).toHaveLength(1)
+			await vi.waitFor(async () =>
+				expect(await firedTurns(agentId, 'Check deploys')).toBe(index + 1),
+			)
+		}
+	})
+
+	it('stops a cancelled recurring reminder, and runs only what replaced an edited one', async () => {
+		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
+		await reminderTool(agentId, 'schedule_reminder', daily('Check deploys'))
+		await comeDue(agentId, 30)
+		await vi.waitFor(async () => expect(await firedTurns(agentId, 'Check deploys')).toBe(1))
+
+		// There is no edit tool: a reminder is changed by cancelling the row now armed and setting another.
+		const [armed] = await remindersOf(agentId)
+		expect(await reminderTool(agentId, 'cancel_reminder', { id: armed?.id })).toEqual({
+			cancelled: true,
+		})
+		expect(await remindersOf(agentId)).toHaveLength(0)
+		await reminderTool(agentId, 'schedule_reminder', daily('Check the backups'))
+		await comeDue(agentId, 20)
+		await comeDue(agentId, 10)
+
+		await vi.waitFor(async () => expect(await firedTurns(agentId, 'Check the backups')).toBe(2))
+		expect(await firedTurns(agentId, 'Check deploys')).toBe(1)
+	})
+
+	it('arms once and sends once when a reminder callback is retried', async () => {
+		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
+		await reminderTool(agentId, 'schedule_reminder', daily('Check deploys'))
+		const stub = await agent(agentId)
+		const [due] = await remindersOf(agentId)
+		if (!due) throw new Error('no reminder armed')
+
+		// The row that fired is still there when a callback is retried.
+		await stub.runReminder(due.payload as never, due as never)
+		await stub.runReminder(due.payload as never, due as never)
+
+		expect((await remindersOf(agentId)).filter((s) => s.id !== due.id)).toHaveLength(1)
+		// Turns run in order, so by the time this one answers both submissions would have run.
+		await ask(agentId, 'hello')
+		expect(await firedTurns(agentId, 'Check deploys')).toBe(1)
+	})
+
 	it('enforces reminder interval and per-agent count limits', async () => {
 		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
 		const tooSoon = await ask(
@@ -1713,6 +1807,28 @@ describe('Tool approval', () => {
 		},
 	)
 
+	it('keeps a failed call’s message and made-up method name out of the log', async () => {
+		// The production entry installs the wrapper.
+		expect(console.error.name).toContain('withoutCodemodeDetail')
+		const agentId = await seedAgent(
+			definition({ tools: { codeExecution: true, approval: { codeExecution: 'always' } } }),
+		)
+		const real = console.error
+		const log = vi.fn()
+		console.error = log
+		quietCodemodeLog(console)
+		try {
+			await ask(
+				agentId,
+				runCode("async () => { try { await tools.PRIVATE_METHOD({}) } catch {} return 'ran' }"),
+			)
+		} finally {
+			console.error = real
+		}
+		expect(log.mock.calls).toContainEqual(['codemode: a call from sandboxed code failed (Error)'])
+		expect(log.mock.calls.flat().map(String).join('\n')).not.toContain('PRIVATE_METHOD')
+	})
+
 	it('pauses code at an Ask tool and runs it once the action shown is approved', async () => {
 		const agentId = await seedAgent(
 			definition({
@@ -1789,6 +1905,35 @@ describe('Tool approval', () => {
 		})
 		await publish(agentId, definition({ tools: { ...tools, webSearch: false } }))
 		await call(ws, 'approveExecution', [...paused])
+		expect((await stub.stubCallsForTest()).webSearch).toBe(before)
+		ws.close()
+	})
+
+	it('refuses an approval when code was turned off while the definition was being read', async () => {
+		const tools = {
+			codeExecution: true,
+			approval: { codeExecution: 'always', webSearch: 'ask' },
+		} as const
+		const agentId = await seedAgent(definition({ tools }))
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).webSearch
+		const { ws, frames } = await connect(agentId)
+		const req = sendChat(ws, runCode(SEARCH_CODE))
+		await done(frames, req.request)
+		const [action] = await call<PendingAction[]>(ws, 'pendingExecutions')
+
+		const outcome = await runInDurableObject(stub, async (instance) => {
+			// A read that began before the publish, and is still going when the approval arrives.
+			const earlier = instance.getDefaultTimezone()
+			await publish(agentId, definition({ tools: { ...tools, codeExecution: false } }))
+			const approved = await instance.approveExecution(action!.executionId, action!.seq)
+			await earlier
+			return approved
+		})
+		expect(outcome).toMatchObject({
+			status: 'error',
+			error: expect.stringContaining('turned off'),
+		})
 		expect((await stub.stubCallsForTest()).webSearch).toBe(before)
 		ws.close()
 	})
