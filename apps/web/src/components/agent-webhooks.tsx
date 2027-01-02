@@ -36,6 +36,7 @@ import {
 	deleteWebhook,
 	setWebhookEnabled,
 } from '@/lib/agent-webhooks'
+import { REJECTION_LABELS } from '@/lib/activity'
 import { buildWebhookCurl } from '@/lib/memory-webhooks-ux'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
@@ -282,6 +283,12 @@ export function AgentWebhooks({
 							{statusBadge(endpoint.lastStatus)}
 							{endpoint.lastReceivedAt && <LocalDateTime value={endpoint.lastReceivedAt} />}
 						</div>
+						{endpoint.lastRejectedAt && endpoint.lastRejectionReason && (
+							<FieldDescription>
+								Last rejected <LocalDateTime value={endpoint.lastRejectedAt} />:{' '}
+								{REJECTION_LABELS[endpoint.lastRejectionReason]}
+							</FieldDescription>
+						)}
 					</Field>
 
 					{endpointUrl && (

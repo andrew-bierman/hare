@@ -2,9 +2,11 @@
 // The browser reaches agents on hare-web's own origin in dev (auxiliary Worker) and prod alike;
 // hare-agents checks the connect token, so this hop adds no trust.
 import { env } from 'cloudflare:workers'
+import { finishAccountDeletions } from '@hare/core'
 import { enforceRateLimit } from '@hare/kit'
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
 import { isStaleServerFnMessage, STALE_HEADER } from './lib/app-version'
+import { buildOperationDeps } from './lib/operation-deps.server'
 import { PERSONA_ASSET_PATH, servePersonaAsset } from './lib/persona-asset'
 import { receiveTestMail } from './lib/test-inbox'
 
@@ -38,4 +40,6 @@ export default {
 	...entry,
 	// Email Routing delivers the test mailboxes here (src/lib/test-inbox.ts).
 	email: (message: ForwardableEmailMessage) => receiveTestMail({ message, env }),
+	// Hourly. Here and not in hare-agents: ending Apple access needs the Apple key, which only hare-web holds.
+	scheduled: () => finishAccountDeletions(buildOperationDeps()),
 }

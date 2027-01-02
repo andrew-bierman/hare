@@ -1,5 +1,18 @@
-import { type FetchedCatalog, ttsSpeakers } from '@hare/kit'
-import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { CUSTOM_PROVIDER_PREFIX, type FetchedCatalog, ttsSpeakers } from '@hare/kit'
+import {
+	and,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	like,
+	lt,
+	ne,
+	notLike,
+	or,
+	sql,
+} from 'drizzle-orm'
 import { catalogFetchedAt } from './agents'
 import type { Db } from './index'
 import { modelCatalog, type modelKinds } from './schema'
@@ -122,8 +135,10 @@ function toRows(fetched: FetchedCatalog, fetchedAt: Date): CatalogRow[] {
 /**
  * Upsert every chat (Workers AI and optional AI Gateway), TTS and STT model from a `fetchCatalog` result
  * in one D1 batch. Rows for a fetched source that the fetch no longer lists are removed in the same batch;
- * when `gatewayModels` is omitted (`undefined`), existing gateway rows are preserved.
- * If `fetched` is missing or contains no models, nothing is written so the last good catalog stays.
+ * when `gatewayModels` is omitted (`undefined`), existing gateway rows are preserved. Public gateway rows are
+ * also preserved when `gatewayModelsIncomplete` is true, and custom provider rows (`custom-<slug>/<model>`) when
+ * `customProviderModelsIncomplete` is. If `fetched` is missing or contains no models, nothing is written so the
+ * last good catalog stays.
  */
 export async function refreshCatalog(
 	db: Db,
@@ -151,11 +166,18 @@ export async function refreshCatalog(
 			.where(and(eq(modelCatalog.source, 'workers-ai'), lt(modelCatalog.fetchedAt, now))),
 	]
 	if (fetched.gatewayModels !== undefined) {
-		prunes.push(
-			db
-				.delete(modelCatalog)
-				.where(and(eq(modelCatalog.source, 'gateway'), lt(modelCatalog.fetchedAt, now))),
-		)
+		const customIds = `${CUSTOM_PROVIDER_PREFIX}%`
+		const listed = [
+			...(fetched.gatewayModelsIncomplete ? [] : [notLike(modelCatalog.id, customIds)]),
+			...(fetched.customProviderModelsIncomplete ? [] : [like(modelCatalog.id, customIds)]),
+		]
+		for (const ids of listed) {
+			prunes.push(
+				db
+					.delete(modelCatalog)
+					.where(and(eq(modelCatalog.source, 'gateway'), ids, lt(modelCatalog.fetchedAt, now))),
+			)
+		}
 	}
 	// Upserts stamp fetchedAt = now first, so the prune only hits rows this fetch did not list.
 	const [first, ...rest] = stmts

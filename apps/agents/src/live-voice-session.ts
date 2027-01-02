@@ -26,7 +26,7 @@ import {
 	parseOpenAIServerFrame,
 } from './openai-live-protocol'
 import { loudness } from './speech'
-import { warnIfSlow } from './voice-timing'
+import { warnIfSlow, watchForStalls } from './voice-timing'
 
 const SETUP_TIMEOUT_MS = 10_000
 const MIC_IDLE_MS = 1_000
@@ -103,10 +103,20 @@ export class LiveVoiceSession {
 	readonly #abort = new AbortController()
 	#socket: WebSocket | null = null
 	#ready = false
+	/** The first connection became ready, so the client has its audio format. */
+	#started = false
+	/** Gemini: resumes the session on a new connection. */
+	#resumptionHandle: string | null = null
+	/** Nothing was said or done since the handle was issued, so resuming with it loses nothing. */
+	#handleCurrent = false
+	/** Gemini will close this connection soon. */
+	#goingAway = false
 	#ended = false
+	readonly #stopWatching: () => void
 	#setupTimer: Timer | undefined
 	#idleTimer: Timer | undefined
 	#pendingAudio: ArrayBuffer[] = []
+	#pendingText: string[] = []
 	#assistantText = ''
 	#assistantTurnOpen = false
 	/** Gemini: what the caller said before the reply began, and what was transcribed after. */
@@ -135,6 +145,7 @@ export class LiveVoiceSession {
 
 	constructor(opts: LiveVoiceSessionOptions) {
 		this.#opts = opts
+		this.#stopWatching = watchForStalls(opts.model)
 		void this.#connect()
 	}
 
@@ -150,12 +161,13 @@ export class LiveVoiceSession {
 	sendAudio(pcm16k: ArrayBuffer): void {
 		if (this.#ended || pcm16k.byteLength < 2) return
 		this.#opts.onActivity?.()
-		if (!this.#ready || !this.#socket) {
-			// Buffer up to ~5s of 16kHz PCM16 while the upstream setup handshake finishes.
-			if (this.#pendingAudio.length < 250) this.#pendingAudio.push(pcm16k.slice(0))
+		if (this.#ready && this.#forwardAudio(pcm16k)) {
+			// The microphone also streams silence, so this notices the caller falling quiet.
+			this.#resumeIfSettled()
 			return
 		}
-		this.#forwardAudio(pcm16k)
+		// Buffer up to ~5s of 16kHz PCM16 while the upstream setup handshake finishes.
+		if (!this.#ended && this.#pendingAudio.length < 250) this.#pendingAudio.push(pcm16k.slice(0))
 	}
 
 	/** Typed text goes at once; a notice from the app (`from: 'app'`) waits for a gap in the talk. */
@@ -203,17 +215,21 @@ export class LiveVoiceSession {
 	}
 
 	#sendTextNow(text: string): void {
-		if (!this.#ready) return
 		this.#opts.onActivity?.()
+		if (!this.#ready) {
+			this.#pendingText.push(text)
+			return
+		}
 		if (this.#opts.api === 'google-live') {
-			this.#sendRaw(googleClientTextFrame(text))
+			this.#handleCurrent = false
+			if (!this.#sendRaw(googleClientTextFrame(text)) && !this.#ended) this.#pendingText.push(text)
 		} else {
 			for (const frame of openaiTextMessageFrames(text)) this.#sendRaw(frame)
 		}
 	}
 
 	interrupt(): void {
-		if (this.#ended || !this.#ready) return
+		if (this.#ended || !this.#started) return
 		this.#discardReply = this.#assistantTurnOpen || this.#status === 'speaking'
 		if (this.#opts.api === 'openai-realtime') {
 			this.#sendRaw(openaiCancelResponseFrame())
@@ -226,6 +242,7 @@ export class LiveVoiceSession {
 	close(): void {
 		if (this.#ended) return
 		this.#ended = true
+		this.#stopWatching()
 		// Hanging up mid-reply keeps what was said.
 		this.#commitHeard(this.#heard + this.#heardDuringReply)
 		const assistantTrimmed = this.#assistantText.trim()
@@ -244,16 +261,46 @@ export class LiveVoiceSession {
 		for (const ctrl of this.#toolAborts.values()) ctrl.abort()
 		this.#toolAborts.clear()
 		this.#pendingAudio = []
+		this.#pendingText = []
+		this.#dropSocket()
+		this.#setStatus('idle')
+	}
+
+	/** Its late events are ignored from here on. */
+	#dropSocket(): void {
 		const socket = this.#socket
 		this.#socket = null
-		if (socket) {
-			try {
-				socket.close(NORMAL_CLOSURE)
-			} catch {
-				// Ignore already-closed sockets.
-			}
+		try {
+			socket?.close(NORMAL_CLOSURE)
+		} catch {
+			// Ignore already-closed sockets.
 		}
-		this.#setStatus('idle')
+	}
+
+	/** After a go-away, moves to a new connection as soon as that cuts nothing off. */
+	#resumeIfSettled(): void {
+		if (!this.#goingAway || !this.#handleCurrent || this.#ended) return
+		if (this.#busy() || this.#heard.trim() || this.#toolAborts.size > 0) return
+		this.#resume()
+	}
+
+	/** Carries the session on over a new connection. Until it is ready, what the caller says is held. */
+	#resume(): void {
+		this.#ready = false
+		this.#goingAway = false
+		this.#handleCurrent = false
+		clearTimeout(this.#idleTimer)
+		this.#dropSocket()
+		// A reply the old connection was still giving will not be finished.
+		this.#endTurn()
+		this.#noticeUnanswered = false
+		void this.#connect()
+	}
+
+	/** The connection broke. Expected after a go-away; otherwise it ends the call. */
+	#lose(error: Error): void {
+		if (this.#goingAway && this.#ready && this.#resumptionHandle) this.#resume()
+		else this.#fail(error)
 	}
 
 	async #connect(): Promise<void> {
@@ -280,20 +327,21 @@ export class LiveVoiceSession {
 		this.#socket = socket
 		socket.binaryType = 'arraybuffer'
 		socket.addEventListener('message', (event) => {
-			if (this.#ended) return
+			if (this.#socket !== socket) return
 			this.#handleUpstream(event.data as string | ArrayBuffer)
+			this.#resumeIfSettled()
 		})
 		socket.addEventListener('close', ({ code }) => {
-			if (this.#ended) return
-			this.#fail(
+			if (this.#socket !== socket) return
+			this.#lose(
 				new VoiceProviderError(`Live voice connection closed (code ${code})`, {
 					closeCode: code,
 				}),
 			)
 		})
 		socket.addEventListener('error', () => {
-			if (this.#ended) return
-			this.#fail(new VoiceProviderError('Live voice connection failed'))
+			if (this.#socket !== socket) return
+			this.#lose(new VoiceProviderError('Live voice connection failed'))
 		})
 
 		this.#sendInitialSetup()
@@ -351,6 +399,7 @@ export class LiveVoiceSession {
 							}
 						: {}),
 					...(transcription ? { transcriptionEnabled: transcription.enabled } : {}),
+					resumptionHandle: this.#resumptionHandle,
 				}),
 			)
 			return
@@ -382,6 +431,7 @@ export class LiveVoiceSession {
 						this.#onReady()
 						break
 					case 'audio':
+						this.#handleCurrent = false
 						this.#startReply()
 						this.#onOutputAudio(event.data)
 						break
@@ -389,12 +439,14 @@ export class LiveVoiceSession {
 						this.#sendInterim(event.text)
 						break
 					case 'input-final':
+						this.#handleCurrent = false
 						// A piece of an utterance, not the whole of it.
 						if (this.#replying) this.#heardDuringReply += event.text
 						else this.#heard += event.text
 						this.#sendInterim('')
 						break
 					case 'output-transcript':
+						this.#handleCurrent = false
 						this.#startReply()
 						this.#onAssistantDelta(event.text)
 						break
@@ -407,16 +459,10 @@ export class LiveVoiceSession {
 						this.#endReply()
 						break
 					case 'turn-end':
-						this.#showHeard(this.#replying)
-						this.#commitHeard(this.#heard + this.#heardDuringReply)
-						this.#heard = ''
-						this.#heardDuringReply = ''
-						this.#finishAssistantTurn()
-						this.#endReply()
-						// It said it is on it; the task is still running.
-						this.#setStatus(this.#toolAborts.size > 0 ? 'thinking' : 'listening')
+						this.#endTurn()
 						break
 					case 'tool-call':
+						this.#handleCurrent = false
 						this.#startReply()
 						for (const call of event.calls) void this.#runToolCall(call.id, call.name, call.args)
 						break
@@ -426,8 +472,13 @@ export class LiveVoiceSession {
 							this.#toolAborts.delete(id)
 						}
 						break
+					case 'resumption':
+						this.#handleCurrent = event.handle !== null
+						// An older handle still resumes the call, without the latest turn.
+						if (event.handle) this.#resumptionHandle = event.handle
+						break
 					case 'go-away':
-						this.#fail(new VoiceProviderError('Live voice session ended by provider'))
+						this.#goingAway = true
 						break
 				}
 			}
@@ -493,11 +544,20 @@ export class LiveVoiceSession {
 		if (this.#ready) return
 		this.#ready = true
 		clearTimeout(this.#setupTimer)
-		this.#sendClientRaw(AUDIO_CONFIG_FRAME)
-		this.#setStatus('listening')
+		if (!this.#started) {
+			this.#started = true
+			this.#sendClientRaw(AUDIO_CONFIG_FRAME)
+			this.#setStatus('listening')
+		}
+		this.#flushPendingAudio()
+		const texts = this.#pendingText
+		this.#pendingText = []
+		for (const text of texts) this.#sendTextNow(text)
+	}
+
+	#flushPendingAudio(): void {
 		const buffered = this.#pendingAudio
 		this.#pendingAudio = []
-		if (buffered.length === 0) return
 		let sentAny = false
 		for (const chunk of buffered) {
 			if (!this.#forwardAudio(chunk, { armIdleTimer: false })) break
@@ -516,7 +576,10 @@ export class LiveVoiceSession {
 	}
 
 	#forwardAudio(pcm16k: ArrayBuffer, options?: { armIdleTimer?: boolean }): boolean {
-		if (loudness(new Uint8Array(pcm16k)) >= SPEECH_LEVEL) this.#lastSpeechAt = Date.now()
+		if (loudness(new Uint8Array(pcm16k)) >= SPEECH_LEVEL) {
+			this.#lastSpeechAt = Date.now()
+			this.#handleCurrent = false
+		}
 		if (this.#opts.api === 'google-live') {
 			if (!this.#sendRaw(googleAudioFrame(pcm16k))) return false
 			if (options?.armIdleTimer !== false) this.#armIdleTimer()
@@ -542,6 +605,17 @@ export class LiveVoiceSession {
 		if (this.#replying) return
 		this.#showHeard(false)
 		this.#replying = true
+	}
+
+	#endTurn(): void {
+		this.#showHeard(this.#replying)
+		this.#commitHeard(this.#heard + this.#heardDuringReply)
+		this.#heard = ''
+		this.#heardDuringReply = ''
+		this.#finishAssistantTurn()
+		this.#endReply()
+		// It said it is on it; the task is still running.
+		this.#setStatus(this.#toolAborts.size > 0 ? 'thinking' : 'listening')
 	}
 
 	#endReply(): void {
@@ -631,6 +705,7 @@ export class LiveVoiceSession {
 	}
 
 	async #runToolCall(callId: string, name: string, args: Record<string, unknown>): Promise<void> {
+		const socket = this.#socket
 		const ctrl = new AbortController()
 		this.#toolAborts.set(callId, ctrl)
 		const onAbort = () => ctrl.abort()
@@ -639,7 +714,7 @@ export class LiveVoiceSession {
 			const result = await this.#opts.onToolCall(name, args, ctrl.signal)
 			if (this.#ended || ctrl.signal.aborted) return
 			if (this.#opts.api === 'google-live') {
-				this.#sendRaw(googleToolResponseFrame([{ id: callId, name, response: result }]))
+				this.#sendGoogleToolResult({ socket, callId, name, response: result })
 			} else {
 				for (const frame of openaiToolOutputFrames({ callId, output: result })) {
 					this.#sendRaw(frame)
@@ -649,7 +724,7 @@ export class LiveVoiceSession {
 			if (this.#ended || ctrl.signal.aborted) return
 			const message = error instanceof Error ? error.message : 'Tool execution failed'
 			if (this.#opts.api === 'google-live') {
-				this.#sendRaw(googleToolResponseFrame([{ id: callId, name, response: { error: message } }]))
+				this.#sendGoogleToolResult({ socket, callId, name, response: { error: message } })
 			} else {
 				for (const frame of openaiToolOutputFrames({ callId, output: { error: message } })) {
 					this.#sendRaw(frame)
@@ -659,6 +734,28 @@ export class LiveVoiceSession {
 			this.#abort.signal.removeEventListener('abort', onAbort)
 			this.#toolAborts.delete(callId)
 		}
+	}
+
+	#sendGoogleToolResult(options: {
+		/** The connection the call came from. */
+		socket: WebSocket | null
+		callId: string
+		name: string
+		response: unknown
+	}): void {
+		const { socket, callId, name, response } = options
+		this.#handleCurrent = false
+		if (
+			this.#socket === socket &&
+			this.#sendRaw(googleToolResponseFrame([{ id: callId, name, response }]))
+		) {
+			return
+		}
+		// Gemini issues no handle while a tool runs, so the resumed session does not know this call id.
+		if (this.#ended) return
+		this.#sendTextNow(
+			`[Result of the ${name} tool you called earlier, not said by the caller] ${JSON.stringify(response)}`,
+		)
 	}
 
 	#setStatus(status: 'idle' | 'listening' | 'thinking' | 'speaking'): void {
@@ -684,7 +781,7 @@ export class LiveVoiceSession {
 			this.#socket?.send(frame)
 			return true
 		} catch {
-			this.#fail(new VoiceProviderError('Live voice socket send failed'))
+			this.#lose(new VoiceProviderError('Live voice socket send failed'))
 			return false
 		}
 	}

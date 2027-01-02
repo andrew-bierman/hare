@@ -9,6 +9,7 @@ import {
 	memberRoleForOrg,
 	recordWebhookDelivery,
 	updateWebhookEndpointStatus,
+	type WebhookRejectionReason,
 } from '@hare/data'
 import { connectInstanceName } from '@hare/data/connect'
 import {
@@ -179,6 +180,19 @@ export async function handleWebhookRequest(
 
 	const nowMs = options?.nowMs ?? Date.now()
 	const nowDate = new Date(nowMs)
+	const reject = async (reason: WebhookRejectionReason) => {
+		console.warn('Webhook delivery rejected', {
+			agentId: endpoint.agentId,
+			endpointId: endpoint.id,
+			reason,
+		})
+		await updateWebhookEndpointStatus(db, {
+			endpointId: endpoint.id,
+			status: 'rejected',
+			reason,
+			receivedAt: nowDate,
+		})
+	}
 	const verified = await verifyStandardWebhook({
 		headers: request.headers,
 		body,
@@ -186,11 +200,7 @@ export async function handleWebhookRequest(
 		nowSec: Math.floor(nowMs / 1000),
 	})
 	if (!verified.ok) {
-		await updateWebhookEndpointStatus(db, {
-			endpointId: endpoint.id,
-			status: 'rejected',
-			receivedAt: nowDate,
-		})
+		await reject(verified.reason)
 		return json(401, { error: 'UNAUTHORIZED', message: 'Invalid webhook signature.' })
 	}
 
@@ -207,11 +217,7 @@ export async function handleWebhookRequest(
 		}),
 	])
 	if (role === null) {
-		await updateWebhookEndpointStatus(db, {
-			endpointId: endpoint.id,
-			status: 'rejected',
-			receivedAt: nowDate,
-		})
+		await reject('member_left')
 		return json(403, {
 			error: 'FORBIDDEN',
 			message: 'The member this endpoint delivers to has left the organization.',

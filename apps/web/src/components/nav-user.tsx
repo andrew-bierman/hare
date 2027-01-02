@@ -1,4 +1,5 @@
 // shadcn block sidebar-07 NavUser: the signed-in user, theme and sign out.
+import { ACCOUNT_CLOSING_MESSAGE } from '@hare/kit/browser'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
 import {
@@ -64,12 +65,31 @@ export const DeleteAccountConfirmation = memo(function DeleteAccountConfirmation
 	error = null,
 	onCancel,
 	onConfirm,
+	onSignOut,
 }: {
 	pending?: boolean
 	error?: string | null
 	onCancel?: () => void
 	onConfirm?: () => void
+	onSignOut?: () => void
 }) {
+	// The request is recorded and the account closed: there is nothing left to choose, and nothing failed.
+	if (error === ACCOUNT_CLOSING_MESSAGE) {
+		return (
+			<>
+				<DialogHeader>
+					<DialogTitle>Delete account</DialogTitle>
+					<DialogDescription>{error}</DialogDescription>
+				</DialogHeader>
+				<DialogFooter>
+					<Button type="button" onClick={onSignOut}>
+						<LogOutIcon />
+						Sign out
+					</Button>
+				</DialogFooter>
+			</>
+		)
+	}
 	return (
 		<>
 			<DialogHeader>
@@ -144,6 +164,26 @@ export const NavUser = memo(function NavUser({
 		await router.invalidate()
 	}
 
+	// Their session is over already, so this ends here whether or not the server can be told.
+	async function leaveClosedAccount() {
+		await endSessionLocally()
+		await router.navigate({ to: '/sign-in', search: { error: undefined } })
+	}
+
+	async function endSessionLocally() {
+		endCall()
+		try {
+			await authClient.signOut()
+		} catch {
+			// Deleting the account already revoked the session; local cleanup still signs the user out.
+		}
+		await endBrowserPush()
+		queryClient.clear()
+		await clearOfflineCache()
+		setDeleteOpen(false)
+		await router.invalidate()
+	}
+
 	function openDeleteAccount() {
 		setDeleteError(null)
 		setDeleteOpen(true)
@@ -161,17 +201,7 @@ export const NavUser = memo(function NavUser({
 				setDeleteError(deleteAccountErrorMessage(error))
 				return
 			}
-			endCall()
-			try {
-				await authClient.signOut()
-			} catch {
-				// Deleting the account already revoked the session; local cleanup still signs the user out.
-			}
-			await endBrowserPush()
-			queryClient.clear()
-			await clearOfflineCache()
-			setDeleteOpen(false)
-			await router.invalidate()
+			await endSessionLocally()
 			await router.navigate({ to: '/' })
 		} finally {
 			setDeletePending(false)
@@ -297,7 +327,9 @@ export const NavUser = memo(function NavUser({
 					<Dialog
 						open={deleteOpen}
 						onOpenChange={(open) => {
-							if (!deletePending) setDeleteOpen(open)
+							if (deletePending) return
+							if (!open && deleteError === ACCOUNT_CLOSING_MESSAGE) void leaveClosedAccount()
+							else setDeleteOpen(open)
 						}}
 					>
 						<DialogContent showCloseButton={false}>
@@ -306,6 +338,7 @@ export const NavUser = memo(function NavUser({
 								error={deleteError}
 								onCancel={() => setDeleteOpen(false)}
 								onConfirm={() => void confirmDeleteAccount()}
+								onSignOut={() => void leaveClosedAccount()}
 							/>
 						</DialogContent>
 					</Dialog>

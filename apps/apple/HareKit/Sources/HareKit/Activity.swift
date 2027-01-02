@@ -85,6 +85,39 @@ public enum WebhookDelivery: RawRepresentable, Codable, Hashable, Sendable {
 	}
 }
 
+/// Why a webhook delivery was rejected.
+public enum WebhookRejection: RawRepresentable, Codable, Hashable, Sendable {
+	case missingHeaders, invalidTimestamp, timestampOutOfWindow, noV1Signature, invalidSecret, signatureMismatch
+	case memberLeft
+	case unknown(String)
+
+	public init(rawValue: String) {
+		switch rawValue {
+		case "missing_headers": self = .missingHeaders
+		case "invalid_timestamp": self = .invalidTimestamp
+		case "timestamp_out_of_window": self = .timestampOutOfWindow
+		case "no_v1_signature": self = .noV1Signature
+		case "invalid_secret": self = .invalidSecret
+		case "signature_mismatch": self = .signatureMismatch
+		case "member_left": self = .memberLeft
+		default: self = .unknown(rawValue)
+		}
+	}
+
+	public var rawValue: String {
+		switch self {
+		case .missingHeaders: "missing_headers"
+		case .invalidTimestamp: "invalid_timestamp"
+		case .timestampOutOfWindow: "timestamp_out_of_window"
+		case .noV1Signature: "no_v1_signature"
+		case .invalidSecret: "invalid_secret"
+		case .signatureMismatch: "signature_mismatch"
+		case .memberLeft: "member_left"
+		case .unknown(let value): value
+		}
+	}
+}
+
 /// Identifies an activity row in a list. Not a plain string on purpose: a `List` that selects agents by their
 /// string ID would otherwise take a run's or a tool's ID for an agent's.
 public struct ActivityRowID: Hashable, Sendable {
@@ -224,10 +257,14 @@ public struct Activity: Codable, Hashable, Sendable {
 		public let enabled: Bool?
 		/// nil for a schedule or before the first delivery.
 		public let lastDelivery: WebhookDelivery?
+		/// The latest rejected delivery, even after a later accepted one; nil without any.
+		public let lastRejectedAt: Int?
+		public let lastRejectionReason: WebhookRejection?
 
 		public init(
 			agentId: Agent.ID, agentName: String, kind: RunTrigger, runs: Int, failed: Int, lastRunAt: Int?,
-			enabled: Bool? = nil, lastDelivery: WebhookDelivery? = nil
+			enabled: Bool? = nil, lastDelivery: WebhookDelivery? = nil, lastRejectedAt: Int? = nil,
+			lastRejectionReason: WebhookRejection? = nil
 		) {
 			self.agentId = agentId
 			self.agentName = agentName
@@ -237,11 +274,14 @@ public struct Activity: Codable, Hashable, Sendable {
 			self.lastRunAt = lastRunAt
 			self.enabled = enabled
 			self.lastDelivery = lastDelivery
+			self.lastRejectedAt = lastRejectedAt
+			self.lastRejectionReason = lastRejectionReason
 		}
 
 		public var rowID: ActivityRowID { ActivityRowID(parts: ["trigger", kind.rawValue, agentId]) }
 		public var isOff: Bool { enabled == false }
 		public var lastRunDate: Date? { lastRunAt.map { Date(epochMilliseconds: $0) } }
+		public var lastRejectedDate: Date? { lastRejectedAt.map { Date(epochMilliseconds: $0) } }
 	}
 
 	public struct Day: Codable, Hashable, Sendable {

@@ -32,6 +32,10 @@ export interface FakeMcpServer {
 		code?: string
 		code_verifier?: string
 	}>
+	/** The body of each token revocation request, in order. */
+	revocations: Array<Record<string, string>>
+	/** Serves its authorization server metadata as OpenID discovery only. */
+	openIdOnly: boolean
 	/** Names of tools invoked via `tools/call`. */
 	toolCalls: string[]
 	/** Delays every MCP response by this many milliseconds, like a slow network. */
@@ -178,12 +182,14 @@ export function fakeMcpServer(options: {
 				scopes_supported: [oauthScope],
 			})
 		}
-		if (pathname.startsWith('/.well-known/oauth-authorization-server')) {
+		const metadataPath = server.openIdOnly ? 'openid-configuration' : 'oauth-authorization-server'
+		if (pathname.startsWith(`/.well-known/${metadataPath}`)) {
 			return Response.json({
 				issuer: origin,
 				authorization_endpoint: `${origin}/authorize`,
 				token_endpoint: `${origin}/token`,
 				registration_endpoint: `${origin}/register`,
+				revocation_endpoint: `${origin}/revoke`,
 				response_types_supported: ['code'],
 				grant_types_supported: ['authorization_code', 'refresh_token'],
 				code_challenge_methods_supported: ['S256'],
@@ -202,6 +208,10 @@ export function fakeMcpServer(options: {
 				},
 				{ status: 201 },
 			)
+		}
+		if (pathname === '/revoke' && request.method === 'POST') {
+			server.revocations.push(Object.fromEntries(new URLSearchParams(await request.text())))
+			return new Response(null, { status: 200 })
 		}
 		if (pathname === '/token' && request.method === 'POST') {
 			calls.token++
@@ -233,6 +243,8 @@ export function fakeMcpServer(options: {
 		requestHeaders: [],
 		requiredHeader: options.header ?? null,
 		tokenRequests,
+		revocations: [],
+		openIdOnly: false,
 		toolCalls,
 		latencyMs: 0,
 	}

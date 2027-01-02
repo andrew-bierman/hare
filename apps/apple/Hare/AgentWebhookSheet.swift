@@ -237,6 +237,10 @@ struct AgentWebhookSheet: View {
 			if let received = webhook.lastReceivedAt {
 				LabeledContent("Last received", value: HareISO8601.shortDate(fromISO: received))
 			}
+			if let rejected = webhook.lastRejectedAt, let reason = webhook.lastRejectionReason {
+				LabeledContent("Last rejected", value: HareISO8601.shortDate(fromISO: rejected))
+				LabeledContent("Rejection reason", value: reason.label)
+			}
 			if let updated = webhook.updatedAt {
 				LabeledContent("Updated", value: HareISO8601.shortDate(fromISO: updated))
 			}

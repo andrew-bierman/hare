@@ -67,31 +67,47 @@ const RECONCILE_CRON = '5 * * * *'
  * Refreshes the catalog, however fresh it is: readers in hare-web refresh it on demand, but only from Workers
  * AI, so on a busy site a refresh that waited for a stale catalog would never read the gateway's models.
  * Includes the named AI Gateway's live models when `AI_GATEWAY_ID`, `CF_ACCOUNT_ID`, and
- * `CF_ANALYTICS_TOKEN` are configured; a failed gateway fetch keeps the last good gateway rows.
+ * `CF_ANALYTICS_TOKEN` are configured; a failed gateway fetch keeps the last good gateway rows,
+ * and a failed public or custom provider listing keeps the rows of that kind.
  */
 function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 	return ensureFreshCatalog(
 		createDb(env.DB),
 		async () => {
 			const gatewayId = resolveGatewayId(env)
-			if (!gatewayId || !env.CF_ACCOUNT_ID || !env.CF_ANALYTICS_TOKEN) {
+			const accountId = env.CF_ACCOUNT_ID
+			const apiToken = env.CF_ANALYTICS_TOKEN
+			if (!gatewayId || !accountId || !apiToken) {
 				return fetchCatalog(env.AI)
 			}
-			const [workers, gatewayModels] = await Promise.all([
+			const [workers, gateway] = await Promise.all([
 				fetchCatalog(env.AI),
-				fetchGatewayCatalog({
-					accountId: env.CF_ACCOUNT_ID,
-					apiToken: env.CF_ANALYTICS_TOKEN,
-					gatewayId,
-				}).catch((error: unknown) => {
-					console.error(
-						'AI Gateway catalog refresh failed; keeping last good gateway models',
-						error,
-					)
-					return undefined
-				}),
+				(async () => {
+					let gatewayModelsIncomplete = false
+					let customProviderModelsIncomplete = false
+					try {
+						const gatewayModels = await fetchGatewayCatalog({
+							accountId,
+							apiToken,
+							gatewayId,
+							onPublicCatalogFailure: () => {
+								gatewayModelsIncomplete = true
+							},
+							onCustomProviderFailure: () => {
+								customProviderModelsIncomplete = true
+							},
+						})
+						return { gatewayModels, gatewayModelsIncomplete, customProviderModelsIncomplete }
+					} catch (error) {
+						console.error(
+							'AI Gateway catalog refresh failed; keeping last good gateway models',
+							error,
+						)
+						return undefined
+					}
+				})(),
 			])
-			return gatewayModels === undefined ? workers : { ...workers, gatewayModels }
+			return { ...workers, ...gateway }
 		},
 		{ now, maxAgeMs: Number.NEGATIVE_INFINITY },
 	)

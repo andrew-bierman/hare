@@ -135,8 +135,7 @@ struct CreateAgentSheet: View {
 					}
 				}
 				.formStyle(.grouped)
-				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-				.frame(maxWidth: .infinity)
+				.readableListWidth()
 				.onChange(of: templateID) { _, newValue in
 					guard let modelId = templateModelID(newValue), hasModel(modelId) else { return }
 					modelID = modelId
@@ -171,8 +170,7 @@ struct CreateAgentSheet: View {
 				}
 			}
 			.formStyle(.grouped)
-			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-			.frame(maxWidth: .infinity)
+			.readableListWidth()
 			.accessibilityLabel("Loading templates and models")
 		}
 	}

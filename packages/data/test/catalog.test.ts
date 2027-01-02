@@ -1,6 +1,6 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { parseCatalog, parseVoiceCatalog, ttsSpeakers } from '@hare/kit'
+import { parseCatalog, parseGatewayCatalog, parseVoiceCatalog, ttsSpeakers } from '@hare/kit'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import fixture from '../../kit/test/fixtures/workers-ai-models.json'
@@ -499,6 +499,76 @@ describe('gateway catalog refresh', () => {
 		await refreshCatalog(db, { ...fetchedFixture, gatewayModels: [] }, t3)
 		const afterPrune = await offeredModels(db, 'chat', t3)
 		expect(afterPrune.map((m) => m.id)).not.toContain('anthropic/test-priced')
+	})
+
+	it('keeps stored gateway models when a refresh only brings back custom provider models', async () => {
+		const t1 = new Date('2026-12-21T03:00:00.000Z')
+		const publicModel = parseGatewayCatalog([
+			{ id: 'anthropic/stored-gateway', pricing: { input: 3, output: 15 } },
+		])[0]!
+		const customModel = parseGatewayCatalog([
+			{ id: 'custom-minimax/abab6.5s-chat', pricing: { input: 0.3, output: 1.2 } },
+		])[0]!
+		await refreshCatalog(db, { ...fetchedFixture, gatewayModels: [publicModel] }, t1)
+		const t2 = new Date('2026-12-21T04:00:00.000Z')
+		await refreshCatalog(
+			db,
+			{
+				...fetchedFixture,
+				gatewayModels: [customModel],
+				gatewayModelsIncomplete: true,
+			},
+			t2,
+		)
+		const ids = (await offeredModels(db, 'chat', t2)).map((m) => m.id)
+		expect(ids).toContain('anthropic/stored-gateway')
+		expect(ids).toContain('custom-minimax/abab6.5s-chat')
+	})
+
+	it.each([
+		{
+			name: 'removes unlisted custom provider models while the public list fails',
+			flags: { gatewayModelsIncomplete: true },
+			kept: ['anthropic/stored-public', 'custom-minimax/listed'],
+		},
+		{
+			name: 'keeps stored custom provider models when only their listing fails',
+			flags: { customProviderModelsIncomplete: true },
+			kept: ['custom-minimax/listed', 'custom-minimax/removed'],
+		},
+		{
+			name: 'removes no gateway models when both listings fail',
+			flags: { gatewayModelsIncomplete: true, customProviderModelsIncomplete: true },
+			kept: ['anthropic/stored-public', 'custom-minimax/listed', 'custom-minimax/removed'],
+		},
+		{
+			name: 'removes every unlisted gateway model when both listings succeed',
+			flags: {},
+			kept: ['custom-minimax/listed'],
+		},
+	])('$name', async ({ flags, kept }) => {
+		await db.delete(modelCatalog)
+		const gatewayModels = parseGatewayCatalog(
+			['anthropic/stored-public', 'custom-minimax/listed', 'custom-minimax/removed'].map((id) => ({
+				id,
+				pricing: { input: 3, output: 15 },
+			})),
+		)
+		await refreshCatalog(
+			db,
+			{ ...fetchedFixture, gatewayModels },
+			new Date('2026-12-21T05:00:00.000Z'),
+		)
+		const later = new Date('2026-12-21T06:00:00.000Z')
+		const listed = gatewayModels.filter((m) => m.id === 'custom-minimax/listed')
+		await refreshCatalog(db, { ...fetchedFixture, gatewayModels: listed, ...flags }, later)
+		const offered = await offeredModels(db, 'chat', later)
+		expect(
+			offered
+				.filter((m) => m.source === 'gateway')
+				.map((m) => m.id)
+				.sort(),
+		).toEqual(kept)
 	})
 
 	it('offeredModelsByKind matches offeredModels for chat, tts, and stt in one query', async () => {

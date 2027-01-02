@@ -9,6 +9,7 @@
 		"./self-settings": "./src/self-settings.ts"
 	},
 	"scripts": {
+		"test": "echo 'No tests ran. Run them from the repository root: bun run test packages/core' >&2; false",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p test"
 	},
 	"dependencies": {

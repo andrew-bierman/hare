@@ -16,6 +16,8 @@ export const STUB_SUMMARY = 'Summary of the earlier conversation.'
 export const HUNG_MODEL = '@cf/test/hung'
 /** Prefix that asks the stub model to invoke a tool (`call:<name>:<json>`) and then echo its result. */
 export const TOOL_CALL_PREFIX = 'call:'
+/** Prefix that asks the stub model to invoke several tools in one step (`calls:<json array>`). */
+export const TOOL_CALLS_PREFIX = 'calls:'
 /** The stub model thinks out loud (reasoning parts) before answering. */
 export const REASONING_WORD = 'think first'
 /** The stub model fails mid-turn with no fallback, so the turn ends in an error frame. */
@@ -32,3 +34,5 @@ export const FAIL_ONCE_PREFIX = 'fail once:'
 export const FAIL_AFTER_TOOL_PREFIX = 'fail after a tool:'
 /** The stub model answers with a JSON object larger than a workflow step may keep. */
 export const BIG_JSON_WORD = 'answer with big json'
+/** The rest is a JSON list of `<name>:<json>` calls: the stub model makes one per step, whatever the last answered. */
+export const SCRIPT_PREFIX = 'script:'

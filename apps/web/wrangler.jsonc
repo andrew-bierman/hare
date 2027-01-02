@@ -40,6 +40,8 @@
 		}
 	],
 	"ai": { "binding": "AI" },
+	// Finishes account deletions that stopped halfway.
+	"triggers": { "crons": ["35 * * * *"] },
 	// The persona animation, served at /persona/* (src/lib/persona-asset.ts). It is not in git; locally,
 	// `wrangler r2 object put hare-assets/persona/obsidian-2.0.riv --local --file <file>` shows the orb.
 	"r2_buckets": [{ "binding": "HARE_ASSETS", "bucket_name": "hare-assets" }],

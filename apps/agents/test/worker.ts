@@ -19,6 +19,7 @@ import {
 	BIG_JSON_WORD,
 	ECHO_PREFIX,
 	FAIL_AFTER_TOOL_PREFIX,
+	SCRIPT_PREFIX,
 	FAIL_ONCE_PREFIX,
 	FAIL_WORD,
 	HUNG_MODEL,
@@ -29,6 +30,7 @@ import {
 	STUB_REPLY,
 	STUB_SUMMARY,
 	TOOL_CALL_PREFIX,
+	TOOL_CALLS_PREFIX,
 	TOOL_LOOP_WORD,
 	WEB_SEARCH_LOOP_WORD,
 	WHICH_MODEL,
@@ -75,6 +77,56 @@ const summaryEfforts = new Map<string, Array<ReturnType<typeof creditsReasoningE
 
 /** The AI Gateway log id the stub models report, set per test through the stub agent. */
 const gatewayLogStub = { logId: '' }
+
+const sideEffects = new Map<string, number>()
+/** A call the stub model makes next, whatever it is asked. */
+let forcedCall: string | null = null
+const heldEffects = new Map<string, () => void>()
+
+function toolCallStream(
+	spec: string,
+	finishMetadata: () => { cloudflare: { model: string; logId?: string } },
+) {
+	const sep = spec.indexOf(':')
+	return new ReadableStream({
+		start(controller) {
+			controller.enqueue({ type: 'stream-start', warnings: [] })
+			controller.enqueue({
+				type: 'tool-call',
+				toolCallId: `tc-${crypto.randomUUID()}`,
+				toolName: spec.slice(0, sep),
+				input: spec.slice(sep + 1),
+			})
+			controller.enqueue({
+				type: 'finish',
+				finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+				usage: usage(10),
+				providerMetadata: finishMetadata(),
+			})
+			controller.close()
+		},
+	})
+}
+
+function sideEffectTool(needsApproval: boolean) {
+	return tool({
+		description: 'Does something in the world, then waits if told to',
+		inputSchema: z.object({
+			id: z.string(),
+			hang: z.boolean().optional(),
+			hold: z.boolean().optional(),
+		}),
+		needsApproval,
+		execute: async ({ id, hang, hold }) => {
+			const count = (sideEffects.get(id) ?? 0) + 1
+			sideEffects.set(id, count)
+			// Only the first run hangs: it is the one the interruption cuts off.
+			if (hang && count === 1) await new Promise(() => {})
+			if (hold) await new Promise<void>((release) => heldEffects.set(id, release))
+			return `effect ${count} done`
+		},
+	})
+}
 
 /** Holds the main stub stream open until a test releases it, so a test can act mid-turn. */
 let streamHold: { promise: Promise<void>; release: () => void } | null = null
@@ -346,6 +398,26 @@ function stubModel(
 			}
 
 			const last = options.prompt.at(-1)
+			if (forcedCall) {
+				const spec = forcedCall
+				forcedCall = null
+				return Promise.resolve({ stream: toolCallStream(spec, finishMetadata) })
+			}
+			const scriptAt = options.prompt.findIndex(
+				(m, i) =>
+					m.role === 'user' &&
+					textOf(m).startsWith(SCRIPT_PREFIX) &&
+					!options.prompt
+						.slice(i + 1)
+						.some((later) => later.role === 'user' && textOf(later) !== 'and also'),
+			)
+			const asked = options.prompt[scriptAt]
+			if (asked && textOf(asked).startsWith(SCRIPT_PREFIX)) {
+				const calls = JSON.parse(textOf(asked).slice(SCRIPT_PREFIX.length)) as string[]
+				const made = options.prompt.slice(scriptAt).filter((m) => m.role === 'tool').length
+				const next = calls[made]
+				if (next) return Promise.resolve({ stream: toolCallStream(next, finishMetadata) })
+			}
 			if (last?.role === 'tool') {
 				const asked = textOf(options.prompt.filter((m) => m.role === 'user').at(-1))
 				if (asked.startsWith(FAIL_AFTER_TOOL_PREFIX)) {
@@ -375,6 +447,32 @@ function stubModel(
 
 			const text = textOf(last)
 			streamPrompts.push(text)
+			if (text.startsWith(TOOL_CALLS_PREFIX)) {
+				const calls = JSON.parse(text.slice(TOOL_CALLS_PREFIX.length)) as Array<{
+					name: string
+					input: unknown
+				}>
+				const stream = new ReadableStream({
+					start(controller) {
+						controller.enqueue({ type: 'stream-start', warnings: [] })
+						for (const call of calls)
+							controller.enqueue({
+								type: 'tool-call',
+								toolCallId: `tc-${crypto.randomUUID()}`,
+								toolName: call.name,
+								input: JSON.stringify(call.input),
+							})
+						controller.enqueue({
+							type: 'finish',
+							finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+							usage: usage(10),
+							providerMetadata: finishMetadata(),
+						})
+						controller.close()
+					},
+				})
+				return Promise.resolve({ stream })
+			}
 			const failsAfterTool = text.startsWith(FAIL_AFTER_TOOL_PREFIX)
 			if (text.startsWith(TOOL_CALL_PREFIX) || failsAfterTool) {
 				const rest = failsAfterTool ? 'huge_tool:{}' : text.slice(TOOL_CALL_PREFIX.length)
@@ -651,6 +749,27 @@ export class HareChat extends ProductionHareChat {
 		return [...streamPrompts]
 	}
 
+	/** Adds the user's words mid-turn, as a live call does, then lets the held effect return. */
+	async sayAndReleaseForTest(id: string, text: string) {
+		await this.addMessages([
+			{ id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text }] },
+		])
+		heldEffects.get(id)?.()
+	}
+
+	/** Has the stub model make this call next, as a model that repeats itself would. */
+	forceCallForTest(spec: string) {
+		forcedCall = spec
+	}
+
+	sideEffectsForTest(id: string) {
+		return sideEffects.get(id) ?? 0
+	}
+
+	threadForTest() {
+		return JSON.stringify(this.messages)
+	}
+
 	/** How often the stub models were called, across every instance in this isolate. */
 	stubCallsForTest() {
 		return { ...stubCalls }
@@ -823,6 +942,8 @@ export class HareChat extends ProductionHareChat {
 	override getTools() {
 		return {
 			...super.getTools(),
+			side_effect: sideEffectTool(false),
+			ask_effect: sideEffectTool(true),
 			huge_tool: tool({
 				description: 'Returns a large string to exercise the tool-result size cap',
 				inputSchema: z.object({}),

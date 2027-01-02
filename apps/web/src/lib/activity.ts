@@ -45,6 +45,20 @@ export const DELIVERY_LABELS: Record<
 	rejected: 'Last delivery rejected',
 }
 
+/** Why a webhook delivery was rejected, to follow "Last rejected …: ". */
+export const REJECTION_LABELS: Record<
+	NonNullable<Activity['triggers'][number]['lastRejectionReason']>,
+	string
+> = {
+	missing_headers: 'missing signature headers',
+	invalid_timestamp: 'invalid timestamp',
+	timestamp_out_of_window: 'timestamp too old or too new',
+	no_v1_signature: 'no v1 signature',
+	invalid_secret: 'unusable signing secret',
+	signature_mismatch: 'signature did not match',
+	member_left: 'its member left the organization',
+}
+
 /** A duration at a glance: `850ms`, `4.2s`, `3m 5s`, `1h 12m`. */
 export function formatDuration(ms: number): string {
 	if (ms < 1_000) return `${Math.round(ms)}ms`

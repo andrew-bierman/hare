@@ -52,6 +52,7 @@ const REFUSAL_STATUS: Record<RefusalCode, RunAgentRpcErrorStatus> = {
 	org_suspended: 'FORBIDDEN',
 	agent_suspended: 'FORBIDDEN',
 	agent_archived: 'FORBIDDEN',
+	account_closing: 'FORBIDDEN',
 }
 
 const textEncoder = new TextEncoder()

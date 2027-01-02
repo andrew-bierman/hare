@@ -215,6 +215,8 @@ export const fixtures: Fixture[] = [
 							kind: 'webhook',
 							enabled: false,
 							lastDelivery: 'rejected',
+							lastRejectedAt: NOW,
+							lastRejectionReason: 'member_left',
 							runs: 123456,
 							failed: 999,
 							lastRunAt: NOW,

@@ -2,7 +2,7 @@
 // an OAuth callback cannot arrive, so the servers and their tokens stay on the sub-agent's own member
 // instance (`{agentId}.{userId}`), where the member signs in. The facet gets tool descriptions from that
 // instance and sends each call back to it; no token or sign-in URL ever crosses.
-import type { McpToolAnnotations } from '@hare/definition'
+import type { McpServerStatus, McpToolAnnotations } from '@hare/definition'
 import { jsonSchema, type ToolSet, tool } from 'ai'
 
 /** One tool of a connected server, as plain data that crosses Durable Object RPC. */
@@ -21,10 +21,52 @@ export interface McpToolDescriptor {
  */
 export interface McpOwner {
 	listMcpToolDescriptors(orgId: string): Promise<McpToolDescriptor[]>
+	listMcpServerStatuses(
+		orgId: string,
+	): Promise<Array<Pick<McpServerStatus, 'name' | 'state' | 'error'>>>
 	callMcpTool(
 		orgId: string,
-		input: { serverId: string; name: string; args: Record<string, unknown> },
+		input: {
+			serverId: string
+			name: string
+			args: Record<string, unknown>
+			/**
+			 * Live chat instance that may show a prompt when the server asks for input; null when no one can
+			 * answer. Omitted keeps the owner's own chat as the destination.
+			 */
+			promptTo?: string | null
+			/** Names this call to `cancelMcpTool`: an `AbortSignal` does not cross Durable Object RPC. */
+			callId?: string
+		},
 	): Promise<unknown>
+	cancelMcpTool(callId: string): Promise<void>
+}
+
+/** Runs one tool on its owner, ending the call there when `signal` aborts. */
+export async function callOnOwner({
+	owner,
+	orgId,
+	input,
+	signal,
+}: {
+	owner: Pick<McpOwner, 'callMcpTool' | 'cancelMcpTool'>
+	orgId: string
+	input: Parameters<McpOwner['callMcpTool']>[1]
+	signal?: AbortSignal
+}): Promise<unknown> {
+	signal?.throwIfAborted()
+	const callId = crypto.randomUUID()
+	const result = owner.callMcpTool(orgId, { ...input, callId })
+	const cancel = () =>
+		void owner
+			.cancelMcpTool(callId)
+			.catch((error: unknown) => console.warn('Cancelling a proxied MCP call failed', error))
+	signal?.addEventListener('abort', cancel)
+	try {
+		return await result
+	} finally {
+		signal?.removeEventListener('abort', cancel)
+	}
 }
 
 const EMPTY_OBJECT_SCHEMA = jsonSchema<Record<string, unknown>>({ type: 'object' })
@@ -52,11 +94,10 @@ export function proxiedMcpTools({
 	call,
 }: {
 	descriptors: McpToolDescriptor[]
-	call: (input: {
-		serverId: string
-		name: string
-		args: Record<string, unknown>
-	}) => Promise<unknown>
+	call: (
+		input: { serverId: string; name: string; args: Record<string, unknown> },
+		signal: AbortSignal | undefined,
+	) => Promise<unknown>
 }): ToolSet {
 	const tools: ToolSet = {}
 	for (const d of descriptors) {
@@ -65,7 +106,8 @@ export function proxiedMcpTools({
 			description: d.description,
 			// The server validates arguments; this only tells the model their shape.
 			inputSchema: resolveInputSchema(d.inputSchema),
-			execute: (args) => call({ serverId: d.serverId, name: d.name, args }),
+			execute: (args, options) =>
+				call({ serverId: d.serverId, name: d.name, args }, options?.abortSignal),
 		})
 	}
 	return tools

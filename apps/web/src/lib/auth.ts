@@ -6,8 +6,9 @@ import { getOAuthProviderState, oauthProvider } from '@better-auth/oauth-provide
 import { MCP_SCOPES, promoteSuccessor } from '@hare/core'
 import {
 	createDb,
+	isAccountClosing,
+	isEmailClosing,
 	type Db,
-	describeError,
 	listForDestruction,
 	listMemberThreads,
 	organizationThreads,
@@ -15,9 +16,9 @@ import {
 } from '@hare/data'
 import { member, oauthClient, session } from '@hare/data/auth-schema'
 import { appleTokens, ledgerEntries, orgBilling } from '@hare/data/schema'
-import { isSelfHosted } from '@hare/kit'
+import { ACCOUNT_CLOSING_MESSAGE, isSelfHosted } from '@hare/kit'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api'
 import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { apple } from 'better-auth/social-providers'
@@ -25,7 +26,7 @@ import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { and, asc, count, eq, isNull, notExists, or, sql } from 'drizzle-orm'
 import { decodeJwt } from 'jose'
 import { createAppleClientSecret } from './apple-client-secret'
-import { exchangeAppleAppCode, revokeAppleTokens } from './apple-tokens'
+import { endUnlinkedAppleAccess, exchangeAppleAppCode, logAppleFailure } from './apple-tokens'
 import { emailSignIn, type WaitUntil } from './email-sign-in'
 import { fetchGithubUserInfo } from './github-user-info'
 
@@ -105,6 +106,43 @@ function ensureNativeClient(db: Db) {
 	return run
 }
 
+/** The session behind a verification value that is an OAuth authorization code, else undefined. */
+function authorizationCodeSessionId(value: string): string | undefined {
+	try {
+		const parsed = JSON.parse(value) as { type?: string; sessionId?: string } | null
+		return parsed?.type === 'authorization_code' ? parsed.sessionId : undefined
+	} catch {
+		// Other verification values are not JSON.
+		return undefined
+	}
+}
+
+/** All an administrator signed in as someone may call: reads, and ending the impersonation. */
+const ALLOWED_WHILE_IMPERSONATING = new Set([
+	'/get-session',
+	'/sign-out',
+	'/admin/stop-impersonating',
+	'/admin/has-permission',
+	'/list-accounts',
+	'/organization/set-active',
+	'/organization/get-active-member',
+	'/organization/get-active-member-role',
+	'/organization/get-full-organization',
+	'/organization/get-organization',
+	'/organization/has-permission',
+	'/organization/list',
+	'/organization/list-members',
+	'/oauth2/get-client',
+	'/oauth2/get-clients',
+	'/oauth2/get-consent',
+	'/oauth2/get-consents',
+	'/oauth2/public-client',
+	'/oauth2/public-client-prelogin',
+	'/jwks',
+	'/ok',
+	'/error',
+])
+
 const AUTH_BASE_PATH = '/api/auth'
 export const INVITE_COOKIE = 'hare_invite'
 
@@ -112,7 +150,8 @@ export const INVITE_COOKIE = 'hare_invite'
  * Why a GitHub sign-in was refused, as the sign-in page's `?error=` value. Better Auth reports every
  * refusal as `unable_to_get_user_info`, which cannot tell a wrong account from a GitHub outage.
  */
-export type SignInFailure = 'github_not_allowed' | 'github_unavailable' | 'sign_in_check_failed'
+export type SignInFailure =
+	'account_closing' | 'github_not_allowed' | 'github_unavailable' | 'sign_in_check_failed'
 
 const signInContext = new AsyncLocalStorage<{ invitationId?: string; failure?: SignInFailure }>()
 
@@ -128,11 +167,18 @@ export function withInviteContext<T>(invitationId: string | undefined, fn: () =>
 export async function handleAuthRequest(options: {
 	invitationId: string | undefined
 	handler: () => Promise<Response>
+	/** Set for a browser navigation, which a refused session would leave on a page of JSON. */
+	navigation?: Request
 }) {
 	const store: { invitationId?: string; failure?: SignInFailure } = {
 		invitationId: options.invitationId,
 	}
 	const response = await signInContext.run(store, options.handler)
+	if (store.failure === 'account_closing' && options.navigation)
+		return Response.redirect(
+			new URL('/sign-in?error=account_closing', options.navigation.url).href,
+			302,
+		)
 	const location = response.headers.get('location')
 	if (!store.failure || !location) return response
 	const marker = 'error=unable_to_get_user_info'
@@ -259,10 +305,6 @@ async function moveSessionsOffOrg(options: {
 		.set({ activeOrganizationId: sql`${oldestOrg}` })
 		.where(toMove)
 }
-
-/** Without the values of a failed query, which would put a token in the log. */
-const logAppleFailure = (message: string, error: unknown) =>
-	console.error(message, JSON.stringify(describeError(error)))
 
 /** A member holds exactly one role; Better Auth would also store a list ("admin,member"), which nothing reads. */
 function requireSingleRole(role: string) {
@@ -443,50 +485,12 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 		}
 	}
 
-	/** Ends Hare's access at Apple once the sign-in is unlinked. What is left is recorded for account deletion. */
-	const endUnlinkedAppleAccess = async (unlinked: {
-		userId: string
-		accountId: string
-		refreshToken?: string | null
-	}) => {
-		const { userId, accountId: appleId, refreshToken } = unlinked
-		try {
-			const ofAppleId = and(eq(appleTokens.userId, userId), eq(appleTokens.appleId, appleId))
-			// Before asking Apple, so that nothing is lost if this stops halfway.
-			if (refreshToken)
-				await db
-					.insert(appleTokens)
-					.values({ userId, appleId, client: 'web', refreshToken })
-					.onConflictDoUpdate({
-						target: [appleTokens.userId, appleTokens.appleId, appleTokens.client],
-						set: { refreshToken, updatedAt: new Date() },
-					})
-			const rows = await db.select().from(appleTokens).where(ofAppleId)
-			// Linked before the app's sign-ins were recorded.
-			if (rows.length === 0)
-				await db
-					.insert(appleTokens)
-					.values({ userId, appleId, client: 'app' })
-					.onConflictDoNothing()
-			for (const { client, refreshToken: token } of rows) {
-				if (!token || !(await revokeAppleTokens(env, [{ client, refreshToken: token }]))) continue
-				// Only that token: they may have linked it again meanwhile.
-				await db
-					.delete(appleTokens)
-					.where(
-						and(ofAppleId, eq(appleTokens.client, client), eq(appleTokens.refreshToken, token)),
-					)
-			}
-		} catch (error) {
-			logAppleFailure('Could not revoke the Apple tokens of an unlinked sign-in', error)
-			// It may not have been saved, so this is the last chance. Apple accepts a second request.
-			if (refreshToken) await revokeAppleTokens(env, [{ client: 'web', refreshToken }])
-		}
-	}
-
 	const auth = betterAuth({
 		appName: 'Hare',
 		basePath: AUTH_BASE_PATH,
+		// An account is deleted only by `deleteAccount`: the admin route would remove the user's own rows and
+		// leave their organizations, chats and Apple access behind.
+		disabledPaths: ['/admin/remove-user'],
 		baseURL,
 		secret,
 		trustedOrigins: baseURL ? [baseURL] : [],
@@ -503,6 +507,16 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 		hooks: {
 			before: createAuthMiddleware(async (ctx) => {
 				if (ctx.path.startsWith('/oauth2/')) await ensureNativeClient(db)
+				// Looking is what impersonation is for. Anything else may hand out a credential, leave a way in or
+				// change the account for good, so it is refused, and so is whatever is added later.
+				if (!ALLOWED_WHILE_IMPERSONATING.has(ctx.path)) {
+					const current = await getSessionFromCtx(ctx)
+					if ((current?.session as { impersonatedBy?: string | null } | undefined)?.impersonatedBy)
+						throw new APIError('FORBIDDEN', {
+							error: 'access_denied',
+							message: 'This cannot be done while signed in as someone else.',
+						})
+				}
 				if (ctx.path === '/oauth2/token' && baseURL) {
 					const body = ctx.body as
 						| {
@@ -597,6 +611,18 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 				}
 			}),
 			after: createAuthMiddleware(async (ctx) => {
+				// An invite link's id is all it takes to join, so Better Auth's endpoints give an administrator
+				// looking none. Hare's own member list still does (#1322).
+				if (ctx.path === '/organization/get-full-organization') {
+					const current = await getSessionFromCtx(ctx)
+					if (
+						(current?.session as { impersonatedBy?: string | null } | undefined)?.impersonatedBy
+					) {
+						const found = ctx.context.returned
+						if (found && !isAPIError(found))
+							return ctx.json({ ...(found as Record<string, unknown>), invitations: [] })
+					}
+				}
 				if (ctx.path === '/sign-in/social' && !(ctx.context.returned instanceof APIError)) {
 					const { provider, idToken, additionalData } = (ctx.body ?? {}) as {
 						provider?: string
@@ -662,11 +688,31 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 			},
 		},
 		databaseHooks: {
+			// Every OAuth authorization code is stored here, however the authorization was reached. A token
+			// outlives the session it came from, so an administrator signed in as someone gets none.
+			verification: {
+				create: {
+					before: async ({ value }) => {
+						const sessionId = authorizationCodeSessionId(value)
+						if (!sessionId) return
+						const [from] = await db
+							.select({ impersonatedBy: session.impersonatedBy })
+							.from(session)
+							.where(eq(session.id, sessionId))
+						if (from?.impersonatedBy) {
+							throw new APIError('FORBIDDEN', {
+								error: 'access_denied',
+								message: 'Apps cannot be connected while signed in as someone else.',
+							})
+						}
+					},
+				},
+			},
 			account: {
 				delete: {
 					after: async (unlinked) => {
 						if (unlinked.providerId !== 'apple') return
-						const revoking = endUnlinkedAppleAccess(unlinked)
+						const revoking = endUnlinkedAppleAccess({ db, env, unlinked })
 						if (options.waitUntil) options.waitUntil(revoking)
 						else await revoking
 					},
@@ -690,9 +736,23 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 			},
 			session: {
 				create: {
+					// A deletion can be recorded between the check below and the insert it let through.
+					after: async (created) => {
+						if (await isAccountClosing(db, created.userId))
+							await db.delete(session).where(eq(session.id, created.id))
+					},
 					// Land a new session in the user's oldest org. D1 has no transactions, so a user whose
 					// personal org failed to create at sign-up gets it here instead of a dead end.
 					before: async (session) => {
+						// Every way of signing in ends here.
+						if (await isAccountClosing(db, session.userId)) {
+							const store = signInContext.getStore()
+							if (store) store.failure = 'account_closing'
+							throw new APIError('FORBIDDEN', {
+								code: 'ACCOUNT_CLOSING',
+								message: ACCOUNT_CLOSING_MESSAGE,
+							})
+						}
 						const oldestMembership = () =>
 							db.query.member.findFirst({
 								where: (m, { eq }) => eq(m.userId, session.userId),
@@ -714,7 +774,13 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 		plugins: [
 			organization({
 				organizationHooks: {
-					beforeCreateInvitation: async ({ invitation }) => requireSingleRole(invitation.role),
+					beforeCreateInvitation: async ({ invitation }) => {
+						requireSingleRole(invitation.role)
+						if (await isEmailClosing(db, invitation.email))
+							throw new APIError('FORBIDDEN', {
+								message: 'This email cannot be invited right now.',
+							})
+					},
 					beforeUpdateMemberRole: async ({ newRole }) => requireSingleRole(newRole),
 					afterCreateOrganization: async ({ organization }) => {
 						await db
@@ -744,7 +810,8 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 			}),
 			admin({ adminUserIds }),
 			emailSignIn({ env, launched: isLaunched(env), waitUntil: options.waitUntil }),
-			jwt(),
+			// No JWT beside the session: nothing reads it, and `/token` is the way to ask for one.
+			jwt({ disableSettingJwtHeader: true }),
 			// Native app (S0) and MCP clients (K2 slice 2): authorization code + PKCE, JWT access tokens
 			// bound to `resource` (RFC 8707): `/api/v1` for native, `/mcp` for MCP.
 			oauthProvider({

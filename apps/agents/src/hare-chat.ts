@@ -1,5 +1,6 @@
 // The hosted chat agent (plan §5). Hook bodies follow Tern `src/agent/tern.ts`; every setting comes from the
 // agent's active definition version in D1, read each turn, so a saved version applies from the next turn.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import {
 	type ChatRecoveryConfig,
 	type ChatResponseResult,
@@ -9,6 +10,9 @@ import {
 	Think,
 	type ThinkChannels,
 	type ThinkSession,
+	type ChatRecoveryContext,
+	type ToolCallContext,
+	type ToolCallDecision,
 	type ToolCallResultContext,
 	type TurnConfig,
 	type TurnContext,
@@ -30,6 +34,7 @@ import {
 	loadSubAgentSummaries,
 	type Meter,
 	markupBps,
+	isAccountClosing,
 	memberRoleForOrg,
 	offeredModels,
 	getOrgProviderKeyForRequest,
@@ -55,6 +60,7 @@ import {
 	ELICITATION_CLIENT_PARAM,
 	ELICITATION_FRAME,
 	ELICITATION_TIMEOUT_MS,
+	type ElicitationRequest,
 	elicitationAllows,
 	elicitationCapability,
 	effectiveCompaction,
@@ -78,6 +84,7 @@ import {
 } from '@hare/definition'
 import { connectInstanceName } from '@hare/data/connect'
 import {
+	ACCOUNT_CLOSING_MESSAGE,
 	API_CHANNEL,
 	answeringModel,
 	applySessionCompaction,
@@ -227,12 +234,13 @@ import {
 	type GatewayMetadata,
 	resolveGatewayId,
 } from './gateway'
-import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
+import { type ElicitationAnswer, ElicitationBroker, type ElicitationReply } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { GPT_LIVE_DELEGATION_INSTRUCTIONS, GptLiveSession, type LiveCall } from './gptlive-session'
 import { kitesurfTool } from './kitesurf'
 import { HareMcpSecretStateStore, mcpToolRefusalReason, redactMcpSecrets } from './mcp'
+import { revokeMcpGrants } from './mcp-revoke'
 import {
 	DELEGATE_TOOL_NAME,
 	type LiveSocketConnect,
@@ -248,7 +256,14 @@ import { createSelfSettingsTools } from './self-settings-tools'
 import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { canStreamSpeech, streamWorkersAiSpeech } from './streaming-tts'
 import { warnIfSlow } from './voice-timing'
-import { type McpOwner, type McpToolDescriptor, mcpToolKey, proxiedMcpTools } from './subagent-mcp'
+import { ToolCallLedger } from './tool-call-ledger'
+import {
+	callOnOwner,
+	type McpOwner,
+	type McpToolDescriptor,
+	mcpToolKey,
+	proxiedMcpTools,
+} from './subagent-mcp'
 import {
 	type ApprovalNeeded,
 	MemberWorkflowRuns,
@@ -383,6 +398,45 @@ const isApiChannel = (channel: string | undefined) =>
  */
 type ReminderPayload = { description: string; cron?: string; timezone?: string; series?: string }
 
+/** The answer to a proxied MCP call whose server asks for input no one can give. */
+const MCP_INPUT_UNAVAILABLE = 'This tool needs input, which is not available in this run.'
+
+/**
+ * An MCP tool-error result carrying that answer, so a proxied or sandboxed call sees it as a failed tool.
+ * It keeps what the server said: over SSE the failure may have nothing to do with the refused prompt.
+ */
+function refusedInput(failure: unknown) {
+	const said = failure instanceof Error ? failure.message : String(failure)
+	return {
+		isError: true,
+		content: [{ type: 'text', text: `${MCP_INPUT_UNAVAILABLE} The server said: ${said}` }],
+	}
+}
+
+/** What an in-flight MCP call may do when its server asks for input. */
+interface McpCallContext {
+	/** Names the call's prompts, so ending it leaves other calls' alone. */
+	id: string
+	orgId: string
+	/** Live chat instance that may show the prompt; null when nobody can answer. */
+	promptTo: string | null
+	/** Set once the server asks for input during a call that cannot prompt. */
+	refused?: boolean
+	/** Over, answered or stopped: anything its server still asks is cancelled. */
+	ended?: boolean
+}
+
+/** The live chat another member instance asks to show a proxied call's prompt. */
+interface McpPromptChat {
+	askProxiedElicitation(
+		orgId: string,
+		serverId: string,
+		request: ElicitationRequest,
+		callId: string,
+	): Promise<ElicitationReply>
+	cancelProxiedElicitation(orgId: string, callId: string): Promise<void>
+}
+
 /** What a failed MCP tool call said. */
 function toolErrorText(result: { content?: unknown }) {
 	const [first] = (result.content ?? []) as Array<{ type: string; text?: string }>
@@ -413,6 +467,17 @@ const WORKSPACE_TOOL_NAMES = new Set([
 	'delete',
 	'exec',
 	'publish',
+])
+
+/** Tools that change nothing, so a recovered turn may run them again. */
+const READ_ONLY_TOOL_NAMES = new Set([
+	'read',
+	'ls',
+	'find',
+	'grep',
+	'read_tool_output',
+	'web_search',
+	SEARCH_TOOL_NAMES[0],
 ])
 
 /** The line Think's capability block adds when workspace tools are in the turn's tool set. */
@@ -632,6 +697,8 @@ export class HareChat extends VoiceThink<Env> {
 	/** DO SQLite store for background (async) tool runs (`#706`). */
 	/** Runs started for the current request, for `subAgents.threadMaxSpawns`. */
 	#spawns = { request: '', used: 0 }
+	/** Worker runs being started in this isolate, before their task rows are written. */
+	#pendingWorkerRuns = new Map<string, Set<string>>()
 	readonly #asyncTools = new AsyncToolStore(this.sql.bind(this))
 	/** Active in-memory abort controllers for running async tools, keyed by handleId. */
 	#asyncToolAborts = new Map<string, AbortController>()
@@ -651,6 +718,8 @@ export class HareChat extends VoiceThink<Env> {
 	#startingCalls = new Set<string>()
 	/** DO SQLite store for turn execution ledger & billing metadata (`hare_turns`). */
 	readonly #turns = new HareTurnStore(this.sql.bind(this))
+	/** DO SQLite record of the model's tool calls, so a recovered turn does not repeat one. */
+	readonly #toolCalls = new ToolCallLedger(this.sql.bind(this))
 	/** DO SQLite + workspace store for user-uploaded thread attachments (`hare_files`). */
 	readonly #attachments = new HareAttachmentStore({
 		sql: this.sql.bind(this),
@@ -686,6 +755,12 @@ export class HareChat extends VoiceThink<Env> {
 	#turnMaxSteps: number | undefined
 	/** Each server's `elicitation` setting, as of the last MCP sync. */
 	#elicitationModes = new Map<string, McpElicitationMode>()
+	/** Where an in-flight proxied MCP call may show a prompt, while its connection's handler runs. */
+	readonly #mcpCall = new AsyncLocalStorage<McpCallContext>()
+	/** Ends the proxied calls running here for another instance, by the id their caller gave them. */
+	readonly #proxiedCalls = new Map<string, AbortController>()
+	/** Calls in flight per server, for server requests that arrive outside a call's async context (SSE). */
+	readonly #activeMcpCalls = new Map<string, Set<McpCallContext>>()
 	#elicitations = new ElicitationBroker({
 		canPrompt: () => !this.getConnections(ELICITATION_CLIENT_PARAM)[Symbol.iterator]().next().done,
 		publish: (pending) => {
@@ -697,8 +772,10 @@ export class HareChat extends VoiceThink<Env> {
 	})
 	/** DO SQLite store for sub-agent facet identity, inline worker config, and spawn budget. */
 	readonly #subAgentStore = new HareSubAgentStore(this.sql.bind(this))
-	/** In a sub-agent facet: this turn's MCP tools, served by the sub-agent's own member instance. */
+	/** This turn's MCP tools, served by the member instance that owns them (a facet or an isolated run). */
 	#proxiedMcp: { descriptors: McpToolDescriptor[]; tools: ToolSet } = { descriptors: [], tools: {} }
+	/** The proxied owner's MCP server states, for an isolated run's unavailable-connector note. */
+	#proxiedMcpStatus: Array<Pick<McpServerStatus, 'name' | 'state' | 'error'>> = []
 	/** Loaded summaries of declared sub-agents for a top-level parent. */
 	#subAgents = new Map<string, SubAgentSummary>()
 	/** Cached OTLP tracing instance and its config key, recreated only when tracing settings change. */
@@ -961,12 +1038,14 @@ export class HareChat extends VoiceThink<Env> {
 		const { id, fallbackId } = def.model
 		const wantSubAgents = !identity.parentAgentId && def.subAgents.agents.length > 0
 		// Run membership check, model catalog lookup, and sub-agent summary lookup concurrently.
-		const [role, catalog, summaries] = await Promise.all([
+		const [role, closing, catalog, summaries] = await Promise.all([
 			// An open socket, a schedule, a reminder or a webhook outlives the membership it was started under.
 			memberRoleForOrg(db, {
 				organizationId: row.organizationId,
 				userId: identity.userId,
 			}),
+			// Until the deletion job takes them out of a shared organization, the member is still in it.
+			isAccountClosing(db, identity.userId),
 			catalogEfforts(db, [id, fallbackId]),
 			wantSubAgents
 				? loadSubAgentSummaries(
@@ -977,6 +1056,7 @@ export class HareChat extends VoiceThink<Env> {
 		])
 		if (role === null)
 			throw new AgentUnavailableError('Not a member of this organization.', 'FORBIDDEN')
+		if (closing) throw new AgentUnavailableError(ACCOUNT_CLOSING_MESSAGE, 'FORBIDDEN')
 		const primaryEffort = effectiveEffort(
 			{ model: { id, reasoningEffort: def.model.reasoningEffort } },
 			catalog,
@@ -2762,12 +2842,40 @@ export class HareChat extends VoiceThink<Env> {
 		const handler =
 			(kind: 'form' | 'url') =>
 			async (request: { params: unknown }, serverId: string, signal?: AbortSignal) => {
+				const call = this.#mcpCall.getStore() ?? this.#activeMcpCall(serverId)
+				// Nobody waits on a request whose call is over: a server may ask after being told to stop.
+				if (!call || call.ended) return { action: 'cancel' as const }
+				if (call.promptTo === null) {
+					call.refused = true
+					return { action: 'decline' as const }
+				}
 				const mode = this.#elicitationModes.get(serverId) ?? 'off'
 				const parsed = elicitationAllows(mode, kind) ? parseElicitation(request.params) : null
 				if (!parsed) return { action: 'decline' as const }
-				return this.#elicitations.ask({ server: serverId, request: parsed, signal })
+				if (call.promptTo !== this.name) {
+					const chat = await this.#memberChat(call.promptTo)
+					if (call.ended) return { action: 'cancel' as const }
+					return chat.askProxiedElicitation(call.orgId, serverId, parsed, call.id)
+				}
+				return this.#elicitations.ask({
+					server: serverId,
+					request: parsed,
+					signal,
+					owner: call.id,
+				})
 			}
 		this.mcp.configureElicitationHandlers({ form: handler('form'), url: handler('url') })
+	}
+
+	/**
+	 * The call a server's request belongs to. A request that arrives on the connection's own stream (legacy
+	 * SSE, or a streamable-HTTP GET stream) is outside the call's async context; while a call on that server
+	 * is in flight, prefer one that cannot prompt, so an isolated run never reaches the member's chat.
+	 */
+	#activeMcpCall(serverId: string): McpCallContext | undefined {
+		const active = this.#activeMcpCalls.get(serverId)
+		if (!active?.size) return undefined
+		return [...active].find((call) => call.promptTo === null) ?? [...active][0]
 	}
 
 	/**
@@ -2780,28 +2888,53 @@ export class HareChat extends VoiceThink<Env> {
 		tool,
 		input,
 		signal,
+		context,
 	}: {
 		serverId: string
 		tool: string
 		input: unknown
 		signal?: AbortSignal
+		context?: McpCallContext
 	}) {
-		const cancel = () => this.#elicitations.cancel(serverId)
-		signal?.addEventListener('abort', cancel)
-		try {
-			const result = await this.mcp.callTool(
-				{ serverId, name: tool, arguments: input as Record<string, unknown> },
-				{ signal, timeout: ELICITATION_TIMEOUT_MS + 60_000 },
-			)
-			if (result.isError) throw new Error(toolErrorText(result))
-			return result
-		} catch (error) {
-			// A call that ended (timed out, say) takes its prompt with it.
-			cancel()
-			throw error
-		} finally {
-			signal?.removeEventListener('abort', cancel)
+		const call: McpCallContext = context ?? {
+			id: crypto.randomUUID(),
+			orgId: '',
+			promptTo: this.name,
 		}
+		const active = this.#activeMcpCalls.get(serverId) ?? new Set<McpCallContext>()
+		if (!this.#activeMcpCalls.has(serverId)) this.#activeMcpCalls.set(serverId, active)
+		active.add(call)
+		return this.#mcpCall.run(call, async () => {
+			const cancel = () => {
+				call.ended = true
+				if (!call.promptTo) return
+				if (call.promptTo === this.name) return this.#elicitations.cancel(call.id)
+				void this.#memberChat(call.promptTo)
+					.then((chat) => chat.cancelProxiedElicitation(call.orgId, call.id))
+					.catch((error: unknown) => console.warn('Cancelling a proxied MCP prompt failed', error))
+			}
+			signal?.addEventListener('abort', cancel)
+			try {
+				const result = await this.mcp.callTool(
+					{ serverId, name: tool, arguments: input as Record<string, unknown> },
+					{ signal, timeout: ELICITATION_TIMEOUT_MS + 60_000 },
+				)
+				// A success stands even after a refused prompt: the tool did its work, and calling it a
+				// failure invites a repeat.
+				if (result.isError) throw new Error(toolErrorText(result))
+				return result
+			} catch (error) {
+				// A call that ended (timed out, say) takes its prompt with it.
+				cancel()
+				if (call.refused) return refusedInput(error)
+				throw error
+			} finally {
+				signal?.removeEventListener('abort', cancel)
+				call.ended = true
+				active.delete(call)
+				if (active.size === 0) this.#activeMcpCalls.delete(serverId)
+			}
+		})
 	}
 
 	/** The prompts MCP servers are waiting on, for a client that connects while one is open. */
@@ -2997,13 +3130,47 @@ export class HareChat extends VoiceThink<Env> {
 			await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
 	}
 
-	/** This instance's MCP tools; a sub-agent facet's come from its own member instance. */
+	/** Whether this run, or the live chat this facet belongs to, is an isolated run. */
+	#isIsolatedTree(): boolean {
+		return this.#isIsolatedRun() || this.parentPath.some((step) => step.name.includes('.api:'))
+	}
+
+	/** The live chat instance that may show a proxied call's prompt, or null when nobody can answer. */
+	#promptChat(): string | null {
+		return this.#isIsolatedTree() ? null : (this.parentPath[0]?.name ?? this.name)
+	}
+
+	/** Whether this turn's MCP tools are reached through the member instance that owns them. */
+	#proxiesMcp(): boolean {
+		return (
+			this.#readSubAgentIdentity() !== undefined ||
+			(this.#isIsolatedRun() && this.activeTurn?.channel === API_CHANNEL)
+		)
+	}
+
+	/**
+	 * This instance's MCP tools, as both the model and its code call them. A proxied turn's come from the
+	 * member instance that owns them.
+	 */
 	#mcpToolSet(): ToolSet {
-		return this.#readSubAgentIdentity() ? this.#proxiedMcp.tools : this.mcp.getAITools()
+		// The owning instance handles prompts for the calls proxied to it.
+		if (this.#proxiesMcp()) return this.#proxiedMcp.tools
+		const tools: ToolSet = { ...this.mcp.getAITools() }
+		for (const { serverId, name: tool } of this.mcp.listTools()) {
+			const key = mcpToolKey({ serverId, name: tool })
+			const found = tools[key]
+			if (!found || (this.#elicitationModes.get(serverId) ?? 'off') === 'off') continue
+			tools[key] = {
+				...found,
+				execute: (input: unknown, options: { abortSignal?: AbortSignal }) =>
+					this.#callElicitingTool({ serverId, tool, input, signal: options.abortSignal }),
+			}
+		}
+		return tools
 	}
 
 	#mcpEntries(): Array<{ serverId: string; name: string; annotations?: McpToolAnnotations }> {
-		return this.#readSubAgentIdentity() ? this.#proxiedMcp.descriptors : this.mcp.listTools()
+		return this.#proxiesMcp() ? this.#proxiedMcp.descriptors : this.mcp.listTools()
 	}
 
 	/** The top-level instance holding one of this member's agents' MCP servers. */
@@ -3012,27 +3179,48 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Fetches a facet's MCP tools from the sub-agent's own member instance. A failure leaves the turn
-	 * without them rather than failing the delegated task.
+	 * Fetches this turn's MCP tools from the member instance that owns them: a sub-agent's own, or the
+	 * member's main instance for an isolated run. A failure leaves the turn without them rather than
+	 * failing it.
 	 */
-	async #loadProxiedMcp(sub: SubAgentIdentity, def: AgentDefinition) {
+	async #loadProxiedMcp(
+		owner: { agentId: string; userId: string; orgId: string; label: string },
+		def: AgentDefinition,
+	) {
 		this.#proxiedMcp = { descriptors: [], tools: {} }
+		this.#proxiedMcpStatus = []
 		if (def.mcp.servers.length === 0) return
 		try {
-			const stub = await this.#memberInstance({ agentId: sub.subAgentId, userId: sub.userId })
-			const owner = stub as unknown as McpOwner
+			const stub = await this.#memberInstance({ agentId: owner.agentId, userId: owner.userId })
+			const client = stub as unknown as McpOwner
 			// A copy of the agent gets only the servers its parent had, not all the member instance has.
 			const allowed = new Set(def.mcp.servers.map((s) => s.name))
-			const descriptors = (await owner.listMcpToolDescriptors(sub.orgId)).filter((d) =>
-				allowed.has(d.serverId),
-			)
+			const [raw, statuses] = await Promise.all([
+				client.listMcpToolDescriptors(owner.orgId),
+				// Only the prompt's note needs the states, so failing to read them must not cost the tools.
+				this.#readSubAgentIdentity()
+					? Promise.resolve<Array<Pick<McpServerStatus, 'name' | 'state' | 'error'>>>([])
+					: client.listMcpServerStatuses(owner.orgId).catch((error) => {
+							console.warn(`${owner.label} could not read its MCP server states`, error)
+							return []
+						}),
+			])
+			this.#proxiedMcpStatus = statuses
+			const descriptors = raw.filter((d) => allowed.has(d.serverId))
+			const promptTo = this.#promptChat()
 			const tools = proxiedMcpTools({
 				descriptors,
-				call: (input) => owner.callMcpTool(sub.orgId, input),
+				call: (input, signal) =>
+					callOnOwner({ owner: client, orgId: owner.orgId, input: { ...input, promptTo }, signal }),
 			})
 			this.#proxiedMcp = { descriptors, tools }
 		} catch (error) {
-			console.error(`Sub-agent ${sub.subAgentId} could not reach its MCP servers`, error)
+			console.error(`${owner.label} could not reach its MCP servers`, error)
+			this.#proxiedMcpStatus = def.mcp.servers.map(({ name }) => ({
+				name,
+				state: 'failed' as const,
+				error: null,
+			}))
 		}
 	}
 
@@ -3071,22 +3259,96 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Runs one MCP tool for a sub-agent facet. Not `@callable()`: a browser must not get around the
-	 * approval decision the facet makes before calling.
+	 * For a sub-agent facet or isolated run, over Durable Object RPC only: this member instance's state
+	 * for each of the agent's configured servers. Deliberately not `@callable()`.
+	 */
+	async listMcpServerStatuses(
+		orgId: string,
+	): Promise<Array<Pick<McpServerStatus, 'name' | 'state' | 'error'>>> {
+		const { def } = await this.#loadForFacet(orgId)
+		return this.#mcpStatus(def).map(({ name, state, error }) => ({ name, state, error }))
+	}
+
+	/**
+	 * Runs one MCP tool for a sub-agent facet or isolated run. Not `@callable()`: a browser must not get
+	 * around the approval decision the facet makes before calling.
 	 */
 	async callMcpTool(
 		orgId: string,
-		{ serverId, name, args }: { serverId: string; name: string; args: Record<string, unknown> },
+		{
+			serverId,
+			name,
+			args,
+			promptTo,
+			callId = crypto.randomUUID(),
+		}: {
+			serverId: string
+			name: string
+			args: Record<string, unknown>
+			promptTo?: string | null
+			callId?: string
+		},
 	) {
-		const { def } = await this.#loadForFacet(orgId)
-		const server = def.mcp.servers.find((s) => s.name === serverId)
-		if (!server || server.approval === 'never' || this.#mcpProblem(server.url))
-			throw new Error(`MCP server ${serverId} is not available`)
-		if (server.elicitation !== 'off')
-			return this.#callElicitingTool({ serverId, tool: name, input: args })
-		const result = await this.mcp.callTool({ serverId, name, arguments: args })
-		if (result.isError) throw new Error(toolErrorText(result))
-		return result
+		// Registered before anything is awaited, so a cancel sent after this call finds it.
+		const stop = new AbortController()
+		this.#proxiedCalls.set(callId, stop)
+		try {
+			const { def } = await this.#loadForFacet(orgId)
+			const server = def.mcp.servers.find((s) => s.name === serverId)
+			if (!server || server.approval === 'never' || this.#mcpProblem(server.url))
+				throw new Error(`MCP server ${serverId} is not available`)
+			stop.signal.throwIfAborted()
+			if (server.elicitation !== 'off') {
+				return await this.#callElicitingTool({
+					serverId,
+					tool: name,
+					input: args,
+					signal: stop.signal,
+					context: { id: callId, orgId, promptTo: promptTo === undefined ? this.name : promptTo },
+				})
+			}
+			const result = await this.mcp.callTool(
+				{ serverId, name, arguments: args },
+				{ signal: stop.signal },
+			)
+			if (result.isError) throw new Error(toolErrorText(result))
+			return result
+		} finally {
+			this.#proxiedCalls.delete(callId)
+		}
+	}
+
+	/** For a caller whose turn was stopped, over Durable Object RPC only: ends its call running here. */
+	async cancelMcpTool(callId: string): Promise<void> {
+		this.#proxiedCalls.get(callId)?.abort()
+	}
+
+	/** Another member instance's live chat, to show or cancel a proxied call's prompt. */
+	async #memberChat(name: string): Promise<McpPromptChat> {
+		const chat = await getAgentByName(this.env.HareChat, name)
+		return chat as unknown as McpPromptChat
+	}
+
+	/**
+	 * For a proxied call, over Durable Object RPC only: shows the server's prompt in this live chat. Not
+	 * `@callable()`: callers on another member instance ask here, and the member answers on this socket.
+	 */
+	async askProxiedElicitation(
+		orgId: string,
+		serverId: string,
+		request: ElicitationRequest,
+		callId: string,
+	): Promise<ElicitationReply> {
+		const { row } = await this.#load()
+		if (row.organizationId !== orgId) throw new Error('Agent not found')
+		return this.#elicitations.ask({ server: serverId, request, owner: callId })
+	}
+
+	/** For a proxied call that ended: clears its prompt here, as the calling instance's cancel would. */
+	async cancelProxiedElicitation(orgId: string, callId: string): Promise<void> {
+		const { row } = await this.#load()
+		if (row.organizationId !== orgId) throw new Error('Agent not found')
+		this.#elicitations.cancel(callId)
 	}
 
 	/**
@@ -3278,26 +3540,13 @@ export class HareChat extends VoiceThink<Env> {
 		const own = this.#definitionTools(def)
 		// Read after reconciling, so a server the definition dropped offers nothing this turn.
 		const mcp: ToolSet = { ...this.#mcpToolSet() }
-		const mcpMeta = new Map<
-			string,
-			{ serverId: string; tool: string; annotations?: McpToolAnnotations }
-		>()
+		const mcpMeta = new Map<string, { serverId: string; annotations?: McpToolAnnotations }>()
 		for (const entry of this.#mcpEntries()) {
 			const key = mcpToolKey(entry)
 			mcpMeta.set(key, {
 				serverId: entry.serverId,
-				tool: entry.name,
 				annotations: entry.annotations,
 			})
-		}
-		for (const [name, meta] of mcpMeta) {
-			const found = mcp[name]
-			if (!found || (this.#elicitationModes.get(meta.serverId) ?? 'off') === 'off') continue
-			mcp[name] = {
-				...found,
-				execute: (input: unknown, options: { abortSignal?: AbortSignal }) =>
-					this.#callElicitingTool({ ...meta, input, signal: options.abortSignal }),
-			}
 		}
 		const all: ToolSet = { ...ctx.tools, ...mcp, ...own }
 		const enabledMap: Record<string, boolean> = {
@@ -3466,7 +3715,9 @@ export class HareChat extends VoiceThink<Env> {
 								toolCallId: options?.toolCallId ?? '',
 								serverId: null,
 								turnId: this.activeTurn?.requestId ?? null,
-								run: () => codeExecute(asyncDecision.cleanInput, options),
+								// Its own signal: the turn's aborts when the reply ends, which this run outlives.
+								run: (signal) =>
+									codeExecute(asyncDecision.cleanInput, { ...options, abortSignal: signal }),
 							})
 						}
 						return codeExecute(asyncDecision.cleanInput, options)
@@ -3556,7 +3807,7 @@ export class HareChat extends VoiceThink<Env> {
 		const approvalOf = this.#approvalResolver(def)
 		const available: ToolSet = {
 			...this.getTools(),
-			...this.mcp.getAITools(),
+			...this.#mcpToolSet(),
 			...this.#builtinTools(def),
 		}
 		const tools: ToolSet = {}
@@ -3635,6 +3886,8 @@ export class HareChat extends VoiceThink<Env> {
 	): Promise<unknown> {
 		return this.#decideCode(async () => {
 			if (!this.codemode) this.#codeExecution(null, 'user')
+			// Nothing continues the reply that paused, so its record need not be kept.
+			if (options?.autoContinue === false) this.#toolCalls.forget(executionId)
 			return super.rejectExecution(executionId, reason, options)
 		})
 	}
@@ -3778,6 +4031,29 @@ export class HareChat extends VoiceThink<Env> {
 		this.#spawns.used += count
 	}
 
+	/** How many runs of one inline worker are still live, including those being started here. */
+	#liveWorkerRuns(workerKey: string) {
+		const pending = this.#pendingWorkerRuns.get(workerKey)
+		let count = pending?.size ?? 0
+		for (const record of this.tasks.peekList({
+			definition: ['__cf_agent_tool', '__cf_agent_tool_detached'],
+			status: ['pending', 'running'],
+			results: false,
+			limit: Number.MAX_SAFE_INTEGER,
+		})) {
+			if (pending?.has(record.runId)) continue
+			const display = record.metadata?.display
+			if (
+				display &&
+				typeof display === 'object' &&
+				!Array.isArray(display) &&
+				display.worker === workerKey
+			)
+				count++
+		}
+		return count
+	}
+
 	/**
 	 * Starts one run per task under one tool call, so every run shows on that call's card. A run that fails
 	 * throws, which marks the call as an error; a batch throws only when all of its runs failed.
@@ -3785,12 +4061,14 @@ export class HareChat extends VoiceThink<Env> {
 	async #delegate(options: {
 		def: AgentDefinition
 		tasks: { input: SubAgentInput; name: string }[]
+		runIds: string[]
 		batch: boolean
 		detached?: ReturnType<typeof subAgentDetachedConfig>
 		toolCallId: string | undefined
 		signal: AbortSignal | undefined
+		workerKey?: string
 	}) {
-		const { def, tasks, batch, detached, toolCallId, signal } = options
+		const { def, tasks, runIds, batch, detached, toolCallId, signal, workerKey } = options
 		const maxSpawns = this.#spawnLimit(def)
 		this.#countSpawns(tasks.length, maxSpawns)
 		// A run that may start its own takes them out of this request's limit, split between the tasks,
@@ -3815,9 +4093,9 @@ export class HareChat extends VoiceThink<Env> {
 					input,
 					// Clients are shown the preview, which defaults to the whole input, identity and all.
 					inputPreview: input.task,
-					runId: toolCallId ? `agent-tool:${toolCallId}${batch ? `:${index}` : ''}` : undefined,
+					runId: runIds[index],
 					parentToolCallId: toolCallId,
-					display: { name },
+					display: { name, ...(workerKey && { worker: workerKey }) },
 					...(detached ? { detached } : { signal }),
 				})
 				if (isRefusedForSlots(result)) this.#countSpawns(-1, maxSpawns)
@@ -3884,7 +4162,10 @@ export class HareChat extends VoiceThink<Env> {
 		const identity = this.#identity()
 		const depth = (identity.scope?.depth ?? 0) + 1
 		const maxDepth = identity.scope?.maxDepth ?? def.subAgents.ephemeral.maxDepth
-		const workers = new Map<string, { name: string; description: string; wrap: Wrap }>()
+		const workers = new Map<
+			string,
+			{ name: string; description: string; wrap: Wrap; maxConcurrent?: number }
+		>()
 		if (depth > maxDepth) return { self: undefined, workers }
 		const add = (slug: string, worker: NonNullable<ReturnType<typeof workers.get>>) => {
 			let key = slug
@@ -3918,6 +4199,7 @@ export class HareChat extends VoiceThink<Env> {
 			add(subAgentSlug(worker.name, 'worker'), {
 				name: worker.name,
 				description: worker.description,
+				...(worker.maxConcurrent !== undefined && { maxConcurrent: worker.maxConcurrent }),
 				wrap: (task) => ({
 					...bound,
 					task,
@@ -3946,7 +4228,12 @@ export class HareChat extends VoiceThink<Env> {
 		if (!self && first === undefined) return {}
 		const max = def.subAgents.maxConcurrent
 		const roster = [...workers]
-			.map(([key, w]) => `- ${key}: ${[w.name, w.description].filter(Boolean).join('. ')}`)
+			.map(([key, w]) => {
+				const line = `- ${key}: ${[w.name, w.description].filter(Boolean).join('. ')}`
+				if (w.maxConcurrent === undefined) return line
+				const limit = Math.min(max, w.maxConcurrent)
+				return `${line} (at most ${limit} concurrent task${limit === 1 ? '' : 's'})`
+			})
 			.join('\n')
 		const description = [
 			self
@@ -3981,21 +4268,49 @@ export class HareChat extends VoiceThink<Env> {
 					const wrap = worker?.wrap ?? self
 					if (!wrap) throw new Error('Name a worker to delegate to')
 					const batch = input.tasks.length > 1
-					return this.#delegate({
-						def,
-						tasks: input.tasks.map((task, index) => ({
-							input: wrap(task),
-							name: worker
-								? batch
-									? `${worker.name} #${index + 1}`
-									: worker.name
-								: taskTitle(task),
-						})),
-						batch,
-						detached: this.#canRunInBackground() ? subAgentDetachedConfig(def) : undefined,
-						toolCallId: execOptions.toolCallId,
-						signal: execOptions.abortSignal,
-					})
+					const runBase = execOptions.toolCallId ?? crypto.randomUUID()
+					const runIds = input.tasks.map(
+						(_, index) => `agent-tool:${runBase}${batch ? `:${index}` : ''}`,
+					)
+					const workerMax = worker?.maxConcurrent
+					const workerKey = worker && workerMax !== undefined ? input.worker : undefined
+					if (worker && workerKey && workerMax !== undefined) {
+						const concurrency = Math.min(max, workerMax)
+						if (this.#liveWorkerRuns(workerKey) + input.tasks.length > concurrency)
+							throw new Error(
+								`Worker "${worker.name}" can run at most ${concurrency} concurrent task${concurrency === 1 ? '' : 's'}.`,
+							)
+						const pending = this.#pendingWorkerRuns.get(workerKey) ?? new Set<string>()
+						for (const runId of runIds) pending.add(runId)
+						this.#pendingWorkerRuns.set(workerKey, pending)
+					}
+					try {
+						return await this.#delegate({
+							def,
+							tasks: input.tasks.map((task, index) => ({
+								input: wrap(task),
+								name: worker
+									? batch
+										? `${worker.name} #${index + 1}`
+										: worker.name
+									: taskTitle(task),
+							})),
+							runIds,
+							batch,
+							detached: this.#canRunInBackground() ? subAgentDetachedConfig(def) : undefined,
+							toolCallId: execOptions.toolCallId,
+							signal: execOptions.abortSignal,
+							workerKey,
+						})
+					} finally {
+						if (workerKey) {
+							const pending = this.#pendingWorkerRuns.get(workerKey)
+							if (pending) {
+								for (const runId of runIds) pending.delete(runId)
+								if (pending.size === 0) this.#pendingWorkerRuns.delete(workerKey)
+							}
+						}
+					}
 				},
 			}),
 			...(!this.#readSubAgentIdentity() && {
@@ -4429,6 +4744,7 @@ export class HareChat extends VoiceThink<Env> {
 			channel: this.activeTurn?.channel,
 			voiceChannel: VOICE_CHANNEL,
 		})
+		if (turn) this.#toolCalls.begin(turn, ctx.continuation)
 		const loaded = await this.#load()
 		const { def, row } = loaded
 		this.#turnMaxSteps = def.loop.maxSteps
@@ -4542,6 +4858,21 @@ export class HareChat extends VoiceThink<Env> {
 			this.#logRun((db) => startAgentRun(db, run))
 		}
 		const sub = this.#readSubAgentIdentity()
+		const proxyOwner = sub
+			? {
+					agentId: sub.subAgentId,
+					userId: sub.userId,
+					orgId: sub.orgId,
+					label: `Sub-agent ${sub.subAgentId}`,
+				}
+			: this.#proxiesMcp()
+				? {
+						agentId: row.agentId,
+						userId: this.#identity().userId,
+						orgId: row.organizationId,
+						label: `Isolated run ${row.agentId}`,
+					}
+				: null
 		const { skills: activeSkills, staleSlugs } = await skillsPromise
 		if (staleSlugs.length > 0) {
 			this.ctx.waitUntil(
@@ -4551,9 +4882,10 @@ export class HareChat extends VoiceThink<Env> {
 			)
 		}
 		const [config, { invokedSkill, attachments }] = await Promise.all([
-			(sub ? this.#loadProxiedMcp(sub, def) : this.#readyMcp(def, row.organizationId)).then(() =>
-				super.beforeTurn(ctx),
-			),
+			(proxyOwner
+				? this.#loadProxiedMcp(proxyOwner, def)
+				: this.#readyMcp(def, row.organizationId)
+			).then(() => super.beforeTurn(ctx)),
 			applyInvokedSkillToTurnMessages({
 				db,
 				agentId: row.agentId,
@@ -4582,7 +4914,9 @@ export class HareChat extends VoiceThink<Env> {
 			? `${tools.instructions ?? ctx.system}\n\n${skillsPrompt}`
 			: tools.instructions
 		// A facet's servers are its member instance's, and their failures are reported there.
-		const mcpNote = sub ? null : mcpUnavailableNote(this.#mcpStatus(def))
+		const mcpNote = sub
+			? null
+			: mcpUnavailableNote(proxyOwner ? this.#proxiedMcpStatus : this.#mcpStatus(def))
 		const instructions = mcpNote
 			? `${turnInstructions ?? ctx.system}\n\n${mcpNote}`
 			: turnInstructions
@@ -4737,12 +5071,52 @@ export class HareChat extends VoiceThink<Env> {
 		return formatModelChatError(error)
 	}
 
+	/** Writes the call down before it runs; answers for it when an interrupted turn already made it. */
+	override async beforeToolCall(ctx: ToolCallContext): Promise<ToolCallDecision | void> {
+		// `call_tool` runs a tool found by search: the call is that tool's, however it was reached.
+		const found = ctx.input as { name?: unknown; input?: unknown } | undefined
+		const viaSearch = ctx.toolName === 'call_tool' && typeof found?.name === 'string'
+		const tool = viaSearch ? (found.name as string) : ctx.toolName
+		const mcp = this.#mcpEntries().find((entry) => mcpToolKey(entry) === tool)
+		if (READ_ONLY_TOOL_NAMES.has(tool) || mcp?.annotations?.readOnlyHint === true) return
+		const input = viaSearch ? found.input : ctx.input
+		try {
+			const answer = this.#toolCalls.start({
+				toolCallId: ctx.toolCallId,
+				tool,
+				// `_async` only says how to run it: the same call in the background is still the same call.
+				input:
+					input && typeof input === 'object' && '_async' in input
+						? { ...input, _async: undefined }
+						: input,
+			})
+			if (answer) return { action: 'substitute', output: answer.output }
+		} catch (error) {
+			// Unrecorded, a recovered turn could run it twice, so it does not run at all.
+			console.error('Recording a tool call failed', error)
+			return {
+				action: 'block',
+				reason: 'Not run: the call could not be recorded first. Try again.',
+			}
+		}
+	}
+
+	override async onChatRecovery(ctx: ChatRecoveryContext) {
+		this.#toolCalls.interrupted(ctx.requestId)
+		return super.onChatRecovery(ctx)
+	}
+
 	/**
 	 * Counts the call for the org's activity; an MCP tool is counted under its server and own name. A tool that
 	 * answers an error as its result (an MCP `isError`, a code run that failed) is a failure like one that threw.
 	 */
 	override async afterToolCall(ctx: ToolCallResultContext) {
 		const turn = ctx.requestId ?? this.activeTurn?.requestId
+		const result = ctx.toolOutput as { type: string; output?: unknown; error?: unknown }
+		this.#toolCalls.finish(
+			ctx.toolCallId,
+			result.type === 'tool-error' ? { isError: true, error: String(result.error) } : result.output,
+		)
 		// `call_tool` runs a tool found by search: count the tool it ran.
 		const target = (ctx.input as { name?: unknown } | undefined)?.name
 		const name =
@@ -5560,6 +5934,11 @@ export class HareChat extends VoiceThink<Env> {
 
 	async cancelWorkflowRun(runId: string) {
 		return this.#workflowRuns.cancel(runId)
+	}
+
+	/** Before this instance is destroyed, and its MCP tokens with it. */
+	async revokeMcpAccess() {
+		await revokeMcpGrants(this.ctx.storage, this.name, this.mcp.listServers())
 	}
 
 	/** Before this instance is destroyed: see `MemberWorkflowRuns.endAll`. */

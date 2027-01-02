@@ -9,6 +9,7 @@
 		"./browser": "./src/browser.ts"
 	},
 	"scripts": {
+		"test": "echo 'No tests ran. Run them from the repository root: bun run test packages/kit' >&2; false",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {

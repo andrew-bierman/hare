@@ -416,7 +416,47 @@ describe('handleWebhookRequest', () => {
 		expect(res?.status).toBe(403)
 		expect(res?.headers.get('retry-after')).toBeNull()
 		expect(handleEvent).not.toHaveBeenCalled()
-		expect((await getWebhookEndpoint(f.db, f.agentId))?.lastStatus).toBe('rejected')
+		expect(await getWebhookEndpoint(f.db, f.agentId)).toMatchObject({
+			lastStatus: 'rejected',
+			lastRejectedAt: new Date(nowMs),
+			lastRejectionReason: 'member_left',
+		})
+	})
+
+	it('logs a rejection and keeps its reason and time after a later accepted delivery', async () => {
+		const f = await seedFixture()
+		const testEnv = makeMockEnv(f.kek, vi.fn().mockResolvedValue({ status: 'queued' }))
+		const signed = {
+			agentId: f.agentId,
+			endpointId: f.endpointId,
+			secret: f.secret,
+			timestamp: nowSec,
+			body: '{}',
+		}
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+		const forged = await makeSignedRequest({
+			...signed,
+			secret: generateWebhookSecret(),
+			webhookId: 'msg_forged',
+		})
+		expect((await handleWebhookRequest(forged, testEnv, { nowMs }))?.status).toBe(401)
+		expect(warn.mock.calls).toEqual([
+			[
+				'Webhook delivery rejected',
+				{ agentId: f.agentId, endpointId: f.endpointId, reason: 'signature_mismatch' },
+			],
+		])
+		warn.mockRestore()
+
+		const valid = await makeSignedRequest({ ...signed, webhookId: 'msg_after' })
+		const later = { nowMs: nowMs + 1000 }
+		expect((await handleWebhookRequest(valid, testEnv, later))?.status).toBe(202)
+		expect(await getWebhookEndpoint(f.db, f.agentId)).toMatchObject({
+			lastStatus: 'accepted',
+			lastReceivedAt: new Date(nowMs + 1000),
+			lastRejectedAt: new Date(nowMs),
+			lastRejectionReason: 'signature_mismatch',
+		})
 	})
 
 	it('rejects disabled endpoints with 404', async () => {

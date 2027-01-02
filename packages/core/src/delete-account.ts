@@ -6,8 +6,12 @@
 // append-only and cannot be deleted, so an organization with billing history stays as an unnamed, suspended
 // shell holding the ledger, the balance and the reconcile totals: amounts, dates, models and internal ids.
 //
+// The request is recorded in `account_deletions` before anything is deleted, so a deletion that stops halfway
+// is finished by hare-web's hourly job (`finishAccountDeletions`). Recording it closes the account: they
+// cannot sign in, use the API or start a turn there while it is pending.
+//
 // Threads live in Durable Objects, which no database statement reaches, so the order matters. Each step can be
-// repeated, and the user row goes last: whatever fails, the person can still sign in and delete again.
+// repeated, and the user row goes last.
 //   1. List the leaver's threads in `agent_instances`, then leave the organizations others belong to.
 //   2. List every thread of the remaining organizations' agents, then delete those agents. From here nothing
 //      can open, resume or start one.
@@ -17,12 +21,22 @@
 //      their organizations or reduce them to their ledger. If it no longer holds, because another tab made an
 //      agent or someone joined meanwhile, start again.
 //   5. Ask Apple to revoke the person's Sign in with Apple tokens. Last, so that a refusal or an outage there
-//      can neither stop the deletion nor cut off an account that is still here. The answer says if it failed.
+//      can neither stop the deletion nor cut off an account that is still here. The answer says if it failed,
+//      and the job tries again. The tokens wait in `account_deletions` until Apple confirms or the last quick try.
 import {
+	claimAccountDeletion,
+	completeAccountDeletion,
 	type Db,
+	deferAccountDeletion,
+	dueAccountDeletions,
+	failedAccountDeletions,
+	keepPendingAccess,
 	listedInstances,
 	listForDestruction,
+	noteDeletionStep,
 	organizationThreads,
+	postponeAccountDeletion,
+	recordAccountDeletion,
 	retryTransient,
 	userThreads,
 	describeError,
@@ -32,31 +46,29 @@ import {
 	invitation,
 	member,
 	organization,
+	session,
 	user,
 	verification,
 } from '@hare/data/auth-schema'
 import {
+	accountDeletions,
 	agentInstances,
 	agentMcpServerSecrets,
 	agents,
 	agentWebhookEndpoints,
-	appleTokens,
 	contentReports,
 	ledgerEntries,
 	orgBilling,
 	orgProviderKeys,
 	reconcileRuns,
 } from '@hare/data/schema'
-import { and, eq, exists, inArray, ne, not, notExists, or, sql } from 'drizzle-orm'
+import { ACCOUNT_CLOSING_MESSAGE } from '@hare/kit/browser'
+import { and, eq, exists, gt, inArray, isNotNull, ne, not, notExists, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
+import { appleAccessOf, endAppleAccess } from './delete-account-apple'
 import { promoteSuccessor } from './members'
-import {
-	type AppleToken,
-	defineOperation,
-	type OperationContext,
-	OperationError,
-} from './operation'
+import { defineOperation, type OperationDeps, OperationError } from './operation'
 
 export const DeleteAccountOutput = z.object({
 	ok: z.literal(true),
@@ -68,8 +80,13 @@ export const DeleteAccountOutput = z.object({
 	appleAccessRemains: z.boolean(),
 })
 
-const INCOMPLETE =
-	'Some of your data could not be deleted yet, so your account is still here. Try again to finish.'
+/** Deletions one run of the job takes on. */
+const DELETIONS_PER_RUN = 3
+const HOUR_MS = 60 * 60 * 1000
+/** Keeps a wait of whole hours from missing the hourly run it is meant for by a few seconds. */
+const CRON_SLACK_MS = 5 * 60 * 1000
+/** Before the job picks up a request that failed, so that the person can finish it first. */
+const AFTER_REQUEST_MS = 15 * 60 * 1000
 /** D1 caps bound parameters at 100 per statement. */
 const ID_CHUNK = 90
 /** Instances destroyed per call to hare-agents. */
@@ -120,6 +137,35 @@ async function leaveSharedOrganizations(db: Db, userId: string) {
 		])
 	}
 	return organizationIds
+}
+
+/**
+ * Slugs are unique and anyone may pick one, so one that could be guessed could be taken first, and the
+ * deletion would then fail every time.
+ */
+const unguessableSlug = (prefix: 'deleted' | 'left') =>
+	sql<string>`${`${prefix}-`} || lower(hex(randomblob(16)))`
+
+/**
+ * A personal organization is named after its owner, and its slug holds their user id. One that others stay
+ * in keeps neither.
+ */
+function forgetPersonalName(db: Db, userId: string) {
+	const other = alias(member, 'other')
+	return db
+		.update(organization)
+		.set({ name: 'Shared organization', slug: unguessableSlug('left') })
+		.where(
+			and(
+				sql`instr(${organization.slug}, ${`personal-${userId.toLowerCase()}`}) = 1`,
+				exists(
+					db
+						.select({ id: other.id })
+						.from(other)
+						.where(and(eq(other.organizationId, organization.id), ne(other.userId, userId))),
+				),
+			),
+		)
 }
 
 /** Deletes the agents, and the open invitations, of an organization only this user belongs to. */
@@ -227,7 +273,7 @@ function closeOrganization(db: Db, organizationId: string) {
 			.update(organization)
 			.set({
 				name: 'Deleted organization',
-				slug: `deleted-${organizationId}`,
+				slug: unguessableSlug('deleted'),
 				logo: null,
 				metadata: null,
 			})
@@ -235,60 +281,9 @@ function closeOrganization(db: Db, organizationId: string) {
 	]
 }
 
-/**
- * Each way this person let Hare into an Apple Account, read before the rows go. Without a token only they can
- * end it. Empty when they never used Sign in with Apple.
- */
-async function appleAccessOf(db: Db, userId: string) {
-	const [linked, rows] = await Promise.all([
-		db
-			.select({ appleId: account.accountId, refreshToken: account.refreshToken })
-			.from(account)
-			.where(and(eq(account.userId, userId), eq(account.providerId, 'apple'))),
-		db
-			.select({
-				appleId: appleTokens.appleId,
-				client: appleTokens.client,
-				refreshToken: appleTokens.refreshToken,
-			})
-			.from(appleTokens)
-			.where(eq(appleTokens.userId, userId)),
-	])
-	return [
-		...rows,
-		...linked.flatMap(({ appleId, refreshToken }) =>
-			// A sign-in that left nothing at all is one from before the app's were recorded.
-			refreshToken || !rows.some((row) => row.appleId === appleId)
-				? [{ client: 'web' as const, refreshToken }]
-				: [],
-		),
-	].map(({ client, refreshToken }) => ({ client, refreshToken }))
-}
-
-/** Step 5. True when Apple confirmed that all of it has ended. */
-async function endAppleAccess(
-	ctx: OperationContext,
-	access: Awaited<ReturnType<typeof appleAccessOf>>,
-): Promise<boolean> {
-	const tokens: AppleToken[] = access.flatMap(({ client, refreshToken }) =>
-		refreshToken ? [{ client, refreshToken }] : [],
-	)
-	if (tokens.length === 0) return access.length === 0
-	if (!ctx.revokeAppleTokens) return false
-	try {
-		const revoking = ctx.revokeAppleTokens(tokens)
-		// The tokens are gone from the database by now: finish even if the person closes the page.
-		ctx.background?.(revoking)
-		return (await revoking) && tokens.length === access.length
-	} catch (error) {
-		console.error('Revoking Apple tokens failed', error)
-		return false
-	}
-}
-
 /** Step 3. */
 async function destroyListed(
-	ctx: OperationContext,
+	ctx: OperationDeps,
 	of: { userId: string; organizationIds: string[] },
 ) {
 	const names = await listedInstances(ctx.db, of)
@@ -299,8 +294,180 @@ async function destroyListed(
 			await ctx.destroyInstances({ names: names.slice(i, i + DESTROY_CHUNK) })
 	} catch (error) {
 		console.error('Account deletion could not destroy every agent instance', error)
-		throw new OperationError('CONFLICT', INCOMPLETE)
+		throw new OperationError('CONFLICT', ACCOUNT_CLOSING_MESSAGE)
 	}
+}
+
+const nowOf = (ctx: OperationDeps) => new Date(ctx.now?.() ?? Date.now())
+
+/** Where a deletion failed and the kind of error. The message of a database error can carry data. */
+const failureOf = (error: unknown) =>
+	error instanceof OperationError
+		? error.status
+		: describeError(error)
+				.map(({ name, message }) => [name, ...(message.match(/SQLITE_\w+/) ?? [])].join(' '))
+				.join(' < ')
+
+/** While the tokens are still there. GitHub being unreachable does not keep anyone's account. */
+async function endGithubGrant(ctx: OperationDeps, userId: string) {
+	try {
+		const rows = await ctx.db
+			.select({ accessToken: account.accessToken })
+			.from(account)
+			.where(and(eq(account.userId, userId), eq(account.providerId, 'github')))
+		for (const { accessToken } of rows) if (accessToken) await ctx.revokeGithubGrant?.(accessToken)
+	} catch (error) {
+		console.error('Could not end a GitHub grant', failureOf(error))
+	}
+}
+
+/** Steps 1 to 4 for a user row that is still there. */
+async function deleteUserRow(ctx: OperationDeps, of: { userId: string; email: string }) {
+	const { db } = ctx
+	const { userId, email } = of
+	const note = (step: Parameters<typeof noteDeletionStep>[1]['step']) =>
+		noteDeletionStep(db, { userId, step, now: nowOf(ctx) })
+
+	// Pending sign-in links and OAuth codes hold the email or user id in a JSON value.
+	const mentions = (text: string) => sql`instr(lower(${verification.value}), ${`"${text}"`}) > 0`
+	const organizationIds = new Set<string>()
+	for (let round = 1, deleted = false; !deleted; round++) {
+		if (round > MAX_ROUNDS) throw new OperationError('CONFLICT', ACCOUNT_CLOSING_MESSAGE)
+		for (const id of await leaveSharedOrganizations(db, userId)) organizationIds.add(id)
+		await note('left_organizations')
+		const closing = await organizationsOf(db, userId)
+		for (const organizationId of closing) await deleteAgents(db, { organizationId, userId })
+		await note('deleted_agents')
+		await destroyListed(ctx, { userId, organizationIds: [...organizationIds, ...closing] })
+		await note('destroyed_instances')
+		const appleAccess = await retryTransient(() => appleAccessOf(db, userId)).catch(
+			(error: unknown) => {
+				// Their agents are gone already, so go on, and have them end whatever access there is.
+				console.error('Could not read Apple access', JSON.stringify(describeError(error)))
+				return [
+					{ provider: 'apple' as const, appleId: '', client: 'app' as const, refreshToken: null },
+				]
+			},
+		)
+		// Kept before the user row goes, and `apple_tokens` with it.
+		await keepPendingAccess(db, { userId, pendingAccess: appleAccess })
+		await endGithubGrant(ctx, userId)
+		await db.batch([
+			db
+				.delete(verification)
+				.where(
+					or(
+						eq(sql`lower(${verification.identifier})`, email),
+						mentions(email),
+						mentions(userId.toLowerCase()),
+					),
+				),
+			// In organizations that stay: invitations to this person, and what they wrote in message reports.
+			db.delete(invitation).where(eq(sql`lower(${invitation.email})`, email)),
+			db.delete(contentReports).where(eq(contentReports.reporterId, userId)),
+			forgetPersonalName(db, userId),
+			// Takes with it their sessions, sign-in accounts, OAuth grants, memberships, push devices,
+			// preferences, the invitations they sent and the webhooks that deliver to them.
+			db.delete(user).where(and(eq(user.id, userId), isTakenApart(db, { userId, closing }))),
+			...closing.flatMap((organizationId) => closeOrganization(db, organizationId)),
+			db
+				.update(accountDeletions)
+				.set({ step: 'account_deleted' })
+				.where(
+					and(
+						eq(accountDeletions.userId, userId),
+						notExists(db.select({ id: user.id }).from(user).where(eq(user.id, userId))),
+					),
+				),
+		])
+		for (const id of closing) organizationIds.add(id)
+		// Read back rather than counted: a second request may have deleted the user first.
+		deleted =
+			(await db.select({ id: user.id }).from(user).where(eq(user.id, userId)).limit(1)).length === 0
+	}
+	return [...organizationIds]
+}
+
+/**
+ * All that is left of a deletion this run holds, from wherever an earlier one stopped. `revoked` false: the
+ * account is gone but Apple is still to be asked again.
+ */
+async function runDeletion(ctx: OperationDeps, userId: string) {
+	const { db } = ctx
+	const [row] = await db
+		.select({ email: user.email })
+		.from(user)
+		.where(eq(user.id, userId))
+		.limit(1)
+	let ids: string[] = []
+	if (row) ids = await deleteUserRow(ctx, { userId, email: row.email.toLowerCase() })
+	else await destroyListed(ctx, { userId, organizationIds: [] })
+
+	const apple = await endAppleAccess(ctx, userId)
+	const kept = new Set<string>()
+	for (let i = 0; i < ids.length; i += ID_CHUNK) {
+		const rows = await db
+			.select({ id: organization.id })
+			.from(organization)
+			.where(inArray(organization.id, ids.slice(i, i + ID_CHUNK)))
+		for (const { id } of rows) kept.add(id)
+	}
+	return {
+		revoked: apple.revoked,
+		output: {
+			ok: true as const,
+			deletedOrganizations: ids.filter((id) => !kept.has(id)),
+			retainedOrganizations: ids.filter((id) => kept.has(id)),
+			appleAccessRemains: apple.remains,
+		},
+	}
+}
+
+/** Runs a claimed deletion, then removes it from the list or puts it back until `retryAt`. */
+async function runClaimed(ctx: OperationDeps, of: { userId: string; retryAt: () => Date }) {
+	const { db } = ctx
+	const { userId, retryAt } = of
+	const postpone = (error: string) =>
+		postponeAccountDeletion(db, { userId, error, nextAttemptAt: retryAt() })
+	let result: Awaited<ReturnType<typeof runDeletion>>
+	try {
+		result = await runDeletion(ctx, userId)
+	} catch (error) {
+		await postpone(failureOf(error)).catch((failed: unknown) =>
+			// The claim lapses by itself, and the job takes it up then.
+			console.error('Could not put an account deletion back', failureOf(failed)),
+		)
+		throw error
+	}
+	try {
+		if (result.revoked) await completeAccountDeletion(db, userId)
+		else await postpone('Apple did not confirm')
+	} catch (error) {
+		// The account is gone: the job finds nothing left to do and removes the row.
+		console.error('Could not close an account deletion', failureOf(error))
+	}
+	return result.output
+}
+
+/** hare-web's hourly job: finishes recorded deletions, waiting longer after each failure. */
+export async function finishAccountDeletions(ctx: OperationDeps) {
+	const { db } = ctx
+	const now = nowOf(ctx)
+	for (const userId of await dueAccountDeletions(db, { now, limit: DELETIONS_PER_RUN })) {
+		const claimed = await claimAccountDeletion(db, { userId, now, byJob: true })
+		if (!claimed) continue
+		const wait = Math.min(2 ** (claimed.attempts - 1), 24) * HOUR_MS - CRON_SLACK_MS
+		const retryAt = new Date(now.getTime() + wait)
+		try {
+			await deferAccountDeletion(db, { userId, nextAttemptAt: retryAt })
+			await runClaimed(ctx, { userId, retryAt: () => retryAt })
+		} catch (error) {
+			console.error('Could not finish an account deletion', userId, failureOf(error))
+		}
+	}
+	const failed = await failedAccountDeletions(db, now)
+	if (failed.length > 0)
+		console.error('Account deletions that need a person to look', JSON.stringify(failed))
 }
 
 export const deleteAccountOp = defineOperation({
@@ -315,69 +482,38 @@ export const deleteAccountOp = defineOperation({
 	run: async (ctx) => {
 		const { db } = ctx
 		const userId = ctx.principal.user.id
-		const [row] = await db
-			.select({ email: user.email })
-			.from(user)
-			.where(eq(user.id, userId))
-			.limit(1)
-		const email = (row?.email ?? ctx.principal.user.email).toLowerCase()
-
-		// Pending sign-in links and OAuth codes hold the email or user id in a JSON value.
-		const mentions = (text: string) => sql`instr(lower(${verification.value}), ${`"${text}"`}) > 0`
-		let appleAccess: Awaited<ReturnType<typeof appleAccessOf>> = []
-		const organizationIds = new Set<string>()
-		for (let round = 1, deleted = false; !deleted; round++) {
-			if (round > MAX_ROUNDS) throw new OperationError('CONFLICT', INCOMPLETE)
-			for (const id of await leaveSharedOrganizations(db, userId)) organizationIds.add(id)
-			const closing = await organizationsOf(db, userId)
-			for (const organizationId of closing) await deleteAgents(db, { organizationId, userId })
-			await destroyListed(ctx, { userId, organizationIds: [...organizationIds, ...closing] })
-			appleAccess = await retryTransient(() => appleAccessOf(db, userId)).catch(
-				(error: unknown) => {
-					// Their agents are gone already, so go on, and have them end whatever access there is.
-					console.error('Could not read Apple access', JSON.stringify(describeError(error)))
-					return [{ client: 'app' as const, refreshToken: null }]
-				},
+		// Whoever asks, while an administrator's session for this account lasts.
+		const [impersonation] = await db
+			.select({ id: session.id })
+			.from(session)
+			.where(
+				and(
+					eq(session.userId, userId),
+					isNotNull(session.impersonatedBy),
+					gt(session.expiresAt, new Date()),
+				),
 			)
-			await db.batch([
-				db
-					.delete(verification)
-					.where(
-						or(
-							eq(sql`lower(${verification.identifier})`, email),
-							mentions(email),
-							mentions(userId.toLowerCase()),
-						),
-					),
-				// In organizations that stay: invitations to this person, and what they wrote in message reports.
-				db.delete(invitation).where(eq(sql`lower(${invitation.email})`, email)),
-				db.delete(contentReports).where(eq(contentReports.reporterId, userId)),
-				// Takes with it their sessions, sign-in accounts, OAuth grants, memberships, push devices,
-				// preferences, the invitations they sent and the webhooks that deliver to them.
-				db.delete(user).where(and(eq(user.id, userId), isTakenApart(db, { userId, closing }))),
-				...closing.flatMap((organizationId) => closeOrganization(db, organizationId)),
-			])
-			for (const id of closing) organizationIds.add(id)
-			// Read back rather than counted: a second request may have deleted the user first.
-			deleted =
-				(await db.select({ id: user.id }).from(user).where(eq(user.id, userId)).limit(1)).length ===
-				0
-		}
-
-		const ids = [...organizationIds]
-		const kept = new Set<string>()
-		for (let i = 0; i < ids.length; i += ID_CHUNK) {
-			const rows = await db
-				.select({ id: organization.id })
-				.from(organization)
-				.where(inArray(organization.id, ids.slice(i, i + ID_CHUNK)))
-			for (const { id } of rows) kept.add(id)
-		}
-		return {
-			ok: true as const,
-			deletedOrganizations: ids.filter((id) => !kept.has(id)),
-			retainedOrganizations: ids.filter((id) => kept.has(id)),
-			appleAccessRemains: !(await endAppleAccess(ctx, appleAccess)),
+			.limit(1)
+		if (impersonation)
+			throw new OperationError(
+				'FORBIDDEN',
+				'An administrator is signed in as this account, so it cannot be deleted now. Try again later.',
+			)
+		await recordAccountDeletion(db, userId)
+		// Recorded, so it will happen, and the account is closed: from here every failure says so.
+		try {
+			if (!(await claimAccountDeletion(db, { userId, now: nowOf(ctx), byJob: false })))
+				throw new Error('another run holds this deletion')
+			const deleting = runClaimed(ctx, {
+				userId,
+				retryAt: () => new Date(nowOf(ctx).getTime() + AFTER_REQUEST_MS),
+			})
+			// Goes on if the person closes the page.
+			ctx.background?.(deleting.catch(() => {}))
+			return await deleting
+		} catch (error) {
+			console.error('Account deletion stopped', failureOf(error))
+			throw new OperationError('CONFLICT', ACCOUNT_CLOSING_MESSAGE)
 		}
 	},
 })
