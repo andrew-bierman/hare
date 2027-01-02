@@ -16,7 +16,7 @@ import { member, oauthClient, session } from '@hare/data/auth-schema'
 import { appleTokens, ledgerEntries, orgBilling } from '@hare/data/schema'
 import { isSelfHosted } from '@hare/kit'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api'
 import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { apple } from 'better-auth/social-providers'
@@ -601,14 +601,15 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 				}
 			}),
 			after: createAuthMiddleware(async (ctx) => {
-				// An invite link's id is all it takes to join, so an administrator looking does not get one.
+				// An invite link's id is all it takes to join, so Better Auth's endpoints give an administrator
+				// looking none. Hare's own member list still does (#1322).
 				if (ctx.path === '/organization/get-full-organization') {
 					const current = await getSessionFromCtx(ctx)
 					if (
 						(current?.session as { impersonatedBy?: string | null } | undefined)?.impersonatedBy
 					) {
 						const found = ctx.context.returned
-						if (found && !(found instanceof APIError))
+						if (found && !isAPIError(found))
 							return ctx.json({ ...(found as Record<string, unknown>), invitations: [] })
 					}
 				}

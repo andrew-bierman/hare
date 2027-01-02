@@ -59,8 +59,8 @@ let cookie = ''
 let adminId = ''
 let organizationId = ''
 
-beforeAll(async () => {
-	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
+/** An administrator signed in as a fresh person, who has a pending invite link. */
+async function impersonate() {
 	const admin = await signUp(`admin-${crypto.randomUUID()}@example.com`, { role: 'admin' })
 	adminId = admin.user.id
 	const other = await signUp(`other-${crypto.randomUUID()}@example.com`)
@@ -70,7 +70,7 @@ beforeAll(async () => {
 	await createDb(env.DB)
 		.insert(invitation)
 		.values({
-			id: INVITE,
+			id: `${INVITE}-${organizationId}`,
 			organizationId,
 			email: 'link-invite',
 			role: 'member',
@@ -98,6 +98,11 @@ beforeAll(async () => {
 		}),
 	)
 	cookie = [...cookies.values()].filter((pair) => !pair.endsWith('=')).join('; ')
+}
+
+beforeAll(async () => {
+	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
+	await impersonate()
 })
 
 const call = (method: string, path: string) => {
@@ -165,6 +170,10 @@ describe('an administrator signed in as someone', () => {
 	})
 
 	it('can sign out', async () => {
+		// The one above ended that session.
+		await impersonate()
+		expect(await (await call('GET', '/get-session')).text()).toContain('impersonatedBy')
 		expect((await call('POST', '/sign-out')).status).toBe(200)
+		expect(await (await call('GET', '/get-session')).text()).toBe('null')
 	})
 })
