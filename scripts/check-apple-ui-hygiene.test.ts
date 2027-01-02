@@ -41,12 +41,13 @@ describe('check-apple-ui-hygiene', () => {
 				.overlay(Capsule().stroke(.red))
 				.border(.red)
 				.background(.bar)
+				.background(.background, in: .rect(cornerRadius: 8))
 			Text("Plain")
 				.listRowBackground(Color.clear)
 				.background(.background)
 				.background(.background, ignoresSafeAreaEdges: .all)
 		`
-		expect(scanSwiftSource(source)).toEqual({ handMadeSurface: 9 })
+		expect(scanSwiftSource(source)).toEqual({ handMadeSurface: 10 })
 	})
 
 	it('detects a section wrapped as one row', () => {
