@@ -30,6 +30,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 			'destroyAgentInstances',
 			'destroyInstances',
 			'emailSignIn',
+			'endUnlinkedAppleAccess',
 			'fetch',
 			'files',
 			'getOpenApiSpec',
