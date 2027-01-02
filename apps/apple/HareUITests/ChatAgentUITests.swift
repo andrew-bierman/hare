@@ -614,6 +614,30 @@ final class FreezeProof: XCTestCase {
 		XCTAssertTrue(waitForDisappearance(of: jump))
 		XCTAssertTrue(last.isHittable, "back at the last message")
 	}
+	@MainActor func testImages() {
+		let file = "/Users/Shared/harelogs/downloads.log"
+		func downloads() -> [String] { ((try? String(contentsOfFile: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
+		try? "".write(toFile: file, atomically: true, encoding: .utf8)
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "130", "-XImages", "YES",
+		]
+		app.launch()
+		defer { app.terminate() }
+		Thread.sleep(forTimeInterval: 8)
+		let opened = downloads()
+		for _ in 0..<5 {
+			app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(
+				forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)), withVelocity: .default, thenHoldForDuration: 0.3)
+			Thread.sleep(forTimeInterval: 1)
+		}
+		let after = downloads()
+		print("PROOF images: \(opened.count) downloaded on opening, \(after.count) after 5 drags, \(Set(after).count) different")
+		let shot = XCTAttachment(screenshot: app.screenshot()); shot.lifetime = .keepAlways; add(shot)
+		XCTAssertLessThan(opened.count, 6)
+		XCTAssertGreaterThan(after.count, opened.count)
+		XCTAssertEqual(after.count, Set(after).count)
+	}
 	@MainActor func testS0Default() { go("L") }
 	@MainActor func testS0XL() { go("XL") }
 	@MainActor func testS0XXL() { go("XXL") }

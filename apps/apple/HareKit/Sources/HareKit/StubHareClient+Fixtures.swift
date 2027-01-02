@@ -149,7 +149,7 @@ extension StubHareClient {
 		let message = longSampleThread[index % longSampleThread.count]
 		let id = "stub-paged-\(index)"
 		return message.role == .user
-			? UIMessage.user("Question \(index)", id: id) : UIMessage(id: id, role: message.role, parts: message.parts)
+			? UIMessage(id: id, role: .user, parts: [["type": "text", "text": .string("Question \(index)")]] + (UserDefaults.standard.bool(forKey: "XImages") ? [["type": "file", "mediaType": "image/png", "filename": .string("picture-\(index).png"), "url": .string("https://example.com/picture-\(index).png")]] : [])) : UIMessage(id: id, role: message.role, parts: message.parts)
 	}
 
 	/// A tall multi-screen thread with markdown, lists, code and tool cards for bottom-anchor scroll tests.
