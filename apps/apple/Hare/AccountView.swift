@@ -10,6 +10,8 @@ struct AccountView: View {
 	@State private var showsDeleteConfirmation = false
 	@State private var isDeletingAccount = false
 	@State private var deleteError: String?
+	/// Set once the server says the account is closed and being deleted: all that is left is to sign out.
+	@State private var closingMessage: String?
 	@State private var showsNotificationPreferences = false
 	@State private var showsJoinInviteSheet = false
 	@State private var unlinkingAccountID: String?
@@ -166,21 +168,28 @@ struct AccountView: View {
 					.disabled(isDeletingAccount)
 					.accessibilityIdentifier("signOutButton")
 				}
-				Section {
-					Button(role: .destructive) {
-						deleteError = nil
-						showsDeleteConfirmation = true
-					} label: {
-						Label(isDeletingAccount ? "Deleting…" : "Delete Account", systemImage: "trash")
+				if let closingMessage {
+					Section {
+						Text(closingMessage)
+							.accessibilityIdentifier("accountClosingMessage")
 					}
-					.disabled(isDeletingAccount)
-					.accessibilityIdentifier("deleteAccountButton")
-					if let deleteError {
-						HareInlineErrorView(deleteError)
-							.accessibilityIdentifier("deleteAccountError")
+				} else {
+					Section {
+						Button(role: .destructive) {
+							deleteError = nil
+							showsDeleteConfirmation = true
+						} label: {
+							Label(isDeletingAccount ? "Deleting…" : "Delete Account", systemImage: "trash")
+						}
+						.disabled(isDeletingAccount)
+						.accessibilityIdentifier("deleteAccountButton")
+						if let deleteError {
+							HareInlineErrorView(deleteError)
+								.accessibilityIdentifier("deleteAccountError")
+						}
+					} footer: {
+						Text("Deletes your account, your chats and every organization only you belong to. Organizations with other members stay with them. Billing records are kept, without your name, email or anything you wrote.")
 					}
-				} footer: {
-					Text("Deletes your account, your chats and every organization only you belong to. Organizations with other members stay with them. Billing records are kept, without your name, email or anything you wrote.")
 				}
 			}
 		}
@@ -226,7 +235,11 @@ struct AccountView: View {
 		do {
 			try await model.deleteAccount()
 		} catch {
-			deleteError = error.localizedDescription
+			if let closing = AppModel.closingAccountMessage(error) {
+				closingMessage = closing
+			} else {
+				deleteError = error.localizedDescription
+			}
 		}
 	}
 

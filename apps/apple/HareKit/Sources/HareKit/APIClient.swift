@@ -11,6 +11,17 @@ public enum APIError: LocalizedError, Equatable {
 	}
 }
 
+/// The account deletion was sent and nothing says how it went: the account may be gone.
+public struct DeletionUnanswered: LocalizedError {
+	public let underlying: any Error
+
+	public init(_ underlying: any Error) {
+		self.underlying = underlying
+	}
+
+	public var errorDescription: String? { underlying.localizedDescription }
+}
+
 /// Sends HTTP requests; `URLSession` in the app, a fake in tests.
 public protocol HTTPTransport: Sendable {
 	func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
@@ -164,9 +175,29 @@ public actor APIClient: HareClient {
 		try? store.clear()
 	}
 
+	/// Failures to connect at all: the request did not leave the device.
+	private static let neverSent: Set<URLError.Code> = [
+		.notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .dataNotAllowed,
+		.internationalRoamingOff, .secureConnectionFailed,
+	]
+
 	public func deleteAccount() async throws -> Bool {
-		let (data, response) = try await send("me", method: "DELETE")
-		guard (200..<300).contains(response.statusCode) else { throw apiError(data, response) }
+		// A renewal that fails here has sent nothing, so it is not mistaken for a lost reply.
+		_ = try await validTokens()
+		let data: Data
+		let response: HTTPURLResponse
+		do {
+			(data, response) = try await send("me", method: "DELETE")
+		} catch let error as URLError
+			where !Self.neverSent.contains(error.code)
+		{
+			throw DeletionUnanswered(error)
+		}
+		guard (200..<300).contains(response.statusCode) else {
+			let refusal = apiError(data, response)
+			if response.statusCode >= 500 { throw DeletionUnanswered(refusal) }
+			throw refusal
+		}
 		refreshing?.cancel()
 		refreshing = nil
 		inFlightMe?.cancel()

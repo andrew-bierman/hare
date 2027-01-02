@@ -60,9 +60,9 @@ describe('deleteAccount client', () => {
 	})
 
 	it('falls back to a status message when the error body is not JSON', async () => {
-		const fetchMock = mockFetch(new Response('upstream failed', { status: 500 }))
+		const fetchMock = mockFetch(new Response('upstream failed', { status: 403 }))
 		await expect(deleteAccount(fetchMock as unknown as typeof fetch)).rejects.toThrow(
-			'Could not delete your account (HTTP 500).',
+			'Could not delete your account (HTTP 403).',
 		)
 	})
 

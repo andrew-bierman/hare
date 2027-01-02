@@ -27,6 +27,8 @@ struct SignInView: View {
 				Text("Sign in to chat with your organization's agents.")
 				if let error = model.errorMessage {
 					HareInlineErrorView(error)
+						// `ContentUnavailableView` centres its text, which is hard to read over several lines.
+						.multilineTextAlignment(.leading)
 						.frame(maxWidth: 360)
 				}
 			}

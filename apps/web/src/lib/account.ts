@@ -8,6 +8,10 @@ export function deleteAccountErrorMessage(error: unknown): string {
 	return DELETE_ACCOUNT_FALLBACK_ERROR
 }
 
+/** The same words as the Apple app's: nothing says whether the account was deleted. */
+export const DELETION_UNCONFIRMED =
+	"We couldn't confirm that your account was deleted. Sign in to check. If it's gone, signing in creates a new account."
+
 export const APPLE_ACCESS_REMAINS =
 	'Your account is deleted, but Apple still lists Hare. To remove it, open Settings on your iPhone, tap your name, then Sign in with Apple, select Hare and tap Delete.'
 
@@ -21,6 +25,8 @@ export async function deleteAccount(
 	const response = await fetchImpl(DELETE_ACCOUNT_PATH, {
 		method: 'DELETE',
 		headers: { accept: 'application/json' },
+	}).catch(() => {
+		throw new Error(DELETION_UNCONFIRMED)
 	})
 	const body = await response
 		.json<{ appleAccessRemains?: unknown; message?: unknown } | null>()
@@ -34,6 +40,8 @@ export async function deleteAccount(
 		typeof body.message === 'string' &&
 		body.message.trim()
 			? body.message
-			: `Could not delete your account (HTTP ${response.status}).`
+			: response.status >= 500
+				? DELETION_UNCONFIRMED
+				: `Could not delete your account (HTTP ${response.status}).`
 	throw new Error(message)
 }

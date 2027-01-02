@@ -4,7 +4,8 @@ import Foundation
 public enum HareLaunch {
 	/// `-HareStubData YES` (Debug only) runs on `StubHareClient`'s sample data, for screenshots and UI work.
 	/// `-HareStubMcpServers YES` adds connected apps, `-HareStubThread YES` a sample thread, and
-	/// `-HareStubDeleteAccountFails YES` refuses deletion.
+	/// `-HareStubDeleteAccountFails YES` refuses deletion. `-HareStubDeleteAccount closing` answers that the
+	/// account is being deleted; `lost` loses the reply, and the next try finds the sign-in gone.
 	/// `-HareStubActivity sample` fills Home with a busy week; `unsupported` acts as a server without activity.
 	/// `-HareStubFirstReplyFails YES` fails the first reply in a thread; a retry works.
 	/// `-HareStubMascot fox` gives the sample agents that mascot instead of the orb, in the finish of
@@ -31,6 +32,7 @@ public enum HareLaunch {
 				return StubHareClient(
 					signedIn: true,
 					deleteAccountFails: defaults.bool(forKey: "HareStubDeleteAccountFails"),
+					deletion: defaults.string(forKey: "HareStubDeleteAccount").flatMap(StubDeletion.init(rawValue:)),
 					mcpServers: defaults.bool(forKey: "HareStubMcpServers") ? StubHareClient.sampleMcpServers : [],
 					activity: defaults.string(forKey: "HareStubActivity").flatMap(StubActivity.init(rawValue:)) ?? .empty,
 					firstReplyFails: defaults.bool(forKey: "HareStubFirstReplyFails"),

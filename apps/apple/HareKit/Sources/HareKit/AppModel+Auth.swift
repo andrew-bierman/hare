@@ -133,6 +133,8 @@ extension AppModel {
 				cache.remove(for: .user)
 			}
 			self.user = user
+			// The account still answers, so an earlier deletion request did not go through.
+			deletionNotice = nil
 		} catch {
 			handle(error, session: session)
 		}
@@ -179,6 +181,7 @@ extension AppModel {
 			return
 		}
 		errorMessage = nil
+		deletionNotice = nil
 		isSignedIn = true
 		async let orgsTask: Void = loadOrgs()
 		async let userTask: Void = loadUser()
@@ -223,17 +226,38 @@ extension AppModel {
 		await client.signOut()
 	}
 
+	static let deletionUnansweredMessage =
+		"We couldn't confirm that your account was deleted. Sign in to check. If it's gone, signing in creates a new account."
+
+	/// The server's own words when it answered that the account is closed and being deleted, else nil.
+	public static func closingAccountMessage(_ error: any Error) -> String? {
+		guard case .server(409, _, let message) = error as? APIError else { return nil }
+		return message
+	}
+
 	/// Deletes the account on the server, then clears local state and stored credentials on success.
 	/// Throws when the server refuses, keeping the session signed in, for the Account screen to show in place.
-	/// An expired sign-in goes back to the sign-in screen, which says the account was not deleted.
+	/// An expired sign-in goes back to the sign-in screen, which says the account was not deleted, unless an
+	/// earlier request got no answer: then the server may have deleted it, which also ends the sign-in.
 	public func deleteAccount() async throws {
+		let session = session
 		let appleAccessRemains: Bool
 		do {
 			appleAccessRemains = try await client.deleteAccount()
 		} catch {
 			if error as? SignInError == .notSignedIn {
 				clear()
-				errorMessage = "Your account was not deleted because your sign-in expired. Sign in and try again."
+				errorMessage = deletionNotice
+					?? "Your account was not deleted because your sign-in expired. Sign in and try again."
+			} else if let notice = Self.closingAccountMessage(error)
+				?? (error is DeletionUnanswered ? Self.deletionUnansweredMessage : nil)
+			{
+				if session == self.session {
+					deletionNotice = notice
+				} else if !isSignedIn {
+					// The sign-in ended while the request was out. Nobody else has signed in to tell instead.
+					errorMessage = notice
+				}
 			}
 			throw error
 		}
