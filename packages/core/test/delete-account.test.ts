@@ -591,7 +591,7 @@ describe('what deleting an account leaves', () => {
 		expect(JSON.stringify(ledger)).not.toMatch(/jane|@example|scout/i)
 	})
 
-	it('ends the GitHub grant before the tokens go, and deletes the account even when GitHub refuses', async () => {
+	it('asks GitHub to end the grant, and deletes the account even when GitHub refuses', async () => {
 		const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
 		const u = await seedUser('GitHub User')
 		await db.insert(account).values({
@@ -1394,6 +1394,89 @@ describe('a deletion that stops halfway', () => {
 		await finishAccountDeletions(later(73))
 		expect(await recordOf(u.id)).toBeUndefined()
 		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		logged.mockRestore()
+	})
+
+	const githubUser = async (name: string, githubId = `gh-${tag()}`) => {
+		const u = await seedUser(name)
+		await db.insert(account).values({
+			id: `account-${tag()}`,
+			accountId: githubId,
+			providerId: 'github',
+			userId: u.id,
+			accessToken: 'gho_secret',
+			updatedAt: NOW(),
+		})
+		return { u, githubId }
+	}
+	const githubDown = async () => {
+		throw Object.assign(new Error('GitHub answered 503'), { status: 503 })
+	}
+
+	it('asks GitHub again until it ends the grant, logging its status and never the token', async () => {
+		const logged = quiet()
+		const { u, githubId } = await githubUser('GitHub Down')
+		await invoke(
+			deleteAccountOp,
+			{ ...deps, revokeGithubGrant: githubDown },
+			principalOf(u),
+			undefined,
+		)
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		expect(await recordOf(u.id)).toMatchObject({
+			step: 'account_deleted',
+			lastError: 'GitHub did not confirm',
+			pendingAccess: [{ provider: 'github', githubId, githubToken: 'gho_secret' }],
+		})
+		expect(JSON.stringify(logged.mock.calls)).toContain('503')
+		expect(JSON.stringify(logged.mock.calls)).not.toContain('gho_secret')
+
+		const revokeGithubGrant = vi.fn(async () => {})
+		await finishAccountDeletions(later(1, { revokeGithubGrant }))
+		expect(revokeGithubGrant).toHaveBeenCalledExactlyOnceWith('gho_secret')
+		expect(await recordOf(u.id)).toBeUndefined()
+		logged.mockRestore()
+	})
+
+	it('drops the GitHub token after the last quick try', async () => {
+		const logged = quiet()
+		// The account is gone and only GitHub is left.
+		const u = { id: `gone-${tag()}` }
+		await db.insert(accountDeletions).values({
+			userId: u.id,
+			step: 'account_deleted',
+			attempts: MAX_DELETION_ATTEMPTS - 1,
+			pendingAccess: [{ provider: 'github', githubId: 'never', githubToken: 'gho_secret' }],
+		})
+		const revokeGithubGrant = vi.fn(githubDown)
+		await finishAccountDeletions(later(1, { revokeGithubGrant }))
+		const dropped = [{ provider: 'github', githubId: 'never', githubToken: null, dropped: true }]
+		expect(await recordOf(u.id)).toMatchObject({
+			pendingAccess: dropped,
+			failedAt: expect.any(Date),
+		})
+		await finishAccountDeletions(later(100, { revokeGithubGrant }))
+		expect(await recordOf(u.id)).toMatchObject({ pendingAccess: dropped })
+		expect(revokeGithubGrant).toHaveBeenCalledOnce()
+		await completeAccountDeletion(db, u.id)
+		logged.mockRestore()
+	})
+
+	it('leaves the grant alone once that GitHub account signs in to a newer Hare account', async () => {
+		const logged = quiet()
+		const { u, githubId } = await githubUser('GitHub Before')
+		await invoke(
+			deleteAccountOp,
+			{ ...deps, revokeGithubGrant: githubDown },
+			principalOf(u),
+			undefined,
+		)
+		await githubUser('GitHub Again', githubId)
+
+		const revokeGithubGrant = vi.fn(async () => {})
+		await finishAccountDeletions(later(1, { revokeGithubGrant }))
+		expect(revokeGithubGrant).not.toHaveBeenCalled()
+		expect(await recordOf(u.id)).toBeUndefined()
 		logged.mockRestore()
 	})
 

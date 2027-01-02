@@ -84,7 +84,7 @@ export {
 	setMcpServerSecret,
 } from './mcp-secrets'
 export {
-	appleIdsUsedByOthers,
+	accountIdsUsedByOthers,
 	claimAccountDeletion,
 	completeAccountDeletion,
 	deferAccountDeletion,
