@@ -34,6 +34,12 @@ enum ChatLayoutMetrics {
 		if let f = fopen("/Users/Shared/harelogs/positions.log", "a") { fputs("\(text)\n", f); fclose(f) }
 	}
 }
+struct XStack<C: View>: View {
+	@ViewBuilder let content: C
+	var body: some View {
+		if UserDefaults.standard.string(forKey: "XHold") == "lazy" { LazyVStack(spacing: 12) { content } } else { VStack(spacing: 12) { content } }
+	}
+}
 struct XRow: ViewModifier {
 	let id: String
 	func body(content: Content) -> some View {
@@ -188,7 +194,11 @@ private struct ChatThread: View {
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var scrollPolicy = ChatScrollController()
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
-	@State private var window = ChatWindow()
+	@State private var window = ChatWindow(step: UserDefaults.standard.string(forKey: "XHold") == "lazy" ? 1000 : 30)
+	@State private var growsAbove = false
+	@State private var heldFromBottom: Double?
+	@State private var lastFromBottom = 0.0
+	private var xHold: String { UserDefaults.standard.string(forKey: "XHold") ?? "" }
 	private var agentName: String { agent.name }
 
 	private var bottomAccessoryKey: String {
@@ -257,6 +267,8 @@ private struct ChatThread: View {
 	private func showEarlier() async {
 		window.hold(in: session.shown)
 		if !window.hidesEarlier(in: session.shown) { await session.loadOlder() }
+		heldFromBottom = lastFromBottom
+		if xHold == "anchor" { growsAbove = true }
 		window.extend(in: session.shown)
 	}
 
@@ -345,7 +357,7 @@ private struct ChatThread: View {
 					ScrollView {
 						// Not lazy: on iOS 26.5 a lazy stack can guess these rows' heights forever, and scrolling up
 						// at large text sizes froze the app. See #1338.
-						VStack(spacing: 12) {
+						XStack {
 							if window.hidesEarlier(in: all) || session.hasOlder {
 								Button {
 									Task { await showEarlier() }
@@ -477,6 +489,16 @@ private struct ChatThread: View {
 						.frame(maxWidth: .infinity)
 					}
 					.defaultScrollAnchor(.bottom, for: .initialOffset)
+					.defaultScrollAnchor(growsAbove ? .bottom : nil, for: .sizeChanges)
+					.onScrollGeometryChange(for: [Double].self) { [Double($0.contentSize.height), Double($0.contentOffset.y)] } action: { old, new in
+						if new[0] > old[0] + 500 {
+							XPos.log("height \(Int(old[0])) to \(Int(new[0])), offset \(Int(old[1])) to \(Int(new[1]))")
+							growsAbove = false
+							if xHold == "offset", let held = heldFromBottom { scrollPosition.scrollTo(y: new[0] - held) }
+							heldFromBottom = nil
+						}
+						lastFromBottom = new[0] - new[1]
+					}
 					.scrollPosition($scrollPosition)
 					.scrollDismissesKeyboard(.interactively)
 					.onScrollPhaseChange { _, phase, _ in

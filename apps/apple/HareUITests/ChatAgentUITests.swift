@@ -675,14 +675,14 @@ final class FreezeProof: XCTestCase {
 		XCTAssertEqual(count("picture-190.png"), 2)
 	}
 	/// Where the rows are before and after each step of earlier messages and while a reply grows, as the app sees it.
-	@MainActor private func positions(_ size: String) {
+	@MainActor private func positions(_ size: String, hold: String = "") {
 		let file = "/Users/Shared/harelogs/positions.log"
 		func lines() -> [String] { ((try? String(contentsOfFile: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
 		try? "".write(toFile: file, atomically: true, encoding: .utf8)
 		let app = XCUIApplication()
 		app.launchArguments = HareUITestSupport.signedInArguments + [
 			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "60", "-HareStubSlowReply", "YES",
-			"-XPos", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
+			"-XHold", hold, "-XPos", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
 		]
 		app.launch()
 		defer { app.terminate() }
@@ -692,10 +692,13 @@ final class FreezeProof: XCTestCase {
 			Thread.sleep(forTimeInterval: 0.2)
 		}
 		for _ in 0..<100 where !lines().contains("END") { Thread.sleep(forTimeInterval: 0.3) }
-		for line in lines() { print("PROOF \(size) \(line)") }
+		for line in lines() { print("PROOF \(size) \(hold) \(line)") }
 		XCTAssertTrue(lines().contains("END"))
 	}
 	@MainActor func testPositions() { positions("L") }
+	@MainActor func testHoldAnchor() { positions("L", hold: "anchor") }
+	@MainActor func testHoldOffset() { positions("L", hold: "offset") }
+	@MainActor func testHoldLazy() { positions("L", hold: "lazy") }
 	@MainActor func testPositionsBig() { positions("AccessibilityXXXL") }
 	@MainActor func testS0Default() { go("L") }
 	@MainActor func testS0XL() { go("XL") }
