@@ -1462,6 +1462,29 @@ describe('a deletion that stops halfway', () => {
 		logged.mockRestore()
 	})
 
+	it('forgets a provider that confirmed, so only the other one is ever reported', async () => {
+		const logged = quiet()
+		const u = { id: `gone-${tag()}` }
+		await db.insert(accountDeletions).values({
+			userId: u.id,
+			step: 'account_deleted',
+			pendingAccess: [
+				{ provider: 'apple', appleId: `sub-${tag()}`, client: 'app', refreshToken: 't' },
+				{ provider: 'github', githubId: `gh-${tag()}`, githubToken: 'gho_secret' },
+			],
+		})
+		await finishAccountDeletions(
+			later(1, { revokeAppleTokens: async () => true, revokeGithubGrant: githubDown }),
+		)
+		expect(await recordOf(u.id)).toMatchObject({
+			lastError: 'GitHub did not confirm',
+			pendingAccess: [{ provider: 'github' }],
+		})
+		expect((await recordOf(u.id))?.pendingAccess).toHaveLength(1)
+		await completeAccountDeletion(db, u.id)
+		logged.mockRestore()
+	})
+
 	it('leaves the grant alone once that GitHub account signs in to a newer Hare account', async () => {
 		const logged = quiet()
 		const { u, githubId } = await githubUser('GitHub Before')

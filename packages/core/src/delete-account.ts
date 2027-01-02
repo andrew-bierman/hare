@@ -36,6 +36,7 @@ import {
 	listForDestruction,
 	noteDeletionStep,
 	organizationThreads,
+	pendingAccess,
 	postponeAccountDeletion,
 	recordAccountDeletion,
 	retryTransient,
@@ -337,12 +338,8 @@ async function deleteUserRow(ctx: OperationDeps, of: { userId: string; email: st
 				]
 			},
 		)
-		const githubGrants = await retryTransient(() => githubGrantsOf(db, userId)).catch(
-			(error: unknown) => {
-				console.error('Could not read GitHub grants', JSON.stringify(describeError(error)))
-				return []
-			},
-		)
+		// A failure here stops the run: going on would read as GitHub having confirmed.
+		const githubGrants = await retryTransient(() => githubGrantsOf(db, userId))
 		// Kept before the user row goes, and the tokens with it.
 		await keepPendingAccess(db, { userId, pendingAccess: [...appleAccess, ...githubGrants] })
 		await db.batch([
@@ -395,6 +392,15 @@ async function runDeletion(ctx: OperationDeps, userId: string) {
 
 	const apple = await endAppleAccess(ctx, userId)
 	const githubEnded = await endGithubGrants(ctx, userId)
+	// One provider confirmed and one did not: only the other is asked again, or reported.
+	if (apple.revoked !== githubEnded) {
+		const left = apple.revoked ? 'github' : 'apple'
+		const pending = await pendingAccess(db, userId)
+		await keepPendingAccess(db, {
+			userId,
+			pendingAccess: pending.filter(({ provider }) => provider === left),
+		})
+	}
 	const kept = new Set<string>()
 	for (let i = 0; i < ids.length; i += ID_CHUNK) {
 		const rows = await db
