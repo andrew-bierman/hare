@@ -52,6 +52,7 @@ async function destroyInstance(env: Env, name: string): Promise<string[]> {
 	const steps: AgentInstance[] = await instance.endWorkflowRuns()
 	// Listed before the thread that names them goes, so a failure in between cannot lose them.
 	await listForDestruction(createDb(env.DB), steps)
+	await instance.revokeMcpAccess()
 	await instance._cf_scheduleDestroy()
 	return steps.map((step) => step.name)
 }
