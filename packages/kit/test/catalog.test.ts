@@ -827,7 +827,7 @@ describe('AI Gateway custom providers', () => {
 	it('reports a failed gateway catalog request and still returns custom provider models', async () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 		try {
-			const failures: number[] = []
+			const failures: (number | undefined)[] = []
 			const models = await fetchGatewayCatalog({
 				accountId: 'acc-1',
 				apiToken: 'tok-1',
@@ -856,7 +856,67 @@ describe('AI Gateway custom providers', () => {
 			expect(failures).toEqual([404])
 			expect(models.map((m) => m.id)).toEqual(['custom-minimax/abab6.5s-chat'])
 			expect(warn).toHaveBeenCalledWith(
-				expect.stringContaining('catalog request failed with status 404'),
+				expect.stringContaining('public catalog request failed with status 404'),
+			)
+			expect(warn).toHaveBeenCalledWith(
+				expect.stringContaining('keeping stored public gateway models'),
+			)
+		} finally {
+			warn.mockRestore()
+		}
+	})
+
+	it.each([
+		{
+			name: 'rejects',
+			publicList: () => Promise.reject(new Error('network down')),
+		},
+		{
+			name: 'throws',
+			publicList: () => {
+				throw new Error('network down')
+			},
+		},
+		{
+			name: 'returns a non-JSON body',
+			publicList: () => Promise.resolve(new Response('not json', { status: 200 })),
+		},
+	])('treats a public catalog request that $name like a failed status', async ({ publicList }) => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+		try {
+			const onPublicCatalogFailure = vi.fn()
+			const models = await fetchGatewayCatalog({
+				accountId: 'acc-1',
+				apiToken: 'tok-1',
+				gatewayId: 'hare',
+				onPublicCatalogFailure,
+				fetch: (input) => {
+					const url = urlOf(input)
+					if (url.endsWith('/gateways/hare/models')) return publicList()
+					if (url.includes('/custom-providers/costs')) {
+						return json({
+							result: [
+								{
+									account_provider_id: 'prov-1',
+									model: 'abab6.5s-chat',
+									cost_in: 0.0000003,
+									cost_out: 0.0000012,
+								},
+							],
+						})
+					}
+					return json({
+						result: [{ id: 'prov-1', name: 'MiniMax', slug: 'minimax', enable: true }],
+					})
+				},
+			})
+			expect(onPublicCatalogFailure).toHaveBeenCalledTimes(1)
+			expect(onPublicCatalogFailure).toHaveBeenCalledWith()
+			expect(models.map((m) => m.id)).toEqual(['custom-minimax/abab6.5s-chat'])
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('public catalog request failed'))
+			expect(warn).not.toHaveBeenCalledWith(expect.stringContaining(' with status '))
+			expect(warn).toHaveBeenCalledWith(
+				expect.stringContaining('keeping stored public gateway models'),
 			)
 		} finally {
 			warn.mockRestore()
