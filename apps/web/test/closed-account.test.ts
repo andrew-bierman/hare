@@ -61,8 +61,8 @@ describe('an account whose deletion is recorded', () => {
 				{
 					method: 'PUT',
 					headers: {
-						...Object.fromEntries(closing.headers),
-						origin: BASE,
+						cookie: closing.headers.get('cookie') ?? '',
+						origin: `${BASE}`,
 						'content-type': 'application/json',
 					},
 					body: JSON.stringify({ archived }),
