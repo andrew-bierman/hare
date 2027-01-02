@@ -85,3 +85,48 @@ final class AccountUITests: XCTestCase {
 		return alert
 	}
 }
+
+/// Temporary: wide-screen pictures for review. Not for merging.
+final class ArchiveWidePictureUITests: XCTestCase {
+	@MainActor
+	func testWidePictures() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
+		defer { app.terminate() }
+		#if os(macOS)
+			attachScreenshot("mac-home", of: app, in: self)
+			select(sidebarItem("Agents", in: app))
+			XCTAssertTrue(agentRow("Assistant", in: app).waitForExistence(timeout: 10))
+			attachScreenshot("mac-list", of: app, in: self)
+			let more = app.descendants(matching: .any)
+				.matching(NSPredicate(format: "label == %@", "More actions for Assistant")).firstMatch
+			XCTAssertTrue(more.waitForExistence(timeout: 8))
+			more.click()
+			XCTAssertTrue(app.menuItems["Archive agent"].firstMatch.waitForExistence(timeout: 5))
+			let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+			screen.name = "mac-row-menu"
+			screen.lifetime = .keepAlways
+			add(screen)
+			let settings = app.menuItems["Settings"].firstMatch.exists
+				? app.menuItems["Settings"].firstMatch : app.menuItems["Agent Settings"].firstMatch
+			XCTAssertTrue(settings.exists)
+			settings.click()
+			let archive = app.buttons["settingsArchiveAgent"].firstMatch
+			var swipes = 0
+			while !(archive.exists && archive.isHittable) && swipes < 12 {
+				app.scrollViews.allElementsBoundByIndex.last?.scroll(byDeltaX: 0, deltaY: -400)
+				swipes += 1
+			}
+			attachScreenshot("mac-settings", of: app, in: self)
+			XCTAssertTrue(archive.exists)
+		#else
+			attachScreenshot("ipad-home", of: app, in: self)
+			openAgentsTab(in: app)
+			attachScreenshot("ipad-list", of: app, in: self)
+			let more = app.buttons["More actions for Assistant"].firstMatch
+			XCTAssertTrue(more.waitForExistence(timeout: 8))
+			more.tap()
+			XCTAssertTrue(menuItemLabeled("Archive agent", in: app).waitForExistence(timeout: 5))
+			attachScreenshot("ipad-row-menu", of: app, in: self)
+		#endif
+	}
+}
