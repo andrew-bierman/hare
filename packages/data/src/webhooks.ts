@@ -1,9 +1,15 @@
 // Data access helpers for per-agent inbound webhook endpoints and replay protection.
 import { and, eq, lt } from 'drizzle-orm'
 import type { Db } from './index'
-import { agentWebhookEndpoints, webhookDeliveries, type webhookDeliveryStatuses } from './schema'
+import {
+	agentWebhookEndpoints,
+	webhookDeliveries,
+	type webhookDeliveryStatuses,
+	type webhookRejectionReasons,
+} from './schema'
 
 export type WebhookDeliveryStatus = (typeof webhookDeliveryStatuses)[number]
+export type WebhookRejectionReason = (typeof webhookRejectionReasons)[number]
 
 /** Returns the webhook endpoint configured for `agentId`, or null if none exists. */
 export async function getWebhookEndpoint(db: Db, agentId: string) {
@@ -72,16 +78,27 @@ export async function recordWebhookDelivery(
 	return changes === 1
 }
 
-/** Updates an endpoint's last delivery status and timestamp (never modifies the secret). */
+/**
+ * Updates an endpoint's last delivery status and timestamp (never modifies the secret). A rejection also
+ * stores its reason and time, which later deliveries of another status leave in place.
+ */
 export async function updateWebhookEndpointStatus(
 	db: Db,
-	options: { endpointId: string; status: WebhookDeliveryStatus; receivedAt?: Date },
+	options: { endpointId: string; receivedAt?: Date } & (
+		| { status: Exclude<WebhookDeliveryStatus, 'rejected'> }
+		| { status: 'rejected'; reason: WebhookRejectionReason }
+	),
 ) {
+	const receivedAt = options.receivedAt ?? new Date()
 	await db
 		.update(agentWebhookEndpoints)
 		.set({
 			lastStatus: options.status,
-			lastReceivedAt: options.receivedAt ?? new Date(),
+			lastReceivedAt: receivedAt,
+			...(options.status === 'rejected' && {
+				lastRejectedAt: receivedAt,
+				lastRejectionReason: options.reason,
+			}),
 		})
 		.where(eq(agentWebhookEndpoints.id, options.endpointId))
 }

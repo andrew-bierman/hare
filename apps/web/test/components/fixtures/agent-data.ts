@@ -103,6 +103,8 @@ export const webhook = {
 	url: LONG_URL,
 	lastStatus: 'rejected',
 	lastReceivedAt: ISO_DATE,
+	lastRejectedAt: ISO_DATE,
+	lastRejectionReason: 'member_left',
 }
 
 export const agentApi: ApiRoute[] = [

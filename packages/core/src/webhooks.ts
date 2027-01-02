@@ -1,5 +1,5 @@
 // Core operations for managing per-agent Standard Webhooks inbound endpoints.
-import { agents, agentWebhookEndpoints } from '@hare/data/schema'
+import { agents, agentWebhookEndpoints, webhookRejectionReasons } from '@hare/data/schema'
 import { encryptWebhookSecret, generateWebhookSecret, webhookSecretAad } from '@hare/kit'
 import { and, eq } from 'drizzle-orm'
 import * as z from 'zod'
@@ -19,6 +19,9 @@ export const WebhookEndpointOutput = z.object({
 	updatedAt: z.string().nullable(),
 	lastReceivedAt: z.string().nullable(),
 	lastStatus: WebhookDeliveryStatusSchema.nullable(),
+	/** When and why a delivery was last rejected; later accepted deliveries keep both. */
+	lastRejectedAt: z.string().nullable(),
+	lastRejectionReason: z.enum(webhookRejectionReasons).nullable(),
 })
 
 export const WebhookEndpointCreatedOutput = WebhookEndpointOutput.extend({
@@ -84,6 +87,8 @@ function toOutput(
 			updatedAt: null,
 			lastReceivedAt: null,
 			lastStatus: null,
+			lastRejectedAt: null,
+			lastRejectionReason: null,
 		}
 	}
 	return {
@@ -96,6 +101,8 @@ function toOutput(
 		updatedAt: row.updatedAt.toISOString(),
 		lastReceivedAt: row.lastReceivedAt ? row.lastReceivedAt.toISOString() : null,
 		lastStatus: row.lastStatus ?? null,
+		lastRejectedAt: row.lastRejectedAt?.toISOString() ?? null,
+		lastRejectionReason: row.lastRejectionReason,
 	}
 }
 

@@ -12,6 +12,9 @@ public struct AgentWebhook: Codable, Hashable, Sendable {
 	public let updatedAt: String?
 	public let lastReceivedAt: String?
 	public let lastStatus: WebhookDelivery?
+	/// The latest rejection, kept after later accepted deliveries.
+	public let lastRejectedAt: String?
+	public let lastRejectionReason: WebhookRejection?
 
 	public init(
 		configured: Bool = false,
@@ -22,7 +25,9 @@ public struct AgentWebhook: Codable, Hashable, Sendable {
 		createdAt: String? = nil,
 		updatedAt: String? = nil,
 		lastReceivedAt: String? = nil,
-		lastStatus: WebhookDelivery? = nil
+		lastStatus: WebhookDelivery? = nil,
+		lastRejectedAt: String? = nil,
+		lastRejectionReason: WebhookRejection? = nil
 	) {
 		self.configured = configured
 		self.endpointId = endpointId
@@ -33,6 +38,8 @@ public struct AgentWebhook: Codable, Hashable, Sendable {
 		self.updatedAt = updatedAt
 		self.lastReceivedAt = lastReceivedAt
 		self.lastStatus = lastStatus
+		self.lastRejectedAt = lastRejectedAt
+		self.lastRejectionReason = lastRejectionReason
 	}
 
 	/// The state `GET .../webhook` returns before an endpoint has been created.
@@ -49,7 +56,9 @@ public struct AgentWebhook: Codable, Hashable, Sendable {
 			createdAt: createdAt,
 			updatedAt: updatedAt,
 			lastReceivedAt: lastReceivedAt,
-			lastStatus: lastStatus
+			lastStatus: lastStatus,
+			lastRejectedAt: lastRejectedAt,
+			lastRejectionReason: lastRejectionReason
 		)
 	}
 }
@@ -66,6 +75,9 @@ public struct AgentWebhookCreated: Codable, Hashable, Sendable {
 	public let updatedAt: String?
 	public let lastReceivedAt: String?
 	public let lastStatus: WebhookDelivery?
+	/// The latest rejection, kept after later accepted deliveries.
+	public let lastRejectedAt: String?
+	public let lastRejectionReason: WebhookRejection?
 	public let secret: String
 
 	public init(
@@ -78,6 +90,8 @@ public struct AgentWebhookCreated: Codable, Hashable, Sendable {
 		updatedAt: String? = nil,
 		lastReceivedAt: String? = nil,
 		lastStatus: WebhookDelivery? = nil,
+		lastRejectedAt: String? = nil,
+		lastRejectionReason: WebhookRejection? = nil,
 		secret: String
 	) {
 		self.configured = configured
@@ -89,6 +103,8 @@ public struct AgentWebhookCreated: Codable, Hashable, Sendable {
 		self.updatedAt = updatedAt
 		self.lastReceivedAt = lastReceivedAt
 		self.lastStatus = lastStatus
+		self.lastRejectedAt = lastRejectedAt
+		self.lastRejectionReason = lastRejectionReason
 		self.secret = secret
 	}
 
@@ -102,6 +118,8 @@ public struct AgentWebhookCreated: Codable, Hashable, Sendable {
 		updatedAt = endpoint.updatedAt
 		lastReceivedAt = endpoint.lastReceivedAt
 		lastStatus = endpoint.lastStatus
+		lastRejectedAt = endpoint.lastRejectedAt
+		lastRejectionReason = endpoint.lastRejectionReason
 		self.secret = secret
 	}
 
@@ -116,7 +134,9 @@ public struct AgentWebhookCreated: Codable, Hashable, Sendable {
 			createdAt: createdAt,
 			updatedAt: updatedAt,
 			lastReceivedAt: lastReceivedAt,
-			lastStatus: lastStatus
+			lastStatus: lastStatus,
+			lastRejectedAt: lastRejectedAt,
+			lastRejectionReason: lastRejectionReason
 		)
 	}
 

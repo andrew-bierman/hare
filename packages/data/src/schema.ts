@@ -301,6 +301,17 @@ export const accountDeletions = sqliteTable('account_deletions', {
 
 export const webhookDeliveryStatuses = ['accepted', 'duplicate', 'rejected'] as const
 
+/** Why a delivery was rejected: a failed check of `verifyStandardWebhook`, or a target member who left. */
+export const webhookRejectionReasons = [
+	'missing_headers',
+	'invalid_timestamp',
+	'timestamp_out_of_window',
+	'no_v1_signature',
+	'invalid_secret',
+	'signature_mismatch',
+	'member_left',
+] as const
+
 /**
  * Per-agent inbound webhook endpoint (Standard Webhooks). Secret is AES-256-GCM encrypted under `WEBHOOK_KEK`
  * with AAD `{organizationId}:{agentId}:{id}`; plaintext is never stored or logged and is returned once on creation/rotation.
@@ -326,6 +337,9 @@ export const agentWebhookEndpoints = sqliteTable(
 		updatedAt: updatedAt(),
 		lastReceivedAt: integer('last_received_at', { mode: 'timestamp_ms' }),
 		lastStatus: text('last_status', { enum: webhookDeliveryStatuses }),
+		/** The latest rejection; later accepted deliveries keep it. */
+		lastRejectedAt: integer('last_rejected_at', { mode: 'timestamp_ms' }),
+		lastRejectionReason: text('last_rejection_reason', { enum: webhookRejectionReasons }),
 	},
 	(t) => [
 		uniqueIndex('agent_webhook_endpoints_agent_id_uidx').on(t.agentId),

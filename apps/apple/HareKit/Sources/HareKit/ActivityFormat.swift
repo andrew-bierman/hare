@@ -79,7 +79,15 @@ public enum ActivityFormat {
 			trigger.kind.label, trigger.isOff ? "Off" : nil,
 			trigger.runs == 0 ? "No runs" : count(trigger.runs, "run", locale: locale),
 			failed(trigger.failed, locale: locale), trigger.lastDelivery?.label,
+			rejection(trigger, locale: locale),
 		])
+	}
+
+	/// "Last rejected Dec 25, 3:04 PM: signature did not match", or nil when no delivery was rejected.
+	private static func rejection(_ trigger: Activity.Trigger, locale: Locale) -> String? {
+		guard let date = trigger.lastRejectedDate, let reason = trigger.lastRejectionReason else { return nil }
+		let style = Date.FormatStyle(locale: locale).month(.abbreviated).day().hour().minute()
+		return "Last rejected \(date.formatted(style)): \(reason.label)"
 	}
 
 	/// The calendar day of a `YYYY-MM-DD` key, at noon so no timezone or DST change moves it to a neighbour.
@@ -203,6 +211,22 @@ extension RunStatus {
 		case .aborted: "stop.circle"
 		case .interrupted: "exclamationmark.triangle"
 		case .unknown: "questionmark.circle"
+		}
+	}
+}
+
+extension WebhookRejection {
+	/// Reads after "Last rejected …: ".
+	public var label: String {
+		switch self {
+		case .missingHeaders: "missing signature headers"
+		case .invalidTimestamp: "invalid timestamp"
+		case .timestampOutOfWindow: "timestamp too old or too new"
+		case .noV1Signature: "no v1 signature"
+		case .invalidSecret: "unusable signing secret"
+		case .signatureMismatch: "signature did not match"
+		case .memberLeft: "its member left the organization"
+		case .unknown(let value): value
 		}
 	}
 }

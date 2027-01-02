@@ -106,6 +106,12 @@ struct ActivityFormatTests {
 		#expect(off.isOff)
 		#expect(off.lastRunDate == nil)
 		#expect(ActivityFormat.detail(off, locale: us) == "Webhook · Off · No runs · Last delivery rejected")
+		let recovered = Activity.Trigger(
+			agentId: "a", agentName: "n", kind: .webhook, runs: 1, failed: 0, lastRunAt: 1, enabled: true,
+			lastDelivery: .accepted, lastRejectedAt: 1_798_200_000_000, lastRejectionReason: .signatureMismatch)
+		let detail = ActivityFormat.detail(recovered, locale: us)
+		#expect(detail.hasPrefix("Webhook · 1 run · Last delivery accepted · Last rejected Dec "))
+		#expect(detail.hasSuffix(": signature did not match"))
 		// A schedule has no on or off to report.
 		let schedule = Activity.Trigger(agentId: "a", agentName: "n", kind: .schedule, runs: 7, failed: 0, lastRunAt: 1)
 		#expect(!schedule.isOff)

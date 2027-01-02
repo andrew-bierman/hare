@@ -91,7 +91,7 @@ struct ContractTests {
 			triggers: [
 				.init(
 					agentId: "a", agentName: "n", kind: .webhook, runs: 1, failed: 0, lastRunAt: 1, enabled: true,
-					lastDelivery: .duplicate),
+					lastDelivery: .duplicate, lastRejectedAt: 1, lastRejectionReason: .signatureMismatch),
 			],
 			daily: [.init(date: "2026-12-25", runs: 1, failed: 0, tokens: 3)]
 		))
@@ -117,6 +117,10 @@ struct ContractTests {
 		for value in try values("triggers", "lastDelivery") {
 			if case .unknown = WebhookDelivery(rawValue: value) { Issue.record("delivery \(value)") }
 			#expect(WebhookDelivery(rawValue: value).rawValue == value)
+		}
+		for value in try values("triggers", "lastRejectionReason") {
+			if case .unknown = WebhookRejection(rawValue: value) { Issue.record("rejection \(value)") }
+			#expect(WebhookRejection(rawValue: value).rawValue == value)
 		}
 	}
 
