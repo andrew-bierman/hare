@@ -1,6 +1,8 @@
-// Turn refusals from the ledger gate. No imports: the web chat reads these to show the real reason.
+// Turn refusals from the ledger gate. The web chat reads these to show the real reason.
+import { ACCOUNT_CLOSING_MESSAGE } from '@hare/kit/browser'
+
 export type RefusalCode =
-	'org_suspended' | 'agent_suspended' | 'no_balance' | 'org_cap' | 'agent_cap'
+	'account_closing' | 'org_suspended' | 'agent_suspended' | 'no_balance' | 'org_cap' | 'agent_cap'
 
 export interface Refusal {
 	code: RefusalCode
@@ -9,6 +11,7 @@ export interface Refusal {
 }
 
 export const REFUSALS: Record<RefusalCode, string> = {
+	account_closing: ACCOUNT_CLOSING_MESSAGE,
 	org_suspended: 'This organization is suspended.',
 	agent_suspended: 'This agent is paused.',
 	no_balance: 'Out of credits: add credits to keep chatting.',

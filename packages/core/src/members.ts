@@ -1,7 +1,7 @@
 // Org members and invite-by-link operations over @hare/data (no Better Auth dependency).
 // Invite links are not tied to an email address, so createInviteLink stores a synthetic placeholder
 // email and acceptInvite claims the invitation and inserts the member row in one transaction.
-import { type Db, listMemberThreads } from '@hare/data'
+import { type Db, isEmailClosing, listMemberThreads } from '@hare/data'
 import { invitation, member, organization, user } from '@hare/data/auth-schema'
 import { and, asc, desc, eq, exists, gt, inArray, like, ne, notExists, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
@@ -252,6 +252,8 @@ export const inviteByEmailOp = defineOperation({
 				'This server cannot send email. Create an invite link instead.',
 			)
 		const email = input.email.trim().toLowerCase()
+		if (await isEmailClosing(ctx.db, email))
+			throw new OperationError('CONFLICT', 'This email cannot be invited right now.')
 		const now = new Date()
 		const [[details], [alreadyMember], [pending]] = await Promise.all([
 			ctx.db

@@ -34,6 +34,7 @@ import {
 	loadSubAgentSummaries,
 	type Meter,
 	markupBps,
+	isAccountClosing,
 	memberRoleForOrg,
 	offeredModels,
 	getOrgProviderKeyForRequest,
@@ -83,6 +84,7 @@ import {
 } from '@hare/definition'
 import { connectInstanceName } from '@hare/data/connect'
 import {
+	ACCOUNT_CLOSING_MESSAGE,
 	API_CHANNEL,
 	answeringModel,
 	applySessionCompaction,
@@ -238,6 +240,7 @@ import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { GPT_LIVE_DELEGATION_INSTRUCTIONS, GptLiveSession, type LiveCall } from './gptlive-session'
 import { kitesurfTool } from './kitesurf'
 import { HareMcpSecretStateStore, mcpToolRefusalReason, redactMcpSecrets } from './mcp'
+import { revokeMcpGrants } from './mcp-revoke'
 import {
 	DELEGATE_TOOL_NAME,
 	type LiveSocketConnect,
@@ -254,7 +257,13 @@ import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { canStreamSpeech, streamWorkersAiSpeech } from './streaming-tts'
 import { warnIfSlow } from './voice-timing'
 import { ToolCallLedger } from './tool-call-ledger'
-import { type McpOwner, type McpToolDescriptor, mcpToolKey, proxiedMcpTools } from './subagent-mcp'
+import {
+	callOnOwner,
+	type McpOwner,
+	type McpToolDescriptor,
+	mcpToolKey,
+	proxiedMcpTools,
+} from './subagent-mcp'
 import {
 	type ApprovalNeeded,
 	MemberWorkflowRuns,
@@ -406,11 +415,15 @@ function refusedInput(failure: unknown) {
 
 /** What an in-flight MCP call may do when its server asks for input. */
 interface McpCallContext {
+	/** Names the call's prompts, so ending it leaves other calls' alone. */
+	id: string
 	orgId: string
 	/** Live chat instance that may show the prompt; null when nobody can answer. */
 	promptTo: string | null
 	/** Set once the server asks for input during a call that cannot prompt. */
 	refused?: boolean
+	/** Over, answered or stopped: anything its server still asks is cancelled. */
+	ended?: boolean
 }
 
 /** The live chat another member instance asks to show a proxied call's prompt. */
@@ -419,8 +432,9 @@ interface McpPromptChat {
 		orgId: string,
 		serverId: string,
 		request: ElicitationRequest,
+		callId: string,
 	): Promise<ElicitationReply>
-	cancelProxiedElicitation(orgId: string, serverId: string): Promise<void>
+	cancelProxiedElicitation(orgId: string, callId: string): Promise<void>
 }
 
 /** What a failed MCP tool call said. */
@@ -741,6 +755,8 @@ export class HareChat extends VoiceThink<Env> {
 	#elicitationModes = new Map<string, McpElicitationMode>()
 	/** Where an in-flight proxied MCP call may show a prompt, while its connection's handler runs. */
 	readonly #mcpCall = new AsyncLocalStorage<McpCallContext>()
+	/** Ends the proxied calls running here for another instance, by the id their caller gave them. */
+	readonly #proxiedCalls = new Map<string, AbortController>()
 	/** Calls in flight per server, for server requests that arrive outside a call's async context (SSE). */
 	readonly #activeMcpCalls = new Map<string, Set<McpCallContext>>()
 	#elicitations = new ElicitationBroker({
@@ -1020,12 +1036,14 @@ export class HareChat extends VoiceThink<Env> {
 		const { id, fallbackId } = def.model
 		const wantSubAgents = !identity.parentAgentId && def.subAgents.agents.length > 0
 		// Run membership check, model catalog lookup, and sub-agent summary lookup concurrently.
-		const [role, catalog, summaries] = await Promise.all([
+		const [role, closing, catalog, summaries] = await Promise.all([
 			// An open socket, a schedule, a reminder or a webhook outlives the membership it was started under.
 			memberRoleForOrg(db, {
 				organizationId: row.organizationId,
 				userId: identity.userId,
 			}),
+			// Until the deletion job takes them out of a shared organization, the member is still in it.
+			isAccountClosing(db, identity.userId),
 			catalogEfforts(db, [id, fallbackId]),
 			wantSubAgents
 				? loadSubAgentSummaries(
@@ -1036,6 +1054,7 @@ export class HareChat extends VoiceThink<Env> {
 		])
 		if (role === null)
 			throw new AgentUnavailableError('Not a member of this organization.', 'FORBIDDEN')
+		if (closing) throw new AgentUnavailableError(ACCOUNT_CLOSING_MESSAGE, 'FORBIDDEN')
 		const primaryEffort = effectiveEffort(
 			{ model: { id, reasoningEffort: def.model.reasoningEffort } },
 			catalog,
@@ -2822,18 +2841,26 @@ export class HareChat extends VoiceThink<Env> {
 			(kind: 'form' | 'url') =>
 			async (request: { params: unknown }, serverId: string, signal?: AbortSignal) => {
 				const call = this.#mcpCall.getStore() ?? this.#activeMcpCall(serverId)
-				if (call?.promptTo === null) {
+				// Nobody waits on a request whose call is over: a server may ask after being told to stop.
+				if (!call || call.ended) return { action: 'cancel' as const }
+				if (call.promptTo === null) {
 					call.refused = true
 					return { action: 'decline' as const }
 				}
 				const mode = this.#elicitationModes.get(serverId) ?? 'off'
 				const parsed = elicitationAllows(mode, kind) ? parseElicitation(request.params) : null
 				if (!parsed) return { action: 'decline' as const }
-				if (call?.promptTo && call.promptTo !== this.name) {
+				if (call.promptTo !== this.name) {
 					const chat = await this.#memberChat(call.promptTo)
-					return chat.askProxiedElicitation(call.orgId, serverId, parsed)
+					if (call.ended) return { action: 'cancel' as const }
+					return chat.askProxiedElicitation(call.orgId, serverId, parsed, call.id)
 				}
-				return this.#elicitations.ask({ server: serverId, request: parsed, signal })
+				return this.#elicitations.ask({
+					server: serverId,
+					request: parsed,
+					signal,
+					owner: call.id,
+				})
 			}
 		this.mcp.configureElicitationHandlers({ form: handler('form'), url: handler('url') })
 	}
@@ -2867,16 +2894,21 @@ export class HareChat extends VoiceThink<Env> {
 		signal?: AbortSignal
 		context?: McpCallContext
 	}) {
-		const call: McpCallContext = context ?? { orgId: '', promptTo: this.name }
+		const call: McpCallContext = context ?? {
+			id: crypto.randomUUID(),
+			orgId: '',
+			promptTo: this.name,
+		}
 		const active = this.#activeMcpCalls.get(serverId) ?? new Set<McpCallContext>()
 		if (!this.#activeMcpCalls.has(serverId)) this.#activeMcpCalls.set(serverId, active)
 		active.add(call)
 		return this.#mcpCall.run(call, async () => {
 			const cancel = () => {
-				this.#elicitations.cancel(serverId)
-				if (!call.promptTo || call.promptTo === this.name) return
+				call.ended = true
+				if (!call.promptTo) return
+				if (call.promptTo === this.name) return this.#elicitations.cancel(call.id)
 				void this.#memberChat(call.promptTo)
-					.then((chat) => chat.cancelProxiedElicitation(call.orgId, serverId))
+					.then((chat) => chat.cancelProxiedElicitation(call.orgId, call.id))
 					.catch((error: unknown) => console.warn('Cancelling a proxied MCP prompt failed', error))
 			}
 			signal?.addEventListener('abort', cancel)
@@ -2896,6 +2928,7 @@ export class HareChat extends VoiceThink<Env> {
 				throw error
 			} finally {
 				signal?.removeEventListener('abort', cancel)
+				call.ended = true
 				active.delete(call)
 				if (active.size === 0) this.#activeMcpCalls.delete(serverId)
 			}
@@ -3113,9 +3146,25 @@ export class HareChat extends VoiceThink<Env> {
 		)
 	}
 
-	/** This instance's MCP tools; a proxied turn's come from the member instance that owns them. */
+	/**
+	 * This instance's MCP tools, as both the model and its code call them. A proxied turn's come from the
+	 * member instance that owns them.
+	 */
 	#mcpToolSet(): ToolSet {
-		return this.#proxiesMcp() ? this.#proxiedMcp.tools : this.mcp.getAITools()
+		// The owning instance handles prompts for the calls proxied to it.
+		if (this.#proxiesMcp()) return this.#proxiedMcp.tools
+		const tools: ToolSet = { ...this.mcp.getAITools() }
+		for (const { serverId, name: tool } of this.mcp.listTools()) {
+			const key = mcpToolKey({ serverId, name: tool })
+			const found = tools[key]
+			if (!found || (this.#elicitationModes.get(serverId) ?? 'off') === 'off') continue
+			tools[key] = {
+				...found,
+				execute: (input: unknown, options: { abortSignal?: AbortSignal }) =>
+					this.#callElicitingTool({ serverId, tool, input, signal: options.abortSignal }),
+			}
+		}
+		return tools
 	}
 
 	#mcpEntries(): Array<{ serverId: string; name: string; annotations?: McpToolAnnotations }> {
@@ -3159,7 +3208,8 @@ export class HareChat extends VoiceThink<Env> {
 			const promptTo = this.#promptChat()
 			const tools = proxiedMcpTools({
 				descriptors,
-				call: (input) => client.callMcpTool(owner.orgId, { ...input, promptTo }),
+				call: (input, signal) =>
+					callOnOwner({ owner: client, orgId: owner.orgId, input: { ...input, promptTo }, signal }),
 			})
 			this.#proxiedMcp = { descriptors, tools }
 		} catch (error) {
@@ -3228,28 +3278,47 @@ export class HareChat extends VoiceThink<Env> {
 			name,
 			args,
 			promptTo,
+			callId = crypto.randomUUID(),
 		}: {
 			serverId: string
 			name: string
 			args: Record<string, unknown>
 			promptTo?: string | null
+			callId?: string
 		},
 	) {
-		const { def } = await this.#loadForFacet(orgId)
-		const server = def.mcp.servers.find((s) => s.name === serverId)
-		if (!server || server.approval === 'never' || this.#mcpProblem(server.url))
-			throw new Error(`MCP server ${serverId} is not available`)
-		if (server.elicitation !== 'off') {
-			return this.#callElicitingTool({
-				serverId,
-				tool: name,
-				input: args,
-				context: { orgId, promptTo: promptTo === undefined ? this.name : promptTo },
-			})
+		// Registered before anything is awaited, so a cancel sent after this call finds it.
+		const stop = new AbortController()
+		this.#proxiedCalls.set(callId, stop)
+		try {
+			const { def } = await this.#loadForFacet(orgId)
+			const server = def.mcp.servers.find((s) => s.name === serverId)
+			if (!server || server.approval === 'never' || this.#mcpProblem(server.url))
+				throw new Error(`MCP server ${serverId} is not available`)
+			stop.signal.throwIfAborted()
+			if (server.elicitation !== 'off') {
+				return await this.#callElicitingTool({
+					serverId,
+					tool: name,
+					input: args,
+					signal: stop.signal,
+					context: { id: callId, orgId, promptTo: promptTo === undefined ? this.name : promptTo },
+				})
+			}
+			const result = await this.mcp.callTool(
+				{ serverId, name, arguments: args },
+				{ signal: stop.signal },
+			)
+			if (result.isError) throw new Error(toolErrorText(result))
+			return result
+		} finally {
+			this.#proxiedCalls.delete(callId)
 		}
-		const result = await this.mcp.callTool({ serverId, name, arguments: args })
-		if (result.isError) throw new Error(toolErrorText(result))
-		return result
+	}
+
+	/** For a caller whose turn was stopped, over Durable Object RPC only: ends its call running here. */
+	async cancelMcpTool(callId: string): Promise<void> {
+		this.#proxiedCalls.get(callId)?.abort()
 	}
 
 	/** Another member instance's live chat, to show or cancel a proxied call's prompt. */
@@ -3266,17 +3335,18 @@ export class HareChat extends VoiceThink<Env> {
 		orgId: string,
 		serverId: string,
 		request: ElicitationRequest,
+		callId: string,
 	): Promise<ElicitationReply> {
 		const { row } = await this.#load()
 		if (row.organizationId !== orgId) throw new Error('Agent not found')
-		return this.#elicitations.ask({ server: serverId, request })
+		return this.#elicitations.ask({ server: serverId, request, owner: callId })
 	}
 
 	/** For a proxied call that ended: clears its prompt here, as the calling instance's cancel would. */
-	async cancelProxiedElicitation(orgId: string, serverId: string): Promise<void> {
+	async cancelProxiedElicitation(orgId: string, callId: string): Promise<void> {
 		const { row } = await this.#load()
 		if (row.organizationId !== orgId) throw new Error('Agent not found')
-		this.#elicitations.cancel(serverId)
+		this.#elicitations.cancel(callId)
 	}
 
 	/**
@@ -3468,26 +3538,13 @@ export class HareChat extends VoiceThink<Env> {
 		const own = this.#definitionTools(def)
 		// Read after reconciling, so a server the definition dropped offers nothing this turn.
 		const mcp: ToolSet = { ...this.#mcpToolSet() }
-		const mcpMeta = new Map<
-			string,
-			{ serverId: string; tool: string; annotations?: McpToolAnnotations }
-		>()
+		const mcpMeta = new Map<string, { serverId: string; annotations?: McpToolAnnotations }>()
 		for (const entry of this.#mcpEntries()) {
 			const key = mcpToolKey(entry)
 			mcpMeta.set(key, {
 				serverId: entry.serverId,
-				tool: entry.name,
 				annotations: entry.annotations,
 			})
-		}
-		for (const [name, meta] of mcpMeta) {
-			const found = mcp[name]
-			if (!found || (this.#elicitationModes.get(meta.serverId) ?? 'off') === 'off') continue
-			mcp[name] = {
-				...found,
-				execute: (input: unknown, options: { abortSignal?: AbortSignal }) =>
-					this.#callElicitingTool({ ...meta, input, signal: options.abortSignal }),
-			}
 		}
 		const all: ToolSet = { ...ctx.tools, ...mcp, ...own }
 		const enabledMap: Record<string, boolean> = {
@@ -3656,7 +3713,9 @@ export class HareChat extends VoiceThink<Env> {
 								toolCallId: options?.toolCallId ?? '',
 								serverId: null,
 								turnId: this.activeTurn?.requestId ?? null,
-								run: () => codeExecute(asyncDecision.cleanInput, options),
+								// Its own signal: the turn's aborts when the reply ends, which this run outlives.
+								run: (signal) =>
+									codeExecute(asyncDecision.cleanInput, { ...options, abortSignal: signal }),
 							})
 						}
 						return codeExecute(asyncDecision.cleanInput, options)
@@ -5811,6 +5870,11 @@ export class HareChat extends VoiceThink<Env> {
 
 	async cancelWorkflowRun(runId: string) {
 		return this.#workflowRuns.cancel(runId)
+	}
+
+	/** Before this instance is destroyed, and its MCP tokens with it. */
+	async revokeMcpAccess() {
+		await revokeMcpGrants(this.ctx.storage, this.name, this.mcp.listServers())
 	}
 
 	/** Before this instance is destroyed: see `MemberWorkflowRuns.endAll`. */

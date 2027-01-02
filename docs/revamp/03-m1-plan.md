@@ -104,14 +104,15 @@ No conversations table: DO names are deterministic (`{agentId}.{userId}`).
    the PR.
 2. CI runs `db:check` (generated SQL matches the schema, no data statements) and `db:sql-ratchet` (no raw SQL
    outside allowed files). Both are adapted from openmemory.
-3. Applying migrations to remote D1 is manual: `.github/workflows/db-migrate.yml` (`workflow_dispatch`, already
-   manual since #342) keeps targeting `hare-db` and the new `migrations_dir`. Before it applies, it verifies a D1 Time Travel recovery point, as
-   openmemory's `apply-d1-migrations-remote.sh` does. The script refuses to run outside Actions without a
-   break-glass variable.
+3. Applying migrations to remote D1 is automatic on merge: `.github/workflows/db-migrate.yml` runs on every push
+   to `main` that changes `packages/data/migrations/**` (it can also be dispatched by hand). It targets
+   `hare-db`, and before it applies it verifies a D1 Time Travel recovery point, as openmemory's
+   `apply-d1-migrations-remote.sh` does. The script refuses to run outside Actions without a break-glass
+   variable. So merging a PR with a migration is what runs it on production.
 4. **Deploy gate.** Each Workers Builds deploy command first runs `scripts/check-pending-migrations.sh` (`wrangler
-   d1 migrations list hare-db --remote`). If any migration is unapplied, the deploy fails. Andrew dispatches the
-   migrate workflow, then retries the build. Code never runs against a schema that hasn't been migrated, and
-   nothing migrates by itself.
+   d1 migrations list hare-db --remote`). If any migration is unapplied, the deploy fails: a build that starts
+   before the migrate workflow has finished is retried afterwards. Code never runs against a schema that hasn't
+   been migrated.
 
 ## 3. Agent definition v1 (`@hare/definition`)
 

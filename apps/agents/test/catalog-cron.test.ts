@@ -116,6 +116,55 @@ it('keeps stored gateway models and stores custom provider models when the publi
 	}
 })
 
+it.each([
+	{ failing: '/gateways/hare/models', kept: ['anthropic/stored-public'] },
+	{ failing: '/custom-providers?', kept: ['custom-minimax/removed'] },
+	{ failing: '/custom-providers/costs?', kept: ['custom-minimax/removed'] },
+])(
+	'removes only the stored models of the listings that succeed when $failing fails',
+	async (row) => {
+		const scheduledTime = Date.now()
+		const stored = ['anthropic/stored-public', 'custom-minimax/removed']
+		await env.DB.batch(
+			stored.map((id) =>
+				env.DB.prepare(
+					'insert or replace into model_catalog (id, kind, source, label, fetched_at) values (?, ?, ?, ?, ?)',
+				).bind(id, 'chat', 'gateway', 'stored', scheduledTime - 60_000),
+			),
+		)
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+		const fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockImplementation(async (input) =>
+				new Request(input).url.includes(row.failing)
+					? Response.json({ success: false }, { status: 404 })
+					: Response.json({ success: true, result: [] }),
+			)
+		try {
+			const worker = new HareAgents(createExecutionContext(), {
+				...env,
+				AI: {
+					models: async ({ task }: { task?: string } = {}) =>
+						(models as Array<{ task?: { name?: string } }>).filter((m) => m.task?.name === task),
+				},
+				AI_GATEWAY_ID: 'hare',
+				CF_ACCOUNT_ID: 'account',
+				CF_ANALYTICS_TOKEN: 'token',
+			} as never)
+			await worker.scheduled(
+				createScheduledController({ scheduledTime: new Date(scheduledTime), cron: '0 */6 * * *' }),
+			)
+			const rows = await env.DB.prepare('select id from model_catalog where id in (?, ?)')
+				.bind(...stored)
+				.all<{ id: string }>()
+			expect(rows.results.map((r) => r.id)).toEqual(row.kept)
+		} finally {
+			fetchSpy.mockRestore()
+			warn.mockRestore()
+		}
+	},
+)
+
 it('should fetch Workers AI and AI Gateway catalogs concurrently on scheduled refresh', async () => {
 	const scheduledTime = Date.now()
 	let workersStarted!: () => void

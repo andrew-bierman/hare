@@ -5,7 +5,8 @@ on:
     branches: [main, master]
   # Every base, so each PR in a stack is checked and not only the one that targets main.
   pull_request:
-  # PRs skip the macOS jobs, and web E2E unless they change it. Run this workflow by hand to test a branch with both.
+  # PRs skip the macOS jobs, and web E2E unless they change it or come from a factory/ branch. Run this workflow by
+  # hand to test a branch with both.
   workflow_dispatch:
 
 concurrency:
@@ -53,6 +54,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_AFTER: ${{ github.sha }}
         run: |
@@ -117,8 +119,10 @@ jobs:
             fi
           fi
 
-          # After a merge, or by hand, web changes always get E2E. A pull request gets it only when it changes E2E.
-          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+          # Web changes always get E2E after a merge, by hand, and on the factory's own branches: its machine is too
+          # slow to run it there. Any other pull request, a fork's included, gets it only when it changes E2E.
+          if [[ "$EVENT_NAME" != "pull_request" ]] \
+            || [[ "$PR_HEAD_REPO" == "$GITHUB_REPOSITORY" && "$GITHUB_HEAD_REF" == factory/* ]]; then
             e2e=$web
           fi
 

@@ -11,11 +11,19 @@ import {
 	type ModelKind,
 	offeredModels,
 	retryTransient,
+	lookingForDeletion,
 } from '@hare/data'
 import { member, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
+import { accountDeletions } from '@hare/data/schema'
 import { type CatalogModel, PUBLISHED_SCHEMAS } from '@hare/definition'
-import { enforceRateLimit, type HareMode, type ModelSearch, type RateLimitEnv } from '@hare/kit'
+import {
+	ACCOUNT_CLOSING_MESSAGE,
+	enforceRateLimit,
+	type HareMode,
+	type ModelSearch,
+	type RateLimitEnv,
+} from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, eq } from 'drizzle-orm'
 import { createLocalJWKSet, errors, jwtVerify } from 'jose'
@@ -164,11 +172,25 @@ async function verifyNativeBearerSubject(ctx: ApiCtx & { request: Request }): Pr
 /** The bearer's user, or 401 for a missing, malformed, expired, foreign or banned-user token. */
 export async function requireBearer(ctx: ApiCtx & { request: Request }) {
 	const userId = await verifyNativeBearerSubject(ctx)
-	const [row] = await retryTransient(() =>
-		ctx.db.select().from(user).where(eq(user.id, userId)).limit(1),
+	const [row] = await lookingForDeletion(
+		() =>
+			retryTransient(() =>
+				ctx.db
+					.select({ user, closing: accountDeletions.userId })
+					.from(user)
+					.leftJoin(accountDeletions, eq(accountDeletions.userId, user.id))
+					.where(eq(user.id, userId))
+					.limit(1),
+			),
+		async () =>
+			(await ctx.db.select().from(user).where(eq(user.id, userId)).limit(1)).map((found) => ({
+				user: found,
+				closing: null,
+			})),
 	)
-	if (!row || row.banned) throw unauthorized('The access token is invalid or expired.')
-	return row
+	if (row?.closing) throw unauthorized(ACCOUNT_CLOSING_MESSAGE)
+	if (!row || row.user.banned) throw unauthorized('The access token is invalid or expired.')
+	return row.user
 }
 
 /** The bearer's membership in `orgId`, or 403 (single `user LEFT JOIN member` D1 query). */
@@ -176,14 +198,29 @@ async function requireApiMember(
 	ctx: ApiCtx & { request: Request; orgId: string; roles?: OrgRole[] },
 ) {
 	const userId = await verifyNativeBearerSubject(ctx)
-	const [row] = await retryTransient(() =>
-		ctx.db
-			.select({ user, role: member.role })
-			.from(user)
-			.leftJoin(member, and(eq(member.userId, user.id), eq(member.organizationId, ctx.orgId)))
-			.where(eq(user.id, userId))
-			.limit(1),
+	const membership = and(eq(member.userId, user.id), eq(member.organizationId, ctx.orgId))
+	const [row] = await lookingForDeletion(
+		() =>
+			retryTransient(() =>
+				ctx.db
+					.select({ user, role: member.role, closing: accountDeletions.userId })
+					.from(user)
+					.leftJoin(member, membership)
+					.leftJoin(accountDeletions, eq(accountDeletions.userId, user.id))
+					.where(eq(user.id, userId))
+					.limit(1),
+			),
+		async () =>
+			(
+				await ctx.db
+					.select({ user, role: member.role })
+					.from(user)
+					.leftJoin(member, membership)
+					.where(eq(user.id, userId))
+					.limit(1)
+			).map((found) => ({ ...found, closing: null })),
 	)
+	if (row?.closing) throw unauthorized(ACCOUNT_CLOSING_MESSAGE)
 	if (!row || row.user.banned) throw unauthorized('The access token is invalid or expired.')
 	if (!row.role) throw new APIError('FORBIDDEN', { message: 'Not a member of this organization.' })
 	const role = row.role as OrgRole

@@ -9,6 +9,7 @@ const handle = async ({ request }: { request: Request }) => {
 	return handleAuthRequest({
 		invitationId: getCookie(INVITE_COOKIE) || undefined,
 		handler: () => getAuth().handler(request),
+		navigation: request.method === 'GET' ? request : undefined,
 	})
 }
 

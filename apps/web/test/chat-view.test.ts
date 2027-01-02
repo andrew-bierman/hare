@@ -1,3 +1,4 @@
+import { REFUSALS } from '@hare/data/refusals'
 import type { UIMessage } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -75,6 +76,7 @@ describe('chat view', () => {
 		expect(chatErrorKind('429 Too Many Requests')).toBe('rate-limit')
 		expect(chatErrorKind('502 Bad Gateway from AI Gateway')).toBe('provider')
 		expect(chatErrorKind('Out of credits: add credits to keep chatting.')).toBe('refusal')
+		expect(chatErrorText(REFUSALS.account_closing)).toBe(REFUSALS.account_closing)
 		expect(chatErrorKind('unexpected internal bug')).toBe('unknown')
 	})
 
