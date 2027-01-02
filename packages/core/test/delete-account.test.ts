@@ -5,6 +5,7 @@ import {
 	completeAccountDeletion,
 	createDb,
 	evaluateSpendGate,
+	isAccountClosing,
 	MAX_DELETION_ATTEMPTS,
 	recordAccountDeletion,
 } from '@hare/data'
@@ -648,11 +649,12 @@ describe('what deleting an account leaves', () => {
 		await expect(invoke(deleteAccountOp, failing, principalOf(u), undefined)).rejects.toMatchObject(
 			{
 				httpStatus: 409,
-				message: expect.stringContaining('try again to finish'),
+				message: expect.stringContaining('being deleted'),
 			},
 		)
 		expect(await countFor(user, eq(user.id, u.id))).toBe(1)
-		expect(await countFor(session, eq(session.userId, u.id))).toBe(1)
+		// The account is closed from the moment it is recorded.
+		expect(await countFor(session, eq(session.userId, u.id))).toBe(0)
 		expect(await countFor(agentInstances, eq(agentInstances.userId, u.id))).toBe(1)
 
 		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
@@ -1087,7 +1089,7 @@ describe('a deletion that stops halfway', () => {
 		try {
 			await expect(invoke(deleteAccountOp, deps, principalOf(u), undefined)).rejects.toMatchObject({
 				httpStatus: 409,
-				message: expect.stringContaining('We will keep trying'),
+				message: expect.stringContaining('being deleted'),
 			})
 		} finally {
 			await repair()
@@ -1111,6 +1113,59 @@ describe('a deletion that stops halfway', () => {
 		expect(during).toBeGreaterThan(started + HOUR / 2)
 	})
 
+	it('ends sessions and tokens, starts no turn and takes no credit while it is pending', async () => {
+		const u = await seedUser('Closing')
+		const staying = await seedUser('Staying Member')
+		const own = await seedOrg('Personal', u.id)
+		const shared = await seedOrg('Shared', staying.id)
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: shared,
+			userId: u.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		const agentId = await seedFullAgent(own, u.id)
+		const sharedAgent = await seedFullAgent(shared, staying.id)
+		await seedCredentials(u.id)
+		const gate = (orgId: string, agent: string) =>
+			evaluateSpendGate(db, { orgId, agentId: agent, agentCapMicroUsd: null, unbilled: true })
+		expect(await gate(own, agentId)).toMatchObject({ action: 'allow' })
+
+		await recordAccountDeletion(db, u.id)
+
+		expect(await countFor(session, eq(session.userId, u.id))).toBe(0)
+		expect(await countFor(oauthAccessToken, eq(oauthAccessToken.userId, u.id))).toBe(0)
+		expect(await countFor(oauthRefreshToken, eq(oauthRefreshToken.userId, u.id))).toBe(0)
+		// Even on their own key: nobody will be there to use the answer.
+		expect(await gate(own, agentId)).toMatchObject({ refusal: { code: 'account_closing' } })
+		// Others still belong to this one.
+		expect(await gate(shared, sharedAgent)).toMatchObject({ action: 'allow' })
+		await completeAccountDeletion(db, u.id)
+	})
+
+	it('stops nobody else when the record cannot be looked up', async () => {
+		const logged = quiet()
+		const u = await seedUser('Bystander')
+		const own = await seedOrg('Personal', u.id)
+		const agentId = await seedFullAgent(own, u.id)
+		await env.DB.exec('alter table account_deletions rename to account_deletions_away')
+		try {
+			expect(await isAccountClosing(db, u.id)).toBe(false)
+			expect(
+				await evaluateSpendGate(db, {
+					orgId: own,
+					agentId,
+					agentCapMicroUsd: null,
+					unbilled: true,
+				}),
+			).toMatchObject({ action: 'allow' })
+		} finally {
+			await env.DB.exec('alter table account_deletions_away rename to account_deletions')
+			logged.mockRestore()
+		}
+	})
+
 	it('is worked on by one run at a time', async () => {
 		const u = await seedUser('Twice')
 		await seedFullAgent(await seedOrg('Personal', u.id), u.id)
@@ -1127,7 +1182,7 @@ describe('a deletion that stops halfway', () => {
 
 		await expect(invoke(deleteAccountOp, deps, principalOf(u), undefined)).rejects.toMatchObject({
 			httpStatus: 409,
-			message: expect.stringContaining('already being deleted'),
+			message: expect.stringContaining('being deleted'),
 		})
 		destroyed.length = 0
 		await finishAccountDeletions(deps)

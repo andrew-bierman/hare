@@ -6,6 +6,8 @@ import { getOAuthProviderState, oauthProvider } from '@better-auth/oauth-provide
 import { MCP_SCOPES, promoteSuccessor } from '@hare/core'
 import {
 	createDb,
+	isAccountClosing,
+	isEmailClosing,
 	type Db,
 	listForDestruction,
 	listMemberThreads,
@@ -14,7 +16,7 @@ import {
 } from '@hare/data'
 import { member, oauthClient, session } from '@hare/data/auth-schema'
 import { appleTokens, ledgerEntries, orgBilling } from '@hare/data/schema'
-import { isSelfHosted } from '@hare/kit'
+import { ACCOUNT_CLOSING_MESSAGE, isSelfHosted } from '@hare/kit'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
@@ -111,7 +113,8 @@ export const INVITE_COOKIE = 'hare_invite'
  * Why a GitHub sign-in was refused, as the sign-in page's `?error=` value. Better Auth reports every
  * refusal as `unable_to_get_user_info`, which cannot tell a wrong account from a GitHub outage.
  */
-export type SignInFailure = 'github_not_allowed' | 'github_unavailable' | 'sign_in_check_failed'
+export type SignInFailure =
+	'account_closing' | 'github_not_allowed' | 'github_unavailable' | 'sign_in_check_failed'
 
 const signInContext = new AsyncLocalStorage<{ invitationId?: string; failure?: SignInFailure }>()
 
@@ -127,11 +130,18 @@ export function withInviteContext<T>(invitationId: string | undefined, fn: () =>
 export async function handleAuthRequest(options: {
 	invitationId: string | undefined
 	handler: () => Promise<Response>
+	/** Set for a browser navigation, which a refused session would leave on a page of JSON. */
+	navigation?: Request
 }) {
 	const store: { invitationId?: string; failure?: SignInFailure } = {
 		invitationId: options.invitationId,
 	}
 	const response = await signInContext.run(store, options.handler)
+	if (store.failure === 'account_closing' && options.navigation)
+		return Response.redirect(
+			new URL('/sign-in?error=account_closing', options.navigation.url).href,
+			302,
+		)
 	const location = response.headers.get('location')
 	if (!store.failure || !location) return response
 	const marker = 'error=unable_to_get_user_info'
@@ -644,9 +654,23 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 			},
 			session: {
 				create: {
+					// A deletion can be recorded between the check below and the insert it let through.
+					after: async (created) => {
+						if (await isAccountClosing(db, created.userId))
+							await db.delete(session).where(eq(session.id, created.id))
+					},
 					// Land a new session in the user's oldest org. D1 has no transactions, so a user whose
 					// personal org failed to create at sign-up gets it here instead of a dead end.
 					before: async (session) => {
+						// Every way of signing in ends here.
+						if (await isAccountClosing(db, session.userId)) {
+							const store = signInContext.getStore()
+							if (store) store.failure = 'account_closing'
+							throw new APIError('FORBIDDEN', {
+								code: 'ACCOUNT_CLOSING',
+								message: ACCOUNT_CLOSING_MESSAGE,
+							})
+						}
 						const oldestMembership = () =>
 							db.query.member.findFirst({
 								where: (m, { eq }) => eq(m.userId, session.userId),
@@ -668,7 +692,11 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 		plugins: [
 			organization({
 				organizationHooks: {
-					beforeCreateInvitation: async ({ invitation }) => requireSingleRole(invitation.role),
+					beforeCreateInvitation: async ({ invitation }) => {
+						requireSingleRole(invitation.role)
+						if (await isEmailClosing(db, invitation.email))
+							throw new APIError('FORBIDDEN', { message: 'That account is being deleted.' })
+					},
 					beforeUpdateMemberRole: async ({ newRole }) => requireSingleRole(newRole),
 					afterCreateOrganization: async ({ organization }) => {
 						await db

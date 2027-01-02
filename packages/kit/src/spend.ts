@@ -289,3 +289,7 @@ export function formatCapReset(timeZone: string, now = Date.now()) {
 	const minutes = totalMinutes % 60
 	return `Resets at midnight ${safeTz} (in ${hours}h ${minutes}m)`
 }
+
+/** What someone whose account deletion is recorded is told, everywhere they are refused. */
+export const ACCOUNT_CLOSING_MESSAGE =
+	"This account is being deleted. This can take a few days. You can sign up again once it's done."

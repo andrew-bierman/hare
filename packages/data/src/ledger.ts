@@ -10,6 +10,7 @@ import {
 	type TurnOrigin,
 } from '@hare/kit'
 import { and, eq, exists, gte, inArray, lt, or, sql, sum } from 'drizzle-orm'
+import { isOrganizationClosing } from './account-deletions'
 import type { Db } from './index'
 import { REFUSALS, type Refusal, type RefusalCode } from './refusals'
 import {
@@ -316,14 +317,18 @@ export async function evaluateSpendGate(
 		mode,
 	} = input
 	const pending = assertMicro(input.pendingMicroUsd ?? 0, 'pending cost')
-	const [[org], [agent]] = await db.batch([
-		db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)).limit(1),
-		db.select({ status: agents.status }).from(agents).where(eq(agents.id, agentId)).limit(1),
+	const [[[org], [agent]], closing] = await Promise.all([
+		db.batch([
+			db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)).limit(1),
+			db.select({ status: agents.status }).from(agents).where(eq(agents.id, agentId)).limit(1),
+		]),
+		isOrganizationClosing(db, orgId),
 	])
 	const refuse = (code: RefusalCode): SpendGateDecision => ({
 		action: 'refuse',
 		refusal: { code, message: REFUSALS[code] },
 	})
+	if (closing) return refuse('account_closing')
 	if (org?.status === 'suspended') return refuse('org_suspended')
 	if (agent?.status === 'suspended') return refuse('agent_suspended')
 	if (input.unbilled) return { action: 'allow', downgraded: false }

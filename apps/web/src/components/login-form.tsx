@@ -1,4 +1,5 @@
 // shadcn block login-03: GitHub OAuth always when configured; email/password enabled in self-host mode.
+import { ACCOUNT_CLOSING_MESSAGE } from '@hare/kit/browser'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
@@ -41,6 +42,7 @@ const EMAIL_LINK_ERRORS = new Set(['INVALID_TOKEN', 'EXPIRED_TOKEN', 'ATTEMPTS_E
 /** Plain wording for the `?error=` a refused sign-in lands with. */
 export function signInErrorMessage(error: string) {
 	if (error in RETRYABLE) return RETRYABLE[error as keyof typeof RETRYABLE]
+	if (error === 'account_closing') return ACCOUNT_CLOSING_MESSAGE
 	if (error === 'github_not_allowed')
 		return 'This GitHub account has not been invited to Hare yet. Sign in with a different GitHub account, or ask for an invite.'
 	if (EMAIL_LINK_ERRORS.has(error))

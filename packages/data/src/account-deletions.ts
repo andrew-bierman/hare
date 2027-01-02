@@ -1,8 +1,9 @@
 // The `account_deletions` list: deletions a person asked for that are not finished yet.
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
-import { account } from './auth-schema'
+import { account, member, oauthAccessToken, oauthRefreshToken, session, user } from './auth-schema'
 import type { Db } from './index'
 import { accountDeletions, type PendingAppleAccess } from './schema'
+import { describeError } from './transient'
 
 /** Longer than a cron run can last, so a claim cannot lapse under a run that is still going. */
 const LEASE_MS = 20 * 60 * 1000
@@ -12,16 +13,84 @@ export const MAX_DELETION_ATTEMPTS = 10
 const unclaimed = (now: Date) =>
 	or(isNull(accountDeletions.claimedUntil), lte(accountDeletions.claimedUntil, now))
 
-/** Records the person's request. Asking again starts the job's count over. */
+/**
+ * Records the person's request, which closes the account: their sessions and API tokens end with it, and the
+ * checks below refuse them from then on. Asking again starts the job's count over.
+ */
 export async function recordAccountDeletion(db: Db, userId: string) {
-	await db
-		.insert(accountDeletions)
-		.values({ userId })
-		.onConflictDoUpdate({
-			target: accountDeletions.userId,
-			set: { attempts: 0, failedAt: null },
-		})
+	await db.batch([
+		db
+			.insert(accountDeletions)
+			.values({ userId })
+			.onConflictDoUpdate({
+				target: accountDeletions.userId,
+				set: { attempts: 0, failedAt: null },
+			}),
+		db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
+		db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
+		db.delete(session).where(eq(session.userId, userId)),
+	])
 }
+
+/**
+ * Runs a query that looks at `account_deletions` too. Only a record that was read closes an account: when the
+ * lookup itself fails, `without` answers as before there was such a table, so nobody else is locked out.
+ */
+export async function lookingForDeletion<T>(
+	withRecord: () => Promise<T>,
+	without: () => Promise<T>,
+): Promise<T> {
+	try {
+		return await withRecord()
+	} catch (error) {
+		console.error(
+			'Could not check for a pending account deletion',
+			JSON.stringify(describeError(error)),
+		)
+		return without()
+	}
+}
+
+export const isAccountClosing = (db: Db, userId: string) =>
+	lookingForDeletion(
+		async () => {
+			const rows = await db
+				.select({ userId: accountDeletions.userId })
+				.from(accountDeletions)
+				.where(eq(accountDeletions.userId, userId))
+				.limit(1)
+			return rows.length > 0
+		},
+		async () => false,
+	)
+
+export const isEmailClosing = (db: Db, email: string) =>
+	lookingForDeletion(
+		async () => {
+			const rows = await db
+				.select({ userId: user.id })
+				.from(user)
+				.innerJoin(accountDeletions, eq(accountDeletions.userId, user.id))
+				.where(eq(user.email, email.toLowerCase()))
+				.limit(1)
+			return rows.length > 0
+		},
+		async () => false,
+	)
+
+/** True when everyone left in an organization is being deleted, so nobody will be there to use it. */
+export const isOrganizationClosing = (db: Db, organizationId: string) =>
+	lookingForDeletion(
+		async () => {
+			const rows = await db
+				.select({ closing: accountDeletions.userId })
+				.from(member)
+				.leftJoin(accountDeletions, eq(accountDeletions.userId, member.userId))
+				.where(eq(member.organizationId, organizationId))
+			return rows.length > 0 && rows.every((row) => row.closing !== null)
+		},
+		async () => false,
+	)
 
 /**
  * Takes a recorded deletion for one run, or undefined when another run has it. `byJob` counts the attempt,

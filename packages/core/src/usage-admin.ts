@@ -8,10 +8,11 @@ import {
 	setVoice,
 	spendTimeZone,
 	suspend,
+	isOrganizationClosing,
 } from '@hare/data'
 import { organization } from '@hare/data/auth-schema'
 import { agents, ledgerEntries, orgBilling, reconcileRuns } from '@hare/data/schema'
-import { dayKey, dayStart, recentDays } from '@hare/kit/browser'
+import { ACCOUNT_CLOSING_MESSAGE, dayKey, dayStart, recentDays } from '@hare/kit/browser'
 import { and, count, countDistinct, desc, eq, gte, isNotNull, max, sql, sum } from 'drizzle-orm'
 import { defineOperation, OperationError } from './operation'
 import {
@@ -419,6 +420,9 @@ export const grantCreditsOp = defineOperation({
 			throw new OperationError('BAD_REQUEST', 'Grant amount must be positive.')
 		}
 		await requireOrganization(ctx.db, input.orgId)
+		// Credit added to it would go with the account.
+		if (await isOrganizationClosing(ctx.db, input.orgId))
+			throw new OperationError('CONFLICT', ACCOUNT_CLOSING_MESSAGE)
 		const ref = input.ref ?? `grant:${crypto.randomUUID()}`
 		const posted = await grant(ctx.db, {
 			orgId: input.orgId,

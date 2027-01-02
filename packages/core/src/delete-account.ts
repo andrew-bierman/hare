@@ -7,10 +7,11 @@
 // shell holding the ledger, the balance and the reconcile totals: amounts, dates, models and internal ids.
 //
 // The request is recorded in `account_deletions` before anything is deleted, so a deletion that stops halfway
-// is finished by hare-web's hourly job (`finishAccountDeletions`) if the person does not ask again.
+// is finished by hare-web's hourly job (`finishAccountDeletions`). Recording it closes the account: they
+// cannot sign in, use the API or start a turn there while it is pending.
 //
 // Threads live in Durable Objects, which no database statement reaches, so the order matters. Each step can be
-// repeated, and the user row goes last: whatever fails, the person can still sign in and delete again.
+// repeated, and the user row goes last.
 //   1. List the leaver's threads in `agent_instances`, then leave the organizations others belong to.
 //   2. List every thread of the remaining organizations' agents, then delete those agents. From here nothing
 //      can open, resume or start one.
@@ -53,6 +54,7 @@ import {
 	orgProviderKeys,
 	reconcileRuns,
 } from '@hare/data/schema'
+import { ACCOUNT_CLOSING_MESSAGE } from '@hare/kit/browser'
 import { and, eq, exists, inArray, ne, not, notExists, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
@@ -70,9 +72,6 @@ export const DeleteAccountOutput = z.object({
 	appleAccessRemains: z.boolean(),
 })
 
-const INCOMPLETE =
-	'Your account is not fully deleted yet. You may already have left shared organizations, and agents in organizations only you belong to may be gone. We will keep trying, or you can try again to finish now.'
-const ALREADY_RUNNING = 'Your account is already being deleted. This can take a few minutes.'
 /** Deletions one run of the job takes on. */
 const DELETIONS_PER_RUN = 3
 const HOUR_MS = 60 * 60 * 1000
@@ -258,7 +257,7 @@ async function destroyListed(
 			await ctx.destroyInstances({ names: names.slice(i, i + DESTROY_CHUNK) })
 	} catch (error) {
 		console.error('Account deletion could not destroy every agent instance', error)
-		throw new OperationError('CONFLICT', INCOMPLETE)
+		throw new OperationError('CONFLICT', ACCOUNT_CLOSING_MESSAGE)
 	}
 }
 
@@ -283,7 +282,7 @@ async function deleteUserRow(ctx: OperationDeps, of: { userId: string; email: st
 	const mentions = (text: string) => sql`instr(lower(${verification.value}), ${`"${text}"`}) > 0`
 	const organizationIds = new Set<string>()
 	for (let round = 1, deleted = false; !deleted; round++) {
-		if (round > MAX_ROUNDS) throw new OperationError('CONFLICT', INCOMPLETE)
+		if (round > MAX_ROUNDS) throw new OperationError('CONFLICT', ACCOUNT_CLOSING_MESSAGE)
 		for (const id of await leaveSharedOrganizations(db, userId)) organizationIds.add(id)
 		await note('left_organizations')
 		const closing = await organizationsOf(db, userId)
@@ -430,10 +429,10 @@ export const deleteAccountOp = defineOperation({
 		const { db } = ctx
 		const userId = ctx.principal.user.id
 		await recordAccountDeletion(db, userId)
-		// Recorded, so it will happen: from here every failure has to say so.
+		// Recorded, so it will happen, and the account is closed: from here every failure says so.
 		try {
 			if (!(await claimAccountDeletion(db, { userId, now: nowOf(ctx), byJob: false })))
-				throw new OperationError('CONFLICT', ALREADY_RUNNING)
+				throw new Error('another run holds this deletion')
 			const deleting = runClaimed(ctx, {
 				userId,
 				retryAt: () => new Date(nowOf(ctx).getTime() + AFTER_REQUEST_MS),
@@ -442,9 +441,8 @@ export const deleteAccountOp = defineOperation({
 			ctx.background?.(deleting.catch(() => {}))
 			return await deleting
 		} catch (error) {
-			if (error instanceof OperationError && error.message === ALREADY_RUNNING) throw error
 			console.error('Account deletion stopped', failureOf(error))
-			throw new OperationError('CONFLICT', INCOMPLETE)
+			throw new OperationError('CONFLICT', ACCOUNT_CLOSING_MESSAGE)
 		}
 	},
 })
