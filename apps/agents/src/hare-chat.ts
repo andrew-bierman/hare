@@ -240,6 +240,7 @@ import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { GPT_LIVE_DELEGATION_INSTRUCTIONS, GptLiveSession, type LiveCall } from './gptlive-session'
 import { kitesurfTool } from './kitesurf'
 import { HareMcpSecretStateStore, mcpToolRefusalReason, redactMcpSecrets } from './mcp'
+import { revokeMcpGrants } from './mcp-revoke'
 import {
 	DELEGATE_TOOL_NAME,
 	type LiveSocketConnect,
@@ -5869,6 +5870,11 @@ export class HareChat extends VoiceThink<Env> {
 
 	async cancelWorkflowRun(runId: string) {
 		return this.#workflowRuns.cancel(runId)
+	}
+
+	/** Before this instance is destroyed, and its MCP tokens with it. */
+	async revokeMcpAccess() {
+		await revokeMcpGrants(this.ctx.storage, this.name, this.mcp.listServers())
 	}
 
 	/** Before this instance is destroyed: see `MemberWorkflowRuns.endAll`. */

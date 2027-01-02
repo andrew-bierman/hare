@@ -525,6 +525,52 @@ describe('gateway catalog refresh', () => {
 		expect(ids).toContain('custom-minimax/abab6.5s-chat')
 	})
 
+	it.each([
+		{
+			name: 'removes unlisted custom provider models while the public list fails',
+			flags: { gatewayModelsIncomplete: true },
+			kept: ['anthropic/stored-public', 'custom-minimax/listed'],
+		},
+		{
+			name: 'keeps stored custom provider models when only their listing fails',
+			flags: { customProviderModelsIncomplete: true },
+			kept: ['custom-minimax/listed', 'custom-minimax/removed'],
+		},
+		{
+			name: 'removes no gateway models when both listings fail',
+			flags: { gatewayModelsIncomplete: true, customProviderModelsIncomplete: true },
+			kept: ['anthropic/stored-public', 'custom-minimax/listed', 'custom-minimax/removed'],
+		},
+		{
+			name: 'removes every unlisted gateway model when both listings succeed',
+			flags: {},
+			kept: ['custom-minimax/listed'],
+		},
+	])('$name', async ({ flags, kept }) => {
+		await db.delete(modelCatalog)
+		const gatewayModels = parseGatewayCatalog(
+			['anthropic/stored-public', 'custom-minimax/listed', 'custom-minimax/removed'].map((id) => ({
+				id,
+				pricing: { input: 3, output: 15 },
+			})),
+		)
+		await refreshCatalog(
+			db,
+			{ ...fetchedFixture, gatewayModels },
+			new Date('2026-12-21T05:00:00.000Z'),
+		)
+		const later = new Date('2026-12-21T06:00:00.000Z')
+		const listed = gatewayModels.filter((m) => m.id === 'custom-minimax/listed')
+		await refreshCatalog(db, { ...fetchedFixture, gatewayModels: listed, ...flags }, later)
+		const offered = await offeredModels(db, 'chat', later)
+		expect(
+			offered
+				.filter((m) => m.source === 'gateway')
+				.map((m) => m.id)
+				.sort(),
+		).toEqual(kept)
+	})
+
 	it('offeredModelsByKind matches offeredModels for chat, tts, and stt in one query', async () => {
 		const t = new Date('2026-12-20T00:00:00.000Z')
 		await refreshCatalog(db, fetchedFixture, t)
