@@ -16,9 +16,14 @@ private struct ReadableListWidth: ViewModifier {
 	func body(content: Content) -> some View {
 		let padding = AdaptiveLayoutMetrics.readablePadding(forWidth: width)
 		content
-			// Not `contentMargins`: beside an open sidebar that margin is swallowed on the leading side, which
-			// leaves the rows off centre. Safe-area padding adds to the sidebar's inset.
-			.safeAreaPadding(.horizontal, padding)
+			#if os(macOS)
+				// Safe-area padding would also pull in the scroll bar and the blur under the toolbar.
+				.contentMargins(.horizontal, padding > 0 ? padding : nil, for: .scrollContent)
+			#else
+				// Not `contentMargins`: beside an open sidebar that margin is swallowed on the leading side, which
+				// leaves the rows off centre. Safe-area padding adds to the sidebar's inset.
+				.safeAreaPadding(.horizontal, padding)
+			#endif
 			.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
 			#if os(iOS)
 				// A large title stays at the pane's edge, far from centred rows. The bar's own title is centred too.
