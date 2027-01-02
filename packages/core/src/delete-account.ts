@@ -32,6 +32,7 @@ import {
 	invitation,
 	member,
 	organization,
+	session,
 	user,
 	verification,
 } from '@hare/data/auth-schema'
@@ -47,7 +48,7 @@ import {
 	orgProviderKeys,
 	reconcileRuns,
 } from '@hare/data/schema'
-import { and, eq, exists, inArray, ne, not, notExists, or, sql } from 'drizzle-orm'
+import { and, eq, exists, gt, inArray, isNotNull, ne, not, notExists, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { promoteSuccessor } from './members'
@@ -315,6 +316,23 @@ export const deleteAccountOp = defineOperation({
 	run: async (ctx) => {
 		const { db } = ctx
 		const userId = ctx.principal.user.id
+		// Whoever asks, while an administrator's session for this account lasts.
+		const [impersonation] = await db
+			.select({ id: session.id })
+			.from(session)
+			.where(
+				and(
+					eq(session.userId, userId),
+					isNotNull(session.impersonatedBy),
+					gt(session.expiresAt, new Date()),
+				),
+			)
+			.limit(1)
+		if (impersonation)
+			throw new OperationError(
+				'FORBIDDEN',
+				'An administrator is signed in as this account, so it cannot be deleted now. Try again later.',
+			)
 		const [row] = await db
 			.select({ email: user.email })
 			.from(user)
