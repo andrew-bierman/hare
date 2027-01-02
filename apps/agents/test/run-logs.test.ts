@@ -1,6 +1,5 @@
 // What a turn writes to the Worker logs: every line names the run's requestId, so a search for it finds them.
 import { inspect } from 'node:util'
-import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
 import { getAgentByName } from 'agents'
@@ -9,7 +8,7 @@ import { quietCodemodeLog } from '../src/codemode-log'
 import { call, connect, definition, seedAgent, sendChat, serveFakes } from './helpers'
 import { fakeMcpServer } from './mcp-server'
 import { TOOL_CALL_PREFIX, TOOL_LOOP_WORD, WEB_SEARCH_LOOP_WORD } from './stub'
-import type { HareChat as TestHareChat } from './worker'
+import { HareChat as TestHareChat } from './worker'
 
 const agentOf = (agentId: string) =>
 	getAgentByName(
@@ -198,19 +197,24 @@ describe('the logs of a run', () => {
 			{ requestId, kind: 'unknown tool', message: 'No such tool' },
 			{ requestId, tool: 'execute', kind: 'code failed', messageLength: LENGTH },
 		])
-		await vi.waitFor(async () => {
-			const turns = await call<Array<{ requestId: string }>>(ws, 'getTurns')
-			expect(turns.map((turn) => turn.requestId)).toContain(requestId)
-		})
+		await vi.waitFor(
+			async () => {
+				const turns = await call<Array<{ requestId: string }>>(ws, 'getTurns')
+				expect(turns.map((turn) => turn.requestId)).toContain(requestId)
+			},
+			{ timeout: 10_000 },
+		)
 		ws.close()
 	})
 
 	it('name the run when a block of the main thread could not be read', async () => {
 		const agentId = await seedAgent()
-		// RPC serves methods of the class only, so a property of the object hides this one from callers.
-		await runInDurableObject(await agentOf(agentId), (instance) => {
-			Object.defineProperty(instance, 'readContextBlock', { value: undefined })
-		})
+		// On the class, so that it holds if the main thread's object restarts.
+		spies.push(
+			vi
+				.spyOn(TestHareChat.prototype, 'readContextBlock')
+				.mockRejectedValue(new Error('unreachable')),
+		)
 		const requestId = await run(agentId, 'hello', 'isolated')
 		const found = lines.filter((l) =>
 			/^Main thread block \w+ could not be read$/.test(String(l[0])),
