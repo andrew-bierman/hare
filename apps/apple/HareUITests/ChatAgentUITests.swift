@@ -575,3 +575,52 @@ private func waitForLabel(_ label: String, of element: XCUIElement, timeout: Tim
 	let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
 	return XCTWaiter.wait(for: [matches], timeout: timeout) == .completed
 }
+
+/// Bench only: scroll a 24-message thread to its first message and back, at each text size.
+final class FreezeProof: XCTestCase {
+	@MainActor private func go(_ size: String) {
+		continueAfterFailure = false
+		#if os(iOS)
+			if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+		#endif
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES",
+			"-XLabel", String(name.split(separator: " ").last!.dropLast()),
+			"-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
+		]
+		app.launch()
+		defer { app.terminate() }
+		let first = app.staticTexts["Opening message at the very top of the thread."].firstMatch
+		let last = app.staticTexts["Final message at the very bottom of the thread."].firstMatch
+		let jump = app.buttons["Jump to bottom"]
+		XCTAssertTrue(last.waitForExistence(timeout: 20))
+		XCTAssertTrue(last.isHittable, "opens at the bottom")
+		var flicks = 0
+		while !(first.exists && first.isHittable), flicks < 60 {
+			let x = app.windows.firstMatch.frame.width > 700 ? 0.7 : 0.5
+			#if os(macOS)
+				app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.4)).scroll(byDeltaX: 0, deltaY: 900)
+			#else
+				app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.3)).press(
+					forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.8)), withVelocity: .fast, thenHoldForDuration: 0)
+			#endif
+			flicks += 1
+		}
+		XCTAssertTrue(first.isHittable, "reached the first message")
+		print("PROOF \(size) reached the first message after \(flicks) flicks")
+		XCTAssertTrue(jump.waitForExistence(timeout: 8))
+		jump.tap()
+		XCTAssertTrue(waitForDisappearance(of: jump))
+		XCTAssertTrue(last.isHittable, "back at the last message")
+	}
+	@MainActor func testS0Default() { go("L") }
+	@MainActor func testS0XL() { go("XL") }
+	@MainActor func testS0XXL() { go("XXL") }
+	@MainActor func testS1XXXL() { go("XXXL") }
+	@MainActor func testS2A1() { go("AccessibilityM") }
+	@MainActor func testS3A2() { go("AccessibilityL") }
+	@MainActor func testS4A3() { go("AccessibilityXL") }
+	@MainActor func testS5A4() { go("AccessibilityXXL") }
+	@MainActor func testS6A5() { go("AccessibilityXXXL") }
+}
