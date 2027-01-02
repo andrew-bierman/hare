@@ -698,6 +698,9 @@ final class FreezeProof: XCTestCase {
 	@MainActor func testPositions() { positions("L") }
 	@MainActor func testHoldAnchor() { positions("L", hold: "anchor") }
 	@MainActor func testHoldOffset() { positions("L", hold: "offset") }
+	@MainActor func testHoldTargets() { positions("L", hold: "targets") }
+	@MainActor func testHoldTargetsTop() { positions("L", hold: "targetsTop") }
+	@MainActor func testHoldRow() { positions("L", hold: "row") }
 	@MainActor func testHoldLazy() { positions("L", hold: "lazy") }
 	@MainActor func testPositionsBig() { positions("AccessibilityXXXL") }
 	@MainActor func testS0Default() { go("L") }

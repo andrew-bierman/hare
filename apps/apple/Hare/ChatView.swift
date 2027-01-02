@@ -40,6 +40,14 @@ struct XStack<C: View>: View {
 		if UserDefaults.standard.string(forKey: "XHold") == "lazy" { LazyVStack(spacing: 12) { content } } else { VStack(spacing: 12) { content } }
 	}
 }
+struct XRows<C: View>: View {
+	let inner: Bool
+	let targets: Bool
+	@ViewBuilder let content: C
+	var body: some View {
+		if inner { VStack(spacing: 12) { content }.scrollTargetLayout(isEnabled: targets) } else { content }
+	}
+}
 struct XRow: ViewModifier {
 	let id: String
 	func body(content: Content) -> some View {
@@ -269,7 +277,9 @@ private struct ChatThread: View {
 		if !window.hidesEarlier(in: session.shown) { await session.loadOlder() }
 		heldFromBottom = lastFromBottom
 		if xHold == "anchor" { growsAbove = true }
+		let row = window.visible(in: session.shown).first?.id
 		window.extend(in: session.shown)
+		if xHold == "row", let row { scrollPosition.scrollTo(id: row, anchor: .top) }
 	}
 
 	/// Stops drawing earlier messages the reader has left, and never while they read further up.
@@ -386,6 +396,7 @@ private struct ChatThread: View {
 								HareInlineErrorView(error)
 							}
 
+							XRows(inner: xHold == "targets" || xHold == "targetsTop", targets: scrollPolicy.scrollTargetsEnabled) {
 							ForEach(shown) { message in
 								if let task = message.taskResult {
 									// A task result is a left-aligned card, never a user bubble.
@@ -417,6 +428,7 @@ private struct ChatThread: View {
 									.modifier(XRow(id: message.id))
 									.id(message.id)
 								}
+							}
 							}
 
 							ChatRunningTasks(session: session, color: personaColor)
@@ -484,7 +496,7 @@ private struct ChatThread: View {
 						// Only once scrolled up, to hold the place while earlier messages load above. With scroll
 						// targets on, an iPad draws a short thread blank after a send. A drag alone ends following,
 						// and a short thread is always near the bottom, so both are checked.
-						.scrollTargetLayout(isEnabled: scrollPolicy.scrollTargetsEnabled)
+						.scrollTargetLayout(isEnabled: scrollPolicy.scrollTargetsEnabled && !xHold.hasPrefix("targets"))
 						.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 						.frame(maxWidth: .infinity)
 					}
@@ -499,7 +511,7 @@ private struct ChatThread: View {
 						}
 						lastFromBottom = new[0] - new[1]
 					}
-					.scrollPosition($scrollPosition)
+					.scrollPosition($scrollPosition, anchor: xHold == "targetsTop" ? .top : nil)
 					.scrollDismissesKeyboard(.interactively)
 					.onScrollPhaseChange { _, phase, _ in
 						scrollPolicy.scrollPhaseChanged(
