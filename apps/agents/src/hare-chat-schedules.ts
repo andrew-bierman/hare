@@ -11,6 +11,7 @@ import {
 	declareSchedules,
 	listDeclaredSchedules,
 } from 'agents/internal'
+import { describeError } from './describe-error'
 
 export type SqlExec = <T = Record<string, unknown>>(
 	strings: TemplateStringsArray,
@@ -125,7 +126,10 @@ export class HareScheduleStore {
 			try {
 				await this.reconcile(defaultTimezone)
 			} catch (error) {
-				console.error('Reconciling scheduled tasks on start failed, checking each one', error)
+				console.error(
+					'Reconciling scheduled tasks on start failed, checking each one',
+					describeError(error),
+				)
 				await this.#disableRejected(defaultTimezone)
 				await this.reconcile(defaultTimezone).catch((again: unknown) => {
 					const message = again instanceof Error ? again.message : String(again)
@@ -134,7 +138,7 @@ export class HareScheduleStore {
 				})
 			}
 		} catch (error) {
-			console.error('Reconciling scheduled tasks on start failed', error)
+			console.error('Reconciling scheduled tasks on start failed', describeError(error))
 		}
 	}
 
@@ -153,7 +157,7 @@ export class HareScheduleStore {
 				{ group: SCHEDULE_PROBE_GROUP, defaultTimezone },
 			).then(
 				() => null,
-				(error: unknown) => (error instanceof Error ? error.message : String(error)),
+				(error: unknown) => ({ error }),
 			)
 		try {
 			const controlFails = async () =>
@@ -162,17 +166,20 @@ export class HareScheduleStore {
 			const rows = this.#sql<{ id: string; schedule: string; timezone: string | null }>`
 				SELECT id, schedule, timezone FROM hare_schedules WHERE enabled = 1`
 			for (const row of rows) {
-				const problem = await problemWith(row)
-				if (problem === null) continue
+				const rejected = await problemWith(row)
+				if (rejected === null) continue
 				if (await controlFails()) return
-				console.error(`Scheduled task ${row.id} disabled on start: ${problem}`)
+				const { error } = rejected
+				console.error(`Scheduled task ${row.id} disabled on start`, describeError(error))
+				const problem = error instanceof Error ? error.message : String(error)
 				this.#sql`UPDATE hare_schedules SET enabled = 0,
 					last_error = ${`Schedule disabled: ${problem}`}, updated_at = ${Date.now()}
 					WHERE id = ${row.id}`
 			}
 		} finally {
 			await declareSchedules(scheduler, {}, { group: SCHEDULE_PROBE_GROUP }).catch(
-				(error: unknown) => console.error('Clearing the schedule check group failed', error),
+				(error: unknown) =>
+					console.error('Clearing the schedule check group failed', describeError(error)),
 			)
 		}
 	}

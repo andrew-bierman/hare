@@ -91,18 +91,6 @@ export type SqlExec = <T = Record<string, unknown>>(
 	...values: (string | number | boolean | null)[]
 ) => T[]
 
-/** Keeps secret values out of MCP connection-error logs. */
-export function redactMcpSecrets(error: unknown, secrets: string[]): string {
-	let message = error instanceof Error ? error.message : String(error)
-	if (secrets.length === 0) return message
-	for (const secret of secrets) {
-		if (secret && message.includes(secret)) {
-			message = message.replaceAll(secret, '[redacted]')
-		}
-	}
-	return message
-}
-
 /**
  * Durable Object SQLite store for MCP header secret fingerprints (`hare_mcp_secret_state`).
  * Memoizes fingerprints per server in memory to avoid repeated SQLite reads/no-op writes during sync.

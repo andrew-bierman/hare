@@ -16,7 +16,7 @@ import {
 	seedBillingOrg,
 	seedOrg,
 } from './helpers'
-import { SENTENCES_WORD, SLOW_WORD, STUB_REPLY, TOOL_CALL_PREFIX } from './stub'
+import { FAIL_WORD, SENTENCES_WORD, SLOW_WORD, STUB_REPLY, TOOL_CALL_PREFIX } from './stub'
 import type { HareChat as TestHareChat } from './worker'
 
 const KEK = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
@@ -850,6 +850,16 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 		expect(await responses()).toHaveLength(1)
 		expect(logs.text()).toContain('Voice task started')
 		expect(logs.text()).toMatch(/Voice task finished .*ms: \d+.*callEnded: false/)
+		ws.close()
+	})
+
+	it('describes a handed-off task that failed without quoting its error', async () => {
+		const logs = captureConsole()
+		const { ws } = await handOff(`tell me ${FAIL_WORD}`)
+		await vi.waitFor(() => expect(logs.text()).toMatch(/Voice task failed .*messageLength: \d+/), {
+			timeout: 15_000,
+		})
+		expect(logs.text()).not.toContain('stub model failure')
 		ws.close()
 	})
 

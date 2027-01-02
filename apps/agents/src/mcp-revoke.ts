@@ -2,6 +2,8 @@
 // tokens with it. Best effort: a server with no revocation endpoint, and a static header secret, cannot be
 // revoked from here, and nothing tries again once the instance is gone.
 
+import { describeError } from './describe-error'
+
 /** For one instance, all its servers together: destroying it must not wait on a server that hangs. */
 const REVOKE_TIMEOUT_MS = 10_000
 
@@ -68,11 +70,7 @@ export async function revokeMcpGrants(
 						console.error('A connected account was not revoked, status', response.status)
 				}
 			} catch (error) {
-				// The kind of error only: its message may quote what was sent.
-				console.error(
-					'Could not revoke a connected account',
-					error instanceof Error ? error.name : typeof error,
-				)
+				console.error('Could not revoke a connected account', describeError(error))
 			}
 		}),
 	)

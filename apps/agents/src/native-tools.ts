@@ -28,6 +28,7 @@ import {
 } from '@hare/kit'
 import { type ModelMessage, type ToolSet, tool } from 'ai'
 import { z } from 'zod'
+import { describeError } from './describe-error'
 
 export const SKILL_TOOL_NAMES = ['save_skill', 'list_skills', 'archive_skill'] as const
 
@@ -213,7 +214,8 @@ export function createSkillTools(options: {
 				})
 				if (staleSlugs.length > 0) {
 					const sweep = archiveStaleAgentSkills(db, now, { agentId: owner.agentId }).catch(
-						(error: unknown) => console.error('Archiving stale skills failed', error),
+						(error: unknown) =>
+							console.error('Archiving stale skills failed', describeError(error)),
 					)
 					if (options.scheduleBackground) options.scheduleBackground(sweep)
 					else await sweep

@@ -19,6 +19,7 @@ import {
 	WEBHOOK_MAX_BODY_BYTES,
 	webhookSecretAad,
 } from '@hare/kit'
+import { describeError } from './describe-error'
 
 export interface WebhookSecrets {
 	WEBHOOK_KEK?: string
@@ -245,7 +246,7 @@ export async function handleWebhookRequest(
 		})
 	} catch (error) {
 		// Hand off before recording the delivery: an event whose handoff failed must stay retryable.
-		console.error('Handing off webhook event failed', error)
+		console.error('Handing off webhook event failed', describeError(error))
 		return json(
 			503,
 			{ error: 'UNAVAILABLE', message: 'Could not hand off webhook event; retry shortly.' },

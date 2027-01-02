@@ -8,6 +8,7 @@ import {
 	type ElicitationRequest,
 	elicitationContent,
 } from '@hare/definition'
+import { describeError } from './describe-error'
 
 /** One thread never has more prompts than this waiting; a server asking for more is refused. */
 const MAX_PENDING = 5
@@ -87,7 +88,7 @@ export class ElicitationBroker {
 		try {
 			this.options.publish(this.list())
 		} catch (error) {
-			console.error('Telling the client about its prompts failed', error)
+			console.error('Telling the client about its prompts failed', describeError(error))
 		}
 	}
 

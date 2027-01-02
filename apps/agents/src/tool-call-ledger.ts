@@ -12,6 +12,7 @@
 // declared as actions; codemode's log sees only the calls inside `execute`.
 import { createHash } from 'node:crypto'
 import type { SqlExec } from './hare-chat-turns'
+import { describeError } from './describe-error'
 
 export const OUTCOME_UNKNOWN = {
 	isError: true,
@@ -151,7 +152,7 @@ export class ToolCallLedger {
 				UPDATE hare_tool_calls SET finished = 1, output = ${keptJson(output)}
 				WHERE reply = ${reply} AND tool_call_id = ${toolCallId} AND interrupted = 0`
 		} catch (error) {
-			console.error('Recording a finished tool call failed', error)
+			console.error('Recording a finished tool call failed', describeError(error))
 		}
 	}
 

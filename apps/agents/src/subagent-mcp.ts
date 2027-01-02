@@ -4,6 +4,7 @@
 // instance and sends each call back to it; no token or sign-in URL ever crosses.
 import type { McpServerStatus, McpToolAnnotations } from '@hare/definition'
 import { jsonSchema, type ToolSet, tool } from 'ai'
+import { describeError } from './describe-error'
 
 /** One tool of a connected server, as plain data that crosses Durable Object RPC. */
 export interface McpToolDescriptor {
@@ -60,7 +61,9 @@ export async function callOnOwner({
 	const cancel = () =>
 		void owner
 			.cancelMcpTool(callId)
-			.catch((error: unknown) => console.warn('Cancelling a proxied MCP call failed', error))
+			.catch((error: unknown) =>
+				console.warn('Cancelling a proxied MCP call failed', describeError(error)),
+			)
 	signal?.addEventListener('abort', cancel)
 	try {
 		return await result
