@@ -801,6 +801,29 @@ describe('AI Gateway custom providers', () => {
 		)
 	})
 
+	it.each([
+		{ failing: '/custom-providers?', reported: 1 },
+		{ failing: '/custom-providers/costs?', reported: 1 },
+		{ failing: '/custom-providers', reported: 1 },
+		{ failing: '/gateways/hare/models', reported: 0 },
+	])('reports a failed custom listing when $failing fails: $reported', async (row) => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+		try {
+			const onCustomProviderFailure = vi.fn()
+			await fetchGatewayCatalog({
+				accountId: 'acc-1',
+				apiToken: 'tok-1',
+				gatewayId: 'hare',
+				onCustomProviderFailure,
+				fetch: (input) =>
+					urlOf(input).includes(row.failing) ? json({ success: false }, 500) : json({ result: [] }),
+			})
+			expect(onCustomProviderFailure).toHaveBeenCalledTimes(row.reported)
+		} finally {
+			warn.mockRestore()
+		}
+	})
+
 	it('reports a failed gateway catalog request and still returns custom provider models', async () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 		try {

@@ -84,20 +84,19 @@ export async function fetchGatewayCustomProviderCosts(options: {
 	return parseGatewayCustomProviderCosts(list)
 }
 
-/** Runs an optional custom provider listing, logging only its status when it fails. */
+/** Runs an optional custom provider listing; null when it fails, logging only its status. */
 async function optionalGatewayListing<T>(options: {
 	name: string
 	load: () => Promise<T>
-	fallback: T
-}): Promise<T> {
+}): Promise<T | null> {
 	try {
 		return await options.load()
 	} catch (error) {
 		const status = error instanceof GatewayListingError ? ` with status ${error.status}` : ''
 		console.warn(
-			`AI Gateway ${options.name} request failed${status}; continuing without custom provider models`,
+			`AI Gateway ${options.name} request failed${status}; keeping stored custom provider models`,
 		)
-		return options.fallback
+		return null
 	}
 }
 
@@ -108,8 +107,10 @@ async function optionalGatewayListing<T>(options: {
  * gateway ids so the catch-all gateway is never queried. A failed gateway catalog
  * request logs its status, reports it through `onPublicCatalogFailure`, and still
  * returns the account's custom provider models; callers must then keep any
- * previously stored gateway models. A failed custom provider listing logs its
- * status and contributes no custom models while the public catalog still refreshes.
+ * previously stored public gateway models. A failed custom provider or pricing listing
+ * logs its status, calls `onCustomProviderFailure`, and contributes no custom models while
+ * the public catalog still refreshes; callers must then keep any previously stored custom
+ * provider models.
  */
 export async function fetchGatewayCatalog(options: {
 	accountId: string
@@ -118,6 +119,8 @@ export async function fetchGatewayCatalog(options: {
 	fetch?: typeof fetch
 	/** Called when the gateway's public model list fails, with its HTTP status. */
 	onPublicCatalogFailure?: (status: number) => void
+	/** Called when the custom provider or pricing listing fails. */
+	onCustomProviderFailure?: () => void
 }): Promise<CatalogModel[]> {
 	const gatewayId = options.gatewayId.trim()
 	if (!gatewayId || gatewayId.toLowerCase() === 'default') {
@@ -140,7 +143,6 @@ export async function fetchGatewayCatalog(options: {
 					apiToken: options.apiToken,
 					fetch: send,
 				}),
-			fallback: [] as GatewayCustomProvider[],
 		}),
 		optionalGatewayListing({
 			name: 'custom provider pricing rules',
@@ -150,7 +152,6 @@ export async function fetchGatewayCatalog(options: {
 					apiToken: options.apiToken,
 					fetch: send,
 				}),
-			fallback: [] as GatewayCustomProviderPrice[],
 		}),
 	])
 	if (publicCatalog.failureStatus !== null) {
@@ -158,6 +159,10 @@ export async function fetchGatewayCatalog(options: {
 			`AI Gateway catalog request failed with status ${publicCatalog.failureStatus}; keeping stored gateway models and continuing with custom provider models`,
 		)
 		options.onPublicCatalogFailure?.(publicCatalog.failureStatus)
+	}
+	if (providers === null || costs === null) {
+		options.onCustomProviderFailure?.()
+		return publicCatalog.models
 	}
 	return withCustomProviderModels(
 		publicCatalog.models,
