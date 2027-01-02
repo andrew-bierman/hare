@@ -193,7 +193,7 @@ struct AppModelTests {
 		await #expect(throws: (any Error).self) { try await model.deleteAccount() }
 		model.handleSessionInvalidated()
 
-		#expect(model.errorMessage != Self.unconfirmed)
+		#expect(model.errorMessage == nil)
 	}
 
 	@Test func anAccountThatStillAnswersWithdrawsTheNotice() async throws {
@@ -204,7 +204,7 @@ struct AppModelTests {
 		await model.loadUser()
 		model.handleSessionInvalidated()
 
-		#expect(model.errorMessage != Self.unconfirmed)
+		#expect(model.errorMessage == nil)
 	}
 
 	@Test func aReplyLostAfterTheSignInEndedIsStillReported() async throws {
