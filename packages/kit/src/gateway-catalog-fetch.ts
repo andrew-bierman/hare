@@ -100,16 +100,34 @@ async function optionalGatewayListing<T>(options: {
 	}
 }
 
+/** Public gateway models, or a failed listing carrying its HTTP status when there was one. */
+async function fetchPublicGatewayCatalog(options: {
+	url: string
+	apiToken: string
+	send: typeof fetch
+}): Promise<{ models: CatalogModel[]; failed: boolean; failureStatus: number | null }> {
+	try {
+		const res = await options.send(options.url, {
+			headers: { authorization: `Bearer ${options.apiToken}` },
+		})
+		if (!res.ok) return { models: [], failed: true, failureStatus: res.status }
+		return { models: parseGatewayCatalog(await res.json()), failed: false, failureStatus: null }
+	} catch {
+		return { models: [], failed: true, failureStatus: null }
+	}
+}
+
 /**
  * Fetches live chat models for a single named AI Gateway: the gateway's catalog
  * models, plus the account's custom provider models, which the catalog endpoints
  * do not list because they publish only public models. Refuses blank or `default`
- * gateway ids so the catch-all gateway is never queried. A failed gateway catalog
- * request logs its status, reports it through `onPublicCatalogFailure`, and still
- * returns the account's custom provider models; callers must then keep any
- * previously stored public gateway models. A failed custom provider or pricing listing
- * logs its status, calls `onCustomProviderFailure`, and contributes no custom models while
- * the public catalog still refreshes; callers must then keep any previously stored custom
+ * gateway ids so the catch-all gateway is never queried. A failed public gateway
+ * catalog request (an error status, a thrown request, or a non-JSON body) logs a
+ * warning, reports it through `onPublicCatalogFailure`, and still returns the
+ * account's custom provider models; callers must then keep any previously stored
+ * public gateway models. A failed custom provider or pricing listing logs its status,
+ * calls `onCustomProviderFailure`, and contributes no custom models while the public
+ * catalog still refreshes; callers must then keep any previously stored custom
  * provider models.
  */
 export async function fetchGatewayCatalog(options: {
@@ -117,8 +135,8 @@ export async function fetchGatewayCatalog(options: {
 	apiToken: string
 	gatewayId: string
 	fetch?: typeof fetch
-	/** Called when the gateway's public model list fails, with its HTTP status. */
-	onPublicCatalogFailure?: (status: number) => void
+	/** Called when the gateway's public model list fails, with its HTTP status when it had one. */
+	onPublicCatalogFailure?: (status?: number) => void
 	/** Called when the custom provider or pricing listing fails. */
 	onCustomProviderFailure?: () => void
 }): Promise<CatalogModel[]> {
@@ -129,12 +147,7 @@ export async function fetchGatewayCatalog(options: {
 	const send = options.fetch ?? fetch
 	const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(options.accountId)}/ai-gateway/gateways/${encodeURIComponent(gatewayId)}/models`
 	const [publicCatalog, providers, costs] = await Promise.all([
-		send(url, { headers: { authorization: `Bearer ${options.apiToken}` } }).then(
-			async (res): Promise<{ models: CatalogModel[]; failureStatus: number | null }> => {
-				if (!res.ok) return { models: [], failureStatus: res.status }
-				return { models: parseGatewayCatalog(await res.json()), failureStatus: null }
-			},
-		),
+		fetchPublicGatewayCatalog({ url, apiToken: options.apiToken, send }),
 		optionalGatewayListing({
 			name: 'custom providers',
 			load: () =>
@@ -154,11 +167,14 @@ export async function fetchGatewayCatalog(options: {
 				}),
 		}),
 	])
-	if (publicCatalog.failureStatus !== null) {
+	if (publicCatalog.failed) {
+		const status =
+			publicCatalog.failureStatus === null ? '' : ` with status ${publicCatalog.failureStatus}`
 		console.warn(
-			`AI Gateway catalog request failed with status ${publicCatalog.failureStatus}; keeping stored gateway models and continuing with custom provider models`,
+			`AI Gateway public catalog request failed${status}; keeping stored public gateway models and continuing with custom provider models`,
 		)
-		options.onPublicCatalogFailure?.(publicCatalog.failureStatus)
+		if (publicCatalog.failureStatus === null) options.onPublicCatalogFailure?.()
+		else options.onPublicCatalogFailure?.(publicCatalog.failureStatus)
 	}
 	if (providers === null || costs === null) {
 		options.onCustomProviderFailure?.()
