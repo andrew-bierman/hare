@@ -480,7 +480,7 @@ final class FreezeProbe: XCTestCase {
 	@MainActor private func long(size: String, _ extra: [String]) {
 		let app = XCUIApplication()
 		app.launchArguments = HareUITestSupport.signedInArguments + [
-			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubVeryLongThread", "YES",
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "200",
 			"-XLabel", String(name.split(separator: " ").last!.dropLast()), "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
 		] + extra
 		app.launch()
@@ -492,6 +492,21 @@ final class FreezeProbe: XCTestCase {
 		}
 		let shot = XCTAttachment(screenshot: app.screenshot()); shot.lifetime = .keepAlways; add(shot)
 	}
+	@MainActor private func stream(size: String, _ extra: [String]) {
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "200", "-HareStubSlowReply", "YES", "-XAutoSend", "YES",
+			"-XLabel", String(name.split(separator: " ").last!.dropLast()), "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
+		] + extra
+		app.launch()
+		defer { app.terminate() }
+		Thread.sleep(forTimeInterval: 30)
+		let shot = XCTAttachment(screenshot: app.screenshot()); shot.lifetime = .keepAlways; add(shot)
+	}
+	@MainActor func testLongStreamLazyStd() { stream(size: "L", []) }
+	@MainActor func testLongStreamPlainStd() { stream(size: "L", ["-XPlain", "YES"]) }
+	@MainActor func testLongStreamLazyBig() { stream(size: "AccessibilityXXXL", []) }
+	@MainActor func testLongStreamPlainBig() { stream(size: "AccessibilityXXXL", ["-XPlain", "YES"]) }
 	@MainActor func testLongLazyStd() { long(size: "L", []) }
 	@MainActor func testLongPlainStd() { long(size: "L", ["-XPlain", "YES"]) }
 	@MainActor func testLongLazyBig() { long(size: "AccessibilityXXXL", []) }

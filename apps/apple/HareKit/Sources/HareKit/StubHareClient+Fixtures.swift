@@ -144,13 +144,15 @@ extension StubHareClient {
 		],
 	]
 
-	/// A tall multi-screen thread with markdown, lists, code and tool cards for bottom-anchor scroll tests.
-	/// `longSampleThread` over and over, 312 messages in all.
-	public static let veryLongSampleThread: [UIMessage] = (0..<312).map { index in
+	/// 312 messages: numbered questions, each answered with one of `longSampleThread`'s replies.
+	public static let pagedSampleThread: [UIMessage] = (0..<312).map { index in
 		let message = longSampleThread[index % longSampleThread.count]
-		return UIMessage(id: "stub-very-long-\(index)", role: message.role, parts: message.parts)
+		let id = "stub-paged-\(index)"
+		return message.role == .user
+			? UIMessage.user("Question \(index)", id: id) : UIMessage(id: id, role: message.role, parts: message.parts)
 	}
 
+	/// A tall multi-screen thread with markdown, lists, code and tool cards for bottom-anchor scroll tests.
 	public static let longSampleThread: [UIMessage] = {
 		var result: [UIMessage] = [
 			UIMessage.user("Opening message at the very top of the thread.", id: "stub-long-1"),

@@ -576,6 +576,13 @@ private struct ChatThread: View {
 		}
 		.onDisappear { speechReader.stop() }
 		.task { await heartbeat() }
+		.task {
+			guard probe("XAutoSend") else { return }
+			try? await Task.sleep(for: .seconds(8))
+			session.draft = "Hi"
+			plog("stream")
+			await session.send()
+		}
 		.onChange(of: session.streaming?.id) { oldID, newID in
 			if oldID != nil, newID == nil {
 				replyCompletedTrigger += 1

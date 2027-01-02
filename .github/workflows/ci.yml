@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: long, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testLongLazyStd testLongPlainStd testLongPlainBig testLongLazyBig }
+          - { n: stream, os: macos-latest, dev: iPhone 17 Pro, ios: '26.5', t: testLongStreamLazyStd testLongStreamPlainStd testLongStreamPlainBig testLongStreamLazyBig }
     steps:
       - uses: actions/checkout@v4
       - run: scripts/freeze-bench.sh "${{ matrix.dev }}" "${{ matrix.ios }}" ${{ matrix.t }}
