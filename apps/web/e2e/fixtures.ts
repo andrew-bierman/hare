@@ -24,7 +24,7 @@ const CONSOLE_ERROR_PATTERNS = [
 
 export const test = base.extend<{ member: Member; allowConsoleErrors: boolean }>({
 	allowConsoleErrors: [false, { option: true }],
-	// Navigations wait for the network to settle: a click before hydration does nothing.
+	// Navigations wait for the network to settle and for hydration: a click before it does nothing.
 	// Also fails the test on uncaught page errors, hydration mismatches, or React warnings.
 	page: async ({ page, allowConsoleErrors }, use) => {
 		const problems: string[] = []
@@ -48,8 +48,16 @@ export const test = base.extend<{ member: Member; allowConsoleErrors: boolean }>
 
 		const goto = page.goto.bind(page)
 		const reload = page.reload.bind(page)
-		page.goto = (url, options) => goto(url, { waitUntil: 'networkidle', ...options })
-		page.reload = (options) => reload({ waitUntil: 'networkidle', ...options })
+		page.goto = async (url, options) => {
+			const response = await goto(url, { waitUntil: 'networkidle', ...options })
+			await waitForHydration(page)
+			return response
+		}
+		page.reload = async (options) => {
+			const response = await reload({ waitUntil: 'networkidle', ...options })
+			await waitForHydration(page)
+			return response
+		}
 		await use(page)
 
 		page.off('pageerror', onPageError)
@@ -65,6 +73,24 @@ export const test = base.extend<{ member: Member; allowConsoleErrors: boolean }>
 		await use(member)
 	},
 })
+
+/**
+ * Waits until React has taken over every control the server rendered. A quiet network does not mean
+ * that: on a busy machine the page's code can take longer to run than networkidle waits.
+ */
+async function waitForHydration(page: Page) {
+	// React puts a `__reactFiber$…` key on each element it hydrates.
+	await page.waitForFunction(
+		() =>
+			[...document.querySelectorAll('button, input, select, textarea')].every((control) =>
+				Object.keys(control).some((key) => key.startsWith('__reactFiber$')),
+			),
+		undefined,
+		{ timeout: 30_000 },
+	)
+	// The keys appear while React is still rendering; it is idle once that render is on the page.
+	await page.evaluate(() => new Promise<void>((resolve) => requestIdleCallback(() => resolve())))
+}
 
 /**
  * Calls hare's API with the context's cookies. Sends hare's own Origin, which Playwright leaves out:
