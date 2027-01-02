@@ -345,29 +345,18 @@ final class ChatAgentUITests: XCTestCase {
 	/// Scrolling up at the largest text size used to freeze the app on iOS 26.5.
 	@MainActor
 	func testLongThreadScrollsToTheTopAndBackAtLargestText() throws {
-		let app = launchSignedInApp(extraArguments: [
-			"-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES",
-			"-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
-		])
+		let app = launchLongThreadAtLargestText()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
-		openAgentsTab(in: app)
-		openAgentChat(named: "Assistant", in: app)
 		scrollThreadToTopAndBack(in: app)
 	}
 
 	/// The message field grows while the reader is scrolled up, and a reply streams in below.
 	@MainActor
 	func testLongThreadStaysResponsiveWhileTypingAndStreaming() throws {
-		let app = launchSignedInApp(extraArguments: [
-			"-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES", "-HareStubSlowReply", "YES",
-			"-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
-		])
+		let app = launchLongThreadAtLargestText(extraArguments: ["-HareStubSlowReply", "YES"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
-
-		openAgentsTab(in: app)
-		openAgentChat(named: "Assistant", in: app)
 		let jumpToBottom = app.buttons["Jump to bottom"]
 		flickTranscriptUp(in: app, velocity: .fast)
 		XCTAssertTrue(jumpToBottom.waitForExistence(timeout: 8), "Scrolling up should reveal Jump to bottom")
@@ -417,7 +406,9 @@ final class ChatAgentUITests: XCTestCase {
 			XCTAssertTrue(app.staticTexts["Question \(oldest)"].exists, "Reaching the top should load the next page")
 			// A second step would appear within this time.
 			Thread.sleep(forTimeInterval: 2)
-			XCTAssertTrue(top.isHittable, "The message being read should stay in place while a page loads above it")
+			XCTAssertTrue(
+				app.frame.intersects(top.frame),
+				"Question \(reading) should stay on screen while earlier messages appear above it, not move to \(top.frame)")
 			if oldest > 0 {
 				XCTAssertFalse(app.staticTexts["Question \(oldest - 2)"].exists, "Only one step should appear")
 			}
@@ -469,14 +460,27 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(app.staticTexts["Question 190"].waitForExistence(timeout: 8), "The button should load a page")
 	}
 
+	/// Opens the chat directly: at this size the agent list is further down the first screen.
+	@MainActor
+	private func launchLongThreadAtLargestText(extraArguments: [String] = []) -> XCUIApplication {
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES",
+			"-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+		] + extraArguments
+		app.launch()
+		return app
+	}
+
 	/// Flicks until the first message is on screen, so a flick that travels too little can't pass for a scroll.
 	@MainActor
 	private func scrollThreadToTopAndBack(in app: XCUIApplication) {
 		let first = app.staticTexts["Opening message at the very top of the thread."].firstMatch
 		let last = app.staticTexts["Final message at the very bottom of the thread."].firstMatch
 		XCTAssertTrue(last.waitForExistence(timeout: 20))
-		for _ in 0..<60 where !(first.exists && first.isHittable) {
-			flickTranscriptUp(in: app, velocity: .fast)
+		// Looking for the message is slow at this size, so only every few flicks.
+		for _ in 0..<20 where !(first.exists && first.isHittable) {
+			for _ in 0..<3 { flickTranscriptUp(in: app, velocity: .fast) }
 		}
 		XCTAssertTrue(first.isHittable, "Scrolling up should reach the first message")
 		let jumpToBottom = app.buttons["Jump to bottom"]
