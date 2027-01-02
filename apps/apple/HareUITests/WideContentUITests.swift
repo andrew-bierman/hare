@@ -113,20 +113,13 @@ func assertNothingRunsOffScreen(
 	func walk(_ node: any XCUIElementSnapshot, scrollDepth: Int) {
 		let isScroller = scrolling.contains(node.elementType)
 		let isInner = isScroller && scrollDepth > 0
-		#if os(iOS)
-			// iOS 26.5 on an iPad exposes the blur behind its bars as a nameless image that hangs past both sides
-			// and the top or bottom of the screen.
-			let isSystemBlur = UIDevice.current.userInterfaceIdiom == .pad && node.elementType == .image
-				&& node.label.isEmpty && node.identifier.isEmpty
-				&& node.frame.minX < window.minX && node.frame.maxX > window.maxX
-				&& (node.frame.minY < window.minY || node.frame.maxY > window.maxY)
-		#else
-			let isSystemBlur = false
-		#endif
-		if checked.contains(node.elementType) || isInner, !isSystemBlur, node.frame.intersects(window) {
+		// UIKit's own shade behind the bars on an iPad with iOS 26.5. It is wider than the screen by design.
+		let isSystemShade = node.elementType == .image && node.identifier == "AdditionalDimmingOverlay"
+		if checked.contains(node.elementType) || isInner, !isSystemShade, node.frame.intersects(window) {
 			XCTAssertTrue(
 				node.frame.minX >= window.minX - 1 && node.frame.maxX <= window.maxX + 1,
-				"\"\(node.label.prefix(60))\" runs off the \(screen): \(node.frame) in \(window)",
+				"\"\(node.label.prefix(60))\" (\(node.identifier), type \(node.elementType.rawValue)) runs off the "
+					+ "\(screen): \(node.frame) in \(window)",
 				file: file, line: line)
 		}
 		if isInner { return }
