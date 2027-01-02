@@ -5,12 +5,14 @@ import SwiftUI
 extension View {
 	/// For a `List` or `Form`: it fills the width, background included, and only its rows are held to the
 	/// readable measure. Never cap the list itself with `.frame(maxWidth:)`, which cuts the background off.
-	func readableListWidth() -> some View {
-		modifier(ReadableListWidth())
+	/// `isScreen`: a full screen rather than a sheet, whose title moves over the rows when they are centred.
+	func readableListWidth(isScreen: Bool = false) -> some View {
+		modifier(ReadableListWidth(isScreen: isScreen))
 	}
 }
 
 private struct ReadableListWidth: ViewModifier {
+	let isScreen: Bool
 	@State private var width: CGFloat = 0
 
 	func body(content: Content) -> some View {
@@ -26,8 +28,24 @@ private struct ReadableListWidth: ViewModifier {
 			#endif
 			.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
 			#if os(iOS)
-				// A large title stays at the pane's edge, far from centred rows. The bar's own title is centred too.
-				.toolbarTitleDisplayMode(padding > 0 ? .inline : .automatic)
+				.modifier(CentredTitle(isOn: isScreen, isWide: padding > 0))
 			#endif
 	}
 }
+
+#if os(iOS)
+	/// A large title stays at the pane's edge, far from centred rows; the bar's own title is centred too. Sheets are
+	/// left alone, because setting any mode here would override theirs.
+	private struct CentredTitle: ViewModifier {
+		let isOn: Bool
+		let isWide: Bool
+
+		func body(content: Content) -> some View {
+			if isOn {
+				content.toolbarTitleDisplayMode(isWide ? .inline : .automatic)
+			} else {
+				content
+			}
+		}
+	}
+#endif

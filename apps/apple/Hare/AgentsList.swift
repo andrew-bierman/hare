@@ -47,7 +47,7 @@ struct AgentsList: View {
 		list
 			.searchable(text: $query, prompt: "Search Agents")
 			// A wide detail column keeps the list at a readable measure; compact iPhone is unchanged.
-			.readableListWidth()
+			.readableListWidth(isScreen: true)
 			.navigationTitle("Agents")
 			.hareSensoryFeedback(.selection, trigger: selection?.wrappedValue)
 			.hareSensoryFeedback(.selection, trigger: statusFilter)

@@ -144,7 +144,7 @@ struct MembersView: View {
 				}
 				.formStyle(.grouped)
 				.searchable(text: $searchQuery, prompt: "Search members or invites")
-				.readableListWidth()
+				.readableListWidth(isScreen: true)
 			} else if let error = model.membersError {
 				ContentUnavailableView {
 					Label("Couldn't Load Members", systemImage: "person.3")
@@ -164,7 +164,7 @@ struct MembersView: View {
 						HareListRow(title: "Team Member", subtitle: "member@example.com")
 					}
 					.formStyle(.grouped)
-					.readableListWidth()
+					.readableListWidth(isScreen: true)
 				}
 				.accessibilityLabel("Loading members")
 			}

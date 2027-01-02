@@ -81,7 +81,7 @@ struct UsageView: View {
 					}
 				}
 				.formStyle(.grouped)
-				.readableListWidth()
+				.readableListWidth(isScreen: true)
 			} else if let error = model.usageError {
 				ContentUnavailableView {
 					Label("Couldn't Load Usage", systemImage: "chart.bar")
@@ -101,7 +101,7 @@ struct UsageView: View {
 						HareListRow(title: "Provider Keys", subtitle: "OpenAI · Anthropic")
 					}
 					.formStyle(.grouped)
-					.readableListWidth()
+					.readableListWidth(isScreen: true)
 				}
 				.accessibilityLabel("Loading usage")
 			}

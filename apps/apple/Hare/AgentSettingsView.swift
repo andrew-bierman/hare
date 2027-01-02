@@ -82,6 +82,7 @@ struct AgentSettingsView: View {
 			#if os(iOS)
 				// On a Mac this is an inspector: a title here would rename the window around it.
 				.navigationTitle("\(agent.name) Settings")
+				.navigationBarTitleDisplayMode(.inline)
 			#endif
 			.toolbar {
 				if !isMacInspector {
