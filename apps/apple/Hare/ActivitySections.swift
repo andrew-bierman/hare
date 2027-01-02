@@ -320,7 +320,7 @@ private struct TokensChart: View, Equatable {
 					.annotation(
 						position: .top,
 						spacing: HareSpacing.xs,
-						overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
+						overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))
 					) {
 						VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 							Text(selectedBar.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
