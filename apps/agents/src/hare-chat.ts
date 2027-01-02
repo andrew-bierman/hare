@@ -34,6 +34,7 @@ import {
 	loadSubAgentSummaries,
 	type Meter,
 	markupBps,
+	isAccountClosing,
 	memberRoleForOrg,
 	offeredModels,
 	getOrgProviderKeyForRequest,
@@ -83,6 +84,7 @@ import {
 } from '@hare/definition'
 import { connectInstanceName } from '@hare/data/connect'
 import {
+	ACCOUNT_CLOSING_MESSAGE,
 	API_CHANNEL,
 	answeringModel,
 	applySessionCompaction,
@@ -1033,12 +1035,14 @@ export class HareChat extends VoiceThink<Env> {
 		const { id, fallbackId } = def.model
 		const wantSubAgents = !identity.parentAgentId && def.subAgents.agents.length > 0
 		// Run membership check, model catalog lookup, and sub-agent summary lookup concurrently.
-		const [role, catalog, summaries] = await Promise.all([
+		const [role, closing, catalog, summaries] = await Promise.all([
 			// An open socket, a schedule, a reminder or a webhook outlives the membership it was started under.
 			memberRoleForOrg(db, {
 				organizationId: row.organizationId,
 				userId: identity.userId,
 			}),
+			// Until the deletion job takes them out of a shared organization, the member is still in it.
+			isAccountClosing(db, identity.userId),
 			catalogEfforts(db, [id, fallbackId]),
 			wantSubAgents
 				? loadSubAgentSummaries(
@@ -1049,6 +1053,7 @@ export class HareChat extends VoiceThink<Env> {
 		])
 		if (role === null)
 			throw new AgentUnavailableError('Not a member of this organization.', 'FORBIDDEN')
+		if (closing) throw new AgentUnavailableError(ACCOUNT_CLOSING_MESSAGE, 'FORBIDDEN')
 		const primaryEffort = effectiveEffort(
 			{ model: { id, reasoningEffort: def.model.reasoningEffort } },
 			catalog,

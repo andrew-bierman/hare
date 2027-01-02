@@ -695,7 +695,9 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 					beforeCreateInvitation: async ({ invitation }) => {
 						requireSingleRole(invitation.role)
 						if (await isEmailClosing(db, invitation.email))
-							throw new APIError('FORBIDDEN', { message: 'That account is being deleted.' })
+							throw new APIError('FORBIDDEN', {
+								message: 'This email cannot be invited right now.',
+							})
 					},
 					beforeUpdateMemberRole: async ({ newRole }) => requireSingleRole(newRole),
 					afterCreateOrganization: async ({ organization }) => {

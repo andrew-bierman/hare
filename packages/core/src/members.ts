@@ -253,7 +253,7 @@ export const inviteByEmailOp = defineOperation({
 			)
 		const email = input.email.trim().toLowerCase()
 		if (await isEmailClosing(ctx.db, email))
-			throw new OperationError('CONFLICT', 'That account is being deleted.')
+			throw new OperationError('CONFLICT', 'This email cannot be invited right now.')
 		const now = new Date()
 		const [[details], [alreadyMember], [pending]] = await Promise.all([
 			ctx.db
