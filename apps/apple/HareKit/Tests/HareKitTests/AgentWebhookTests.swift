@@ -188,6 +188,16 @@ struct AgentWebhookTests {
 		}
 	}
 
+	@Test("Keeps the last rejection when the endpoint is toggled")
+	func keepsTheLastRejection() throws {
+		let json = Self.configuredJSON.replacingOccurrences(
+			of: "\"lastStatus\": \"accepted\"",
+			with: "\"lastStatus\": \"accepted\", \"lastRejectedAt\": \"2026-12-28T00:30:00.000Z\", \"lastRejectionReason\": \"member_left\"")
+		let toggled = try JSONDecoder().decode(AgentWebhook.self, from: Data(json.utf8)).settingEnabled(false)
+		#expect(toggled.lastRejectedAt == "2026-12-28T00:30:00.000Z")
+		#expect(toggled.lastRejectionReason == .memberLeft)
+	}
+
 	@Test("Decodes and encodes the one-time create/rotate response")
 	func decodesCreatedResponse() throws {
 		let created = try JSONDecoder().decode(

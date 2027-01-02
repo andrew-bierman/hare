@@ -69,7 +69,7 @@ it('issues no code to an authorization resumed by the impersonation itself', asy
 	const query = new URL(signedOut.headers.get('location') ?? '', BASE).search.slice(1)
 	const { response } = await impersonation({ oauth_query: query })
 	const answer = await response.text()
-	expect(answer).toContain('Apps cannot be connected')
+	expect(answer).toContain('signed in as someone else')
 	expect(answer).not.toContain('code=')
 	expect(response.headers.get('location') ?? '').not.toContain('code=')
 })

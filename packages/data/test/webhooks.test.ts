@@ -117,6 +117,19 @@ describe('data/webhooks', () => {
 		expect(setMock).toHaveBeenCalledWith({ lastStatus: 'accepted', lastReceivedAt: receivedAt })
 		expect(whereMock).toHaveBeenCalledOnce()
 
+		await updateWebhookEndpointStatus(dbUpdate, {
+			endpointId: 'ep-1',
+			status: 'rejected',
+			reason: 'member_left',
+			receivedAt,
+		})
+		expect(setMock).toHaveBeenLastCalledWith({
+			lastStatus: 'rejected',
+			lastReceivedAt: receivedAt,
+			lastRejectedAt: receivedAt,
+			lastRejectionReason: 'member_left',
+		})
+
 		const dbDelete = (result: unknown) =>
 			({
 				delete: () => ({

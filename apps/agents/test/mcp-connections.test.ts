@@ -492,6 +492,44 @@ describe('HareAgents.getMcpConnections Workers RPC', () => {
 		expect(signedOut.name).toBe('secure')
 	})
 
+	it.each([
+		['OAuth', false],
+		['OpenID', true],
+	])(
+		'revokes a connected account, found by %s discovery, when its chat is destroyed',
+		async (_, openIdOnly) => {
+			const agentId = await seedAgent(mcp({ name: 'secure', url: secured.url }))
+			await exports.default.getMcpConnections({ orgId: 'org-1', agentId, userId: 'user-1' })
+			const { authUrl } = await (await agent(agentId, 'user-1')).connectMcpServer('secure')
+			const authorize = new URL(authUrl ?? '')
+			const callback = new URL(authorize.searchParams.get('redirect_uri') ?? '')
+			callback.searchParams.set('code', 'test-code')
+			callback.searchParams.set('state', authorize.searchParams.get('state') ?? '')
+			expect((await exports.default.fetch(callback)).status).toBe(200)
+			await vi.waitFor(
+				async () => {
+					const status = await (await agent(agentId, 'user-1')).getMcpStatus()
+					expect(status[0]?.state).toBe('ready')
+				},
+				{ timeout: 5000 },
+			)
+			secured.revocations.length = 0
+			secured.openIdOnly = openIdOnly
+
+			const res = await exports.default.destroyInstances({ names: [`${agentId}.user-1`] })
+
+			secured.openIdOnly = false
+			expect(res).toEqual({ ok: true, result: { destroyed: 1 } })
+			expect(secured.revocations).toEqual([
+				{
+					token: expect.stringMatching(/^refresh-/),
+					token_type_hint: 'refresh_token',
+					client_id: expect.stringMatching(/^client-/),
+				},
+			])
+		},
+	)
+
 	it('enforces cross-org isolation, unknown agents, suspension, and a missing version', async () => {
 		const orgA = await seedBillingOrg({ balance: 1_000_000 })
 		const orgB = await seedBillingOrg({ balance: 1_000_000 })

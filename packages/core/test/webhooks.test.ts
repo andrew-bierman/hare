@@ -37,6 +37,8 @@ interface WebhookEndpointDto {
 	updatedAt: string | null
 	lastReceivedAt: string | null
 	lastStatus: 'accepted' | 'duplicate' | 'rejected' | null
+	lastRejectedAt: string | null
+	lastRejectionReason: string | null
 }
 
 interface WebhookEndpointCreatedDto extends WebhookEndpointDto {
@@ -175,6 +177,8 @@ describe('webhook endpoint HTTP CRUD and secret encryption', () => {
 				updatedAt: null,
 				lastReceivedAt: null,
 				lastStatus: null,
+				lastRejectedAt: null,
+				lastRejectionReason: null,
 			},
 		})
 		expect('secret' in initial.body).toBe(false)
@@ -234,7 +238,14 @@ describe('webhook endpoint HTTP CRUD and secret encryption', () => {
 			}),
 		).rejects.toThrow()
 
-		// Record a delivery status and verify GET surfaces it without returning the secret.
+		// Record a rejection, then an accepted delivery: GET surfaces both without returning the secret.
+		const rejectedAt = new Date(clock + 15_000)
+		await updateWebhookEndpointStatus(db, {
+			endpointId,
+			status: 'rejected',
+			reason: 'signature_mismatch',
+			receivedAt: rejectedAt,
+		})
 		const receivedAt = new Date(clock + 30_000)
 		await recordWebhookDelivery(db, { endpointId, webhookId: 'msg_replay_1', receivedAt })
 		await updateWebhookEndpointStatus(db, { endpointId, status: 'accepted', receivedAt })
@@ -247,6 +258,8 @@ describe('webhook endpoint HTTP CRUD and secret encryption', () => {
 			enabled: true,
 			lastStatus: 'accepted',
 			lastReceivedAt: receivedAt.toISOString(),
+			lastRejectedAt: rejectedAt.toISOString(),
+			lastRejectionReason: 'signature_mismatch',
 		})
 		expect('secret' in fetched.body).toBe(false)
 

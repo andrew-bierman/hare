@@ -18,7 +18,7 @@ import { member, oauthClient, session } from '@hare/data/auth-schema'
 import { appleTokens, ledgerEntries, orgBilling } from '@hare/data/schema'
 import { ACCOUNT_CLOSING_MESSAGE, isSelfHosted } from '@hare/kit'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api'
 import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { apple } from 'better-auth/social-providers'
@@ -117,8 +117,31 @@ function authorizationCodeSessionId(value: string): string | undefined {
 	}
 }
 
-/** Refused to an administrator signed in as someone. */
-const LASTING_ACCESS_PATHS = new Set(['/link-social', '/oauth2/consent', '/oauth2/update-consent'])
+/** All an administrator signed in as someone may call: reads, and ending the impersonation. */
+const ALLOWED_WHILE_IMPERSONATING = new Set([
+	'/get-session',
+	'/sign-out',
+	'/admin/stop-impersonating',
+	'/admin/has-permission',
+	'/list-accounts',
+	'/organization/set-active',
+	'/organization/get-active-member',
+	'/organization/get-active-member-role',
+	'/organization/get-full-organization',
+	'/organization/get-organization',
+	'/organization/has-permission',
+	'/organization/list',
+	'/organization/list-members',
+	'/oauth2/get-client',
+	'/oauth2/get-clients',
+	'/oauth2/get-consent',
+	'/oauth2/get-consents',
+	'/oauth2/public-client',
+	'/oauth2/public-client-prelogin',
+	'/jwks',
+	'/ok',
+	'/error',
+])
 
 const AUTH_BASE_PATH = '/api/auth'
 export const INVITE_COOKIE = 'hare_invite'
@@ -484,9 +507,9 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 		hooks: {
 			before: createAuthMiddleware(async (ctx) => {
 				if (ctx.path.startsWith('/oauth2/')) await ensureNativeClient(db)
-				// Each of these leaves something behind that works after the impersonation: a sign-in of the
-				// administrator's own, or a consent, which is saved before the code is asked for.
-				if (LASTING_ACCESS_PATHS.has(ctx.path)) {
+				// Looking is what impersonation is for. Anything else may hand out a credential, leave a way in or
+				// change the account for good, so it is refused, and so is whatever is added later.
+				if (!ALLOWED_WHILE_IMPERSONATING.has(ctx.path)) {
 					const current = await getSessionFromCtx(ctx)
 					if ((current?.session as { impersonatedBy?: string | null } | undefined)?.impersonatedBy)
 						throw new APIError('FORBIDDEN', {
@@ -588,6 +611,18 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 				}
 			}),
 			after: createAuthMiddleware(async (ctx) => {
+				// An invite link's id is all it takes to join, so Better Auth's endpoints give an administrator
+				// looking none. Hare's own member list still does (#1322).
+				if (ctx.path === '/organization/get-full-organization') {
+					const current = await getSessionFromCtx(ctx)
+					if (
+						(current?.session as { impersonatedBy?: string | null } | undefined)?.impersonatedBy
+					) {
+						const found = ctx.context.returned
+						if (found && !isAPIError(found))
+							return ctx.json({ ...(found as Record<string, unknown>), invitations: [] })
+					}
+				}
 				if (ctx.path === '/sign-in/social' && !(ctx.context.returned instanceof APIError)) {
 					const { provider, idToken, additionalData } = (ctx.body ?? {}) as {
 						provider?: string
@@ -775,7 +810,8 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 			}),
 			admin({ adminUserIds }),
 			emailSignIn({ env, launched: isLaunched(env), waitUntil: options.waitUntil }),
-			jwt(),
+			// No JWT beside the session: nothing reads it, and `/token` is the way to ask for one.
+			jwt({ disableSettingJwtHeader: true }),
 			// Native app (S0) and MCP clients (K2 slice 2): authorization code + PKCE, JWT access tokens
 			// bound to `resource` (RFC 8707): `/api/v1` for native, `/mcp` for MCP.
 			oauthProvider({

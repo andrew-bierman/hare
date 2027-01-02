@@ -77,12 +77,15 @@ export function Row({
 	icon,
 	title,
 	detail,
+	extra,
 	value,
 	note,
 }: {
 	icon?: ReactNode
 	title: ReactNode
 	detail: ReactNode
+	/** A muted line under the detail that always shows in full; the detail stops after two lines. */
+	extra?: ReactNode
 	value?: ReactNode
 	note?: ReactNode
 }) {
@@ -96,6 +99,7 @@ export function Row({
 					{title}
 				</div>
 				<div className="line-clamp-2 text-muted-foreground wrap-anywhere">{detail}</div>
+				{extra ? <div className="text-muted-foreground wrap-anywhere">{extra}</div> : null}
 			</div>
 			{hasValue || hasNote ? (
 				<div className="shrink-0 text-right tabular-nums">

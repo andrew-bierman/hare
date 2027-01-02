@@ -37,9 +37,10 @@ rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs `#available(iO
   readable `contentWidth` (700pt cap), row-major `columnCount` / `columnWidth` and `usesSplitLayout`. Feed it the
   proposed width (`.onGeometryChange`), not screen bounds. Compact width and accessibility Dynamic Type sizes stay
   in one column; regular width reflows rows into two columns once two columns and the gutter fit.
-- Cap long lists, forms and sign-in content with `AdaptiveLayoutMetrics.defaultReadableWidth`
-  (`.frame(maxWidth: ...).frame(maxWidth: .infinity)`), as Home, Agents, Account, Members/Usage, Sign-in, agent
-  settings and Memory do. Connected Apps reflows its server rows into a two-column `LazyVGrid` on wide displays
+- Keep long lists and forms readable with `.readableListWidth()`: the list and its background stay full width
+  and only the rows are held to `AdaptiveLayoutMetrics.defaultReadableWidth`. Never put `.frame(maxWidth:)` on a
+  `List`, `Form` or the stack holding one; it cuts the grouped background to a strip and strands the title.
+  A frame is still right for content without a background of its own, such as sign-in and empty states. Connected Apps reflows its server rows into a two-column `LazyVGrid` on wide displays
   (using a 280pt minimum column width inside the list's row insets). Keep
   interactive state and selection above any grid or `AnyLayout` branch, and keep stable `ForEach` identity.
 - On iOS, agent settings open in a sheet. The Mac uses `.inspector` and keeps the settings' buttons at its foot: the

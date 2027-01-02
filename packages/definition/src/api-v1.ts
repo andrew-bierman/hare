@@ -204,6 +204,20 @@ export const apiV1Activity = z.object({
 			enabled: z.boolean().nullable(),
 			/** How the latest webhook delivery went; null for a schedule or before the first delivery. */
 			lastDelivery: z.enum(['accepted', 'duplicate', 'rejected']).nullable(),
+			/** Epoch milliseconds of the latest rejected delivery, even after a later accepted one; null without any. */
+			lastRejectedAt: z.number().int().nullable(),
+			/** Why that delivery was rejected. */
+			lastRejectionReason: z
+				.enum([
+					'missing_headers',
+					'invalid_timestamp',
+					'timestamp_out_of_window',
+					'no_v1_signature',
+					'invalid_secret',
+					'signature_mismatch',
+					'member_left',
+				])
+				.nullable(),
 		}),
 	),
 	/** One entry per day, oldest first, ending today. */

@@ -306,6 +306,8 @@ describe('activity cards SSR and memoization', () => {
 						lastRunAt: INSTANT_MS,
 						enabled: true,
 						lastDelivery: 'accepted',
+						lastRejectedAt: INSTANT_MS,
+						lastRejectionReason: 'signature_mismatch',
 					},
 					{
 						agentId: 'agent-2',
@@ -316,11 +318,14 @@ describe('activity cards SSR and memoization', () => {
 						lastRunAt: null,
 						enabled: null,
 						lastDelivery: null,
+						lastRejectedAt: null,
+						lastRejectionReason: null,
 					},
 				],
 			}),
 		)
-		expect(triggersHtml).toContain('Webhook · Last delivery accepted')
+		expect(triggersHtml).toContain('Webhook · Last delivery accepted</div>')
+		expect(triggersHtml).toContain(`${INSTANT_UTC}</time>: signature did not match`)
 		expect(triggersHtml).toContain('No runs')
 
 		const agentsHtml = renderToStaticMarkup(

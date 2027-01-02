@@ -67,7 +67,8 @@ const RECONCILE_CRON = '5 * * * *'
  * Refreshes the catalog, however fresh it is: readers in hare-web refresh it on demand, but only from Workers
  * AI, so on a busy site a refresh that waited for a stale catalog would never read the gateway's models.
  * Includes the named AI Gateway's live models when `AI_GATEWAY_ID`, `CF_ACCOUNT_ID`, and
- * `CF_ANALYTICS_TOKEN` are configured; a failed gateway fetch keeps the last good gateway rows.
+ * `CF_ANALYTICS_TOKEN` are configured; a failed gateway fetch keeps the last good gateway rows,
+ * and a failed public or custom provider listing keeps the rows of that kind.
  */
 function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 	return ensureFreshCatalog(
@@ -82,17 +83,21 @@ function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 			const [workers, gateway] = await Promise.all([
 				fetchCatalog(env.AI),
 				(async () => {
-					let incomplete = false
+					let gatewayModelsIncomplete = false
+					let customProviderModelsIncomplete = false
 					try {
 						const gatewayModels = await fetchGatewayCatalog({
 							accountId,
 							apiToken,
 							gatewayId,
 							onPublicCatalogFailure: () => {
-								incomplete = true
+								gatewayModelsIncomplete = true
+							},
+							onCustomProviderFailure: () => {
+								customProviderModelsIncomplete = true
 							},
 						})
-						return { gatewayModels, incomplete }
+						return { gatewayModels, gatewayModelsIncomplete, customProviderModelsIncomplete }
 					} catch (error) {
 						console.error(
 							'AI Gateway catalog refresh failed; keeping last good gateway models',
@@ -102,13 +107,7 @@ function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 					}
 				})(),
 			])
-			return gateway === undefined
-				? workers
-				: {
-						...workers,
-						gatewayModels: gateway.gatewayModels,
-						gatewayModelsIncomplete: gateway.incomplete,
-					}
+			return { ...workers, ...gateway }
 		},
 		{ now, maxAgeMs: Number.NEGATIVE_INFINITY },
 	)

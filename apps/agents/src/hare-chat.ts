@@ -240,6 +240,7 @@ import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { GPT_LIVE_DELEGATION_INSTRUCTIONS, GptLiveSession, type LiveCall } from './gptlive-session'
 import { kitesurfTool } from './kitesurf'
 import { HareMcpSecretStateStore, mcpToolRefusalReason, redactMcpSecrets } from './mcp'
+import { revokeMcpGrants } from './mcp-revoke'
 import {
 	DELEGATE_TOOL_NAME,
 	type LiveSocketConnect,
@@ -696,6 +697,8 @@ export class HareChat extends VoiceThink<Env> {
 	/** DO SQLite store for background (async) tool runs (`#706`). */
 	/** Runs started for the current request, for `subAgents.threadMaxSpawns`. */
 	#spawns = { request: '', used: 0 }
+	/** Worker runs being started in this isolate, before their task rows are written. */
+	#pendingWorkerRuns = new Map<string, Set<string>>()
 	readonly #asyncTools = new AsyncToolStore(this.sql.bind(this))
 	/** Active in-memory abort controllers for running async tools, keyed by handleId. */
 	#asyncToolAborts = new Map<string, AbortController>()
@@ -4028,6 +4031,29 @@ export class HareChat extends VoiceThink<Env> {
 		this.#spawns.used += count
 	}
 
+	/** How many runs of one inline worker are still live, including those being started here. */
+	#liveWorkerRuns(workerKey: string) {
+		const pending = this.#pendingWorkerRuns.get(workerKey)
+		let count = pending?.size ?? 0
+		for (const record of this.tasks.peekList({
+			definition: ['__cf_agent_tool', '__cf_agent_tool_detached'],
+			status: ['pending', 'running'],
+			results: false,
+			limit: Number.MAX_SAFE_INTEGER,
+		})) {
+			if (pending?.has(record.runId)) continue
+			const display = record.metadata?.display
+			if (
+				display &&
+				typeof display === 'object' &&
+				!Array.isArray(display) &&
+				display.worker === workerKey
+			)
+				count++
+		}
+		return count
+	}
+
 	/**
 	 * Starts one run per task under one tool call, so every run shows on that call's card. A run that fails
 	 * throws, which marks the call as an error; a batch throws only when all of its runs failed.
@@ -4035,12 +4061,14 @@ export class HareChat extends VoiceThink<Env> {
 	async #delegate(options: {
 		def: AgentDefinition
 		tasks: { input: SubAgentInput; name: string }[]
+		runIds: string[]
 		batch: boolean
 		detached?: ReturnType<typeof subAgentDetachedConfig>
 		toolCallId: string | undefined
 		signal: AbortSignal | undefined
+		workerKey?: string
 	}) {
-		const { def, tasks, batch, detached, toolCallId, signal } = options
+		const { def, tasks, runIds, batch, detached, toolCallId, signal, workerKey } = options
 		const maxSpawns = this.#spawnLimit(def)
 		this.#countSpawns(tasks.length, maxSpawns)
 		// A run that may start its own takes them out of this request's limit, split between the tasks,
@@ -4065,9 +4093,9 @@ export class HareChat extends VoiceThink<Env> {
 					input,
 					// Clients are shown the preview, which defaults to the whole input, identity and all.
 					inputPreview: input.task,
-					runId: toolCallId ? `agent-tool:${toolCallId}${batch ? `:${index}` : ''}` : undefined,
+					runId: runIds[index],
 					parentToolCallId: toolCallId,
-					display: { name },
+					display: { name, ...(workerKey && { worker: workerKey }) },
 					...(detached ? { detached } : { signal }),
 				})
 				if (isRefusedForSlots(result)) this.#countSpawns(-1, maxSpawns)
@@ -4134,7 +4162,10 @@ export class HareChat extends VoiceThink<Env> {
 		const identity = this.#identity()
 		const depth = (identity.scope?.depth ?? 0) + 1
 		const maxDepth = identity.scope?.maxDepth ?? def.subAgents.ephemeral.maxDepth
-		const workers = new Map<string, { name: string; description: string; wrap: Wrap }>()
+		const workers = new Map<
+			string,
+			{ name: string; description: string; wrap: Wrap; maxConcurrent?: number }
+		>()
 		if (depth > maxDepth) return { self: undefined, workers }
 		const add = (slug: string, worker: NonNullable<ReturnType<typeof workers.get>>) => {
 			let key = slug
@@ -4168,6 +4199,7 @@ export class HareChat extends VoiceThink<Env> {
 			add(subAgentSlug(worker.name, 'worker'), {
 				name: worker.name,
 				description: worker.description,
+				...(worker.maxConcurrent !== undefined && { maxConcurrent: worker.maxConcurrent }),
 				wrap: (task) => ({
 					...bound,
 					task,
@@ -4196,7 +4228,12 @@ export class HareChat extends VoiceThink<Env> {
 		if (!self && first === undefined) return {}
 		const max = def.subAgents.maxConcurrent
 		const roster = [...workers]
-			.map(([key, w]) => `- ${key}: ${[w.name, w.description].filter(Boolean).join('. ')}`)
+			.map(([key, w]) => {
+				const line = `- ${key}: ${[w.name, w.description].filter(Boolean).join('. ')}`
+				if (w.maxConcurrent === undefined) return line
+				const limit = Math.min(max, w.maxConcurrent)
+				return `${line} (at most ${limit} concurrent task${limit === 1 ? '' : 's'})`
+			})
 			.join('\n')
 		const description = [
 			self
@@ -4231,21 +4268,49 @@ export class HareChat extends VoiceThink<Env> {
 					const wrap = worker?.wrap ?? self
 					if (!wrap) throw new Error('Name a worker to delegate to')
 					const batch = input.tasks.length > 1
-					return this.#delegate({
-						def,
-						tasks: input.tasks.map((task, index) => ({
-							input: wrap(task),
-							name: worker
-								? batch
-									? `${worker.name} #${index + 1}`
-									: worker.name
-								: taskTitle(task),
-						})),
-						batch,
-						detached: this.#canRunInBackground() ? subAgentDetachedConfig(def) : undefined,
-						toolCallId: execOptions.toolCallId,
-						signal: execOptions.abortSignal,
-					})
+					const runBase = execOptions.toolCallId ?? crypto.randomUUID()
+					const runIds = input.tasks.map(
+						(_, index) => `agent-tool:${runBase}${batch ? `:${index}` : ''}`,
+					)
+					const workerMax = worker?.maxConcurrent
+					const workerKey = worker && workerMax !== undefined ? input.worker : undefined
+					if (worker && workerKey && workerMax !== undefined) {
+						const concurrency = Math.min(max, workerMax)
+						if (this.#liveWorkerRuns(workerKey) + input.tasks.length > concurrency)
+							throw new Error(
+								`Worker "${worker.name}" can run at most ${concurrency} concurrent task${concurrency === 1 ? '' : 's'}.`,
+							)
+						const pending = this.#pendingWorkerRuns.get(workerKey) ?? new Set<string>()
+						for (const runId of runIds) pending.add(runId)
+						this.#pendingWorkerRuns.set(workerKey, pending)
+					}
+					try {
+						return await this.#delegate({
+							def,
+							tasks: input.tasks.map((task, index) => ({
+								input: wrap(task),
+								name: worker
+									? batch
+										? `${worker.name} #${index + 1}`
+										: worker.name
+									: taskTitle(task),
+							})),
+							runIds,
+							batch,
+							detached: this.#canRunInBackground() ? subAgentDetachedConfig(def) : undefined,
+							toolCallId: execOptions.toolCallId,
+							signal: execOptions.abortSignal,
+							workerKey,
+						})
+					} finally {
+						if (workerKey) {
+							const pending = this.#pendingWorkerRuns.get(workerKey)
+							if (pending) {
+								for (const runId of runIds) pending.delete(runId)
+								if (pending.size === 0) this.#pendingWorkerRuns.delete(workerKey)
+							}
+						}
+					}
 				},
 			}),
 			...(!this.#readSubAgentIdentity() && {
@@ -5869,6 +5934,11 @@ export class HareChat extends VoiceThink<Env> {
 
 	async cancelWorkflowRun(runId: string) {
 		return this.#workflowRuns.cancel(runId)
+	}
+
+	/** Before this instance is destroyed, and its MCP tokens with it. */
+	async revokeMcpAccess() {
+		await revokeMcpGrants(this.ctx.storage, this.name, this.mcp.listServers())
 	}
 
 	/** Before this instance is destroyed: see `MemberWorkflowRuns.endAll`. */
