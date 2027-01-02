@@ -69,7 +69,9 @@ final class SplitViewUITests: XCTestCase {
 		#if os(iOS)
 			throw XCTSkip("Mac sheet; ChatAgentUITests covers the iPhone's.")
 		#else
-			let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "NO"])
+			let app = launchSignedInApp(extraArguments: [
+				"-HareAIDataSharingAcknowledged", "NO", "-HareSelectAgent", "agent_assistant",
+			])
 			defer { app.terminate() }
 
 			let agree = app.buttons["Agree and Continue"].firstMatch
