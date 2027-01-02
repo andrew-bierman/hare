@@ -138,6 +138,28 @@ async function leaveSharedOrganizations(db: Db, userId: string) {
 	return organizationIds
 }
 
+/**
+ * A personal organization is named after its owner, and its slug holds their user id. One that others stay
+ * in keeps neither.
+ */
+function forgetPersonalName(db: Db, userId: string) {
+	const other = alias(member, 'other')
+	return db
+		.update(organization)
+		.set({ name: 'Shared organization', slug: sql`'left-' || ${organization.id}` })
+		.where(
+			and(
+				sql`instr(${organization.slug}, ${`personal-${userId.toLowerCase()}`}) = 1`,
+				exists(
+					db
+						.select({ id: other.id })
+						.from(other)
+						.where(and(eq(other.organizationId, organization.id), ne(other.userId, userId))),
+				),
+			),
+		)
+}
+
 /** Deletes the agents, and the open invitations, of an organization only this user belongs to. */
 async function deleteAgents(db: Db, options: { organizationId: string; userId: string }) {
 	const { organizationId, userId } = options
@@ -319,6 +341,7 @@ async function deleteUserRow(ctx: OperationDeps, of: { userId: string; email: st
 			// In organizations that stay: invitations to this person, and what they wrote in message reports.
 			db.delete(invitation).where(eq(sql`lower(${invitation.email})`, email)),
 			db.delete(contentReports).where(eq(contentReports.reporterId, userId)),
+			forgetPersonalName(db, userId),
 			// Takes with it their sessions, sign-in accounts, OAuth grants, memberships, push devices,
 			// preferences, the invitations they sent and the webhooks that deliver to them.
 			db.delete(user).where(and(eq(user.id, userId), isTakenApart(db, { userId, closing }))),

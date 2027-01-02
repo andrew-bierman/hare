@@ -591,6 +591,36 @@ describe('what deleting an account leaves', () => {
 		expect(JSON.stringify(ledger)).not.toMatch(/jane|@example|scout/i)
 	})
 
+	it('takes the name and user id off a personal organization that others stay in', async () => {
+		const u = await seedUser('Named Owner')
+		const stays = await seedUser('Stays')
+		// The one they were given, and one from an earlier time whose owner they are no longer.
+		const own = await seedOrg('Named Owner', u.id)
+		const handedOver = await seedOrg('Named Owner', stays.id)
+		await db
+			.update(organization)
+			.set({ slug: `personal-${u.id.toLowerCase()}` })
+			.where(eq(organization.id, own))
+		await db
+			.update(organization)
+			.set({ slug: `personal-${u.id.toLowerCase()}-1a2b3c4d` })
+			.where(eq(organization.id, handedOver))
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: own,
+			userId: stays.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+
+		for (const id of [own, handedOver]) {
+			const [row] = await db.select().from(organization).where(eq(organization.id, id))
+			expect(row).toMatchObject({ name: 'Shared organization', slug: `left-${id}` })
+		}
+	})
+
 	it("destroys only the leaver's threads in a shared organization, and keeps its data", async () => {
 		const leaving = await seedUser('Leaving Owner')
 		const staying = await seedUser('Staying Member')
