@@ -367,17 +367,42 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(waitForEnabled(send, timeout: 8), "The app should still answer after the field grew")
 		send.tap()
 
-		// The reply streams for about 45 seconds.
+		// The reply streams for about three minutes.
 		for _ in 0..<3 {
 			flickTranscriptUp(in: app, velocity: .fast)
 			XCTAssertTrue(jumpToBottom.waitForExistence(timeout: 8), "Scrolling up should work while a reply streams")
 			jumpToBottom.tap()
 			XCTAssertTrue(waitForDisappearance(of: jumpToBottom), "Jump to bottom should return to the newest line")
 		}
-		let lastLine = app.staticTexts["Line 60 of a slow reply."]
+		let lastLine = app.staticTexts["Line 240 of a slow reply."]
 		XCTAssertFalse(lastLine.exists, "The reply should still be streaming, or the scrolling above proved nothing")
-		XCTAssertTrue(lastLine.waitForExistence(timeout: 60), "The reply should finish")
+		XCTAssertTrue(lastLine.waitForExistence(timeout: 200), "The reply should finish")
 		XCTAssertTrue(waitForHittable(lastLine), "The thread should follow the reply to its end")
+	}
+
+	/// Returning to the bottom while a reply streams stops drawing the earlier messages before the reply ends.
+	@MainActor
+	func testJumpToBottomDuringAReplyReturnsToTheNewestMessages() throws {
+		let app = launchSignedInApp(extraArguments: [
+			"-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "60", "-HareStubSlowReply", "YES",
+		])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		focusAndType("Hi", into: waitForMessageComposer(in: app), in: app)
+		app.buttons["Send"].tap()
+		XCTAssertTrue(app.staticTexts["Line 1 of a slow reply."].waitForExistence(timeout: 20))
+
+		let earlier = app.staticTexts["Question 132"]
+		for _ in 0..<15 where !earlier.exists {
+			for _ in 0..<3 { flickTranscriptUp(in: app, velocity: .fast) }
+		}
+		XCTAssertTrue(earlier.exists)
+		app.buttons["Jump to bottom"].tap()
+		XCTAssertTrue(waitForDisappearance(of: earlier), "Earlier messages needn't stay drawn")
+		XCTAssertFalse(app.staticTexts["Line 240 of a slow reply."].exists, "The reply should still be streaming")
+		XCTAssertFalse(app.buttons["Jump to bottom"].exists, "The thread should follow the reply again")
 	}
 
 	/// Each time the reader reaches the top, up to 30 earlier messages appear above the one being read: first those the

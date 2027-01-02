@@ -166,11 +166,20 @@ extension ChatSession {
 		streaming = reply
 		guard mayWait else { return }
 		streamingUpdate = Task { [weak self] in
-			try? await Task.sleep(for: Self.streamingInterval)
+			guard let interval = self?.streamingInterval else { return }
+			try? await Task.sleep(for: interval)
 			guard let self, !Task.isCancelled else { return }
 			streamingUpdate = nil
 			if let activeReply, activeReply != streaming { show(activeReply, mayWait: true) }
 		}
+	}
+
+	/// Shows at once the text that waits for the next update, if any.
+	func showWaitingText() {
+		guard let update = streamingUpdate else { return }
+		update.cancel()
+		streamingUpdate = nil
+		if let activeReply, activeReply != streaming { streaming = activeReply }
 	}
 
 	/// The reply being written, with every chunk that has arrived.

@@ -486,7 +486,11 @@ private struct ChatThread: View {
 					.onChange(of: session.hasThread, initial: true) { _, hasThread in
 						if hasThread { window.hold(in: session.shown) }
 					}
+					.onChange(of: scrollPolicy.scrollTargetsEnabled, initial: true) { _, isAway in
+						session.readerIsAway = isAway
+					}
 					.onChange(of: session.streaming) { _, reply in
+						trimAtBottom(proxy)
 						if scrollPolicy.following, reply != nil, scrollPolicy.isBelowBottom {
 							scrollToBottomWithoutAnimation {
 								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)

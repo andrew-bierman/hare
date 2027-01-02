@@ -116,8 +116,12 @@ public final class ChatSession {
 	/// Id prefix of the summary message a compaction shows in place of older messages.
 	public nonisolated static let summaryPrefix = "compaction_"
 
+	/// Whether the reader has scrolled away from the newest messages, so a growing reply can show in fewer updates.
+	public var readerIsAway = false {
+		didSet { if !readerIsAway { showWaitingText() } }
+	}
 	/// The least time between two updates to `streaming` for text alone.
-	nonisolated static let streamingInterval: Duration = .milliseconds(100)
+	var streamingInterval: Duration { .milliseconds(readerIsAway ? 500 : 100) }
 
 	let agentID: String
 	let orgID: Org.ID?
@@ -313,9 +317,7 @@ public final class ChatSession {
 		socket?.close()
 		socket = nil
 		// A resumed stream replays from its first chunk. `streaming` stays up until then, with the text still waiting.
-		if streamingUpdate != nil, let activeReply { streaming = activeReply }
-		streamingUpdate?.cancel()
-		streamingUpdate = nil
+		showWaitingText()
 		reducers = [:]
 		for (_, call) in calls { call.resume(throwing: ChatError.notConnected) }
 		calls = [:]

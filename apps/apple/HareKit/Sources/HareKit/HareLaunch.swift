@@ -8,7 +8,7 @@ public enum HareLaunch {
 	/// `-HareStubActivity sample` fills Home with a busy week; `unsupported` acts as a server without activity.
 	/// `-HareStubFirstReplyFails YES` fails the first reply in a thread; a retry works.
 	/// `-HareStubPagedThread 30` opens the newest 30 of 192 messages, with the rest to page in.
-	/// `-HareStubSlowReply YES` streams each reply over about 45 seconds.
+	/// `-HareStubSlowReply YES` streams each reply over about three minutes.
 	/// `-HareStubMascot fox` gives the sample agents that mascot instead of the orb, in the finish of
 	/// `-HareStubFinish clay` if given.
 	public static var client: any HareClient {
