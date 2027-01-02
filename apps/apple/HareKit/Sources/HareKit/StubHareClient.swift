@@ -42,6 +42,7 @@ public actor StubHareClient: HareClient {
 	let mcpServers: [McpServerStatus]
 	let stubActivity: StubActivity
 	let firstReplyFails: Bool
+	let repliesSlowly: Bool
 	let thread: [UIMessage]
 	let initialFrames: [JSONValue]
 
@@ -143,6 +144,7 @@ public actor StubHareClient: HareClient {
 	public init(
 		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false, appleAccessRemains: Bool = false,
 		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty, firstReplyFails: Bool = false,
+		repliesSlowly: Bool = false,
 		thread: [UIMessage] = [], initialFrames: [JSONValue] = [], mascot: PersonaMascot? = nil
 	) {
 		self.mascot = mascot
@@ -153,6 +155,7 @@ public actor StubHareClient: HareClient {
 		self.mcpServers = mcpServers
 		stubActivity = activity
 		self.firstReplyFails = firstReplyFails
+		self.repliesSlowly = repliesSlowly
 		self.thread = thread
 		self.initialFrames = initialFrames
 	}
