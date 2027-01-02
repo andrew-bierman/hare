@@ -591,14 +591,19 @@ private struct ChatThread: View {
 			guard XPos.on else { return }
 			try? await Task.sleep(for: .seconds(7))
 			guard let scroll = tallestScrollView() else { XPos.log("no scroll view"); return }
-			@MainActor func move(to y: Double) { scrollPolicy.scrollPhaseChanged(isUserScrolling: true); scroll.contentOffset.y = y; scrollPolicy.scrollPhaseChanged(isUserScrolling: false) }
+			@MainActor func move(to y: Double) async {
+				scrollPolicy.scrollPhaseChanged(isUserScrolling: true)
+				scroll.contentOffset.y = y
+				try? await Task.sleep(for: .milliseconds(60))
+				scrollPolicy.scrollPhaseChanged(isUserScrolling: false)
+			}
 			for load in 1...9 {
 				let shown = window.visible(in: session.shown)
 				guard window.hidesEarlier(in: session.shown) || session.hasOlder, let row = shown.first?.id, let position = XPos.history[row]?.last else { break }
 				let top = -Double(scroll.adjustedContentInset.top)
 				let expected = position + Double(scroll.contentOffset.y) - top
 				let seen = XPos.history[row]?.count ?? 0
-				move(to: top)
+				await move(to: top)
 				try? await Task.sleep(for: .seconds(1.5))
 				let after = Array(XPos.history[row, default: []].dropFirst(seen))
 				XPos.log("load \(load): \(shown.count) to \(window.visible(in: session.shown).count) rows, \(row) expected at \(Int(expected)), ends at \(Int(after.last ?? position)), seen \(after.map { Int($0) })")
@@ -606,18 +611,18 @@ private struct ChatThread: View {
 			session.draft = "Hi"
 			await session.send()
 			try? await Task.sleep(for: .seconds(3))
-			move(to: Double(scroll.contentOffset.y) - 600)
+			await move(to: Double(scroll.contentOffset.y) - 600)
 			try? await Task.sleep(for: .seconds(1))
 			let before = XPos.history.compactMapValues(\.last), counts = XPos.history.mapValues(\.count), height = scroll.contentSize.height
 			try? await Task.sleep(for: .seconds(8))
 			var most = 0.0
 			for (row, position) in before { for p in XPos.history[row, default: []].dropFirst(counts[row] ?? 0) { most = max(most, abs(p - position)) } }
 			XPos.log("reading 600 points up for 8 s: reply grew \(Int(scroll.contentSize.height - height)), any row moved at most \(Int(most)), away \(session.readerIsAway)")
-			move(to: Double(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom) - 100)
+			await move(to: Double(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom) - 100)
 			XPos.log("STAGE partial")
 			try? await Task.sleep(for: .seconds(8))
 			XPos.log("partly visible: away \(session.readerIsAway), following \(scrollPolicy.following)")
-			move(to: Double(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom))
+			await move(to: Double(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom))
 			try? await Task.sleep(for: .seconds(2))
 			XPos.log("back at the bottom: away \(session.readerIsAway), following \(scrollPolicy.following), rows \(window.visible(in: session.shown).count), still replying \(session.isBusy)")
 			XPos.log("END")
