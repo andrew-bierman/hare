@@ -18,12 +18,14 @@ describe('describeToolFailure', () => {
 		expect(describeToolFailure('t', failure)).toEqual({ kind, messageLength: SECRET.length })
 	})
 
-	it('adds the name and number of a thrown error, unless the name could be a sentence', () => {
+	it('adds the name and number of a thrown error, unless the name is not a known one', () => {
 		const error = Object.assign(new TypeError(SECRET), { code: -32_000 })
 		const described = { kind: 'threw', code: -32_000, messageLength: SECRET.length }
 		expect(describeToolFailure('t', error)).toEqual({ ...described, error: 'TypeError' })
-		error.name = SECRET
-		expect(describeToolFailure('t', error)).toEqual(described)
+		for (const name of [SECRET, 'PrivateWords']) {
+			error.name = name
+			expect(describeToolFailure('t', error)).toEqual(described)
+		}
 		expect(describeToolFailure('t', undefined)).toEqual({ kind: 'threw', messageLength: 0 })
 	})
 

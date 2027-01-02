@@ -1,5 +1,6 @@
 import type { LanguageModelV4StreamPart, SharedV4ProviderMetadata } from '@ai-sdk/provider'
 import type { LanguageModelMiddleware } from 'ai'
+import { describeError } from './describe-error'
 
 /** Scalar metadata accepted by Cloudflare AI Gateway (`cf-aig-metadata`). */
 export type GatewayMetadata = Record<string, string | number | boolean>
@@ -75,12 +76,12 @@ function gatewayRequestHeaders(gateway: GatewayRequestOptions): Record<string, s
 }
 
 /** Whether a failed answer is the gateway's own error (no such provider, not allowed) and not the provider's. */
-function isGatewayFailure(body: unknown): boolean {
-	if (body === null || typeof body !== 'object' || Array.isArray(body)) return false
+function gatewayFailureOf(body: unknown): unknown {
+	if (body === null || typeof body !== 'object' || Array.isArray(body)) return undefined
 	const record = body as { name?: unknown; success?: unknown; error?: unknown; errors?: unknown }
-	if (record.name === 'AiGatewayError') return true
+	if (record.name === 'AiGatewayError') return record
 	const errors = record.error ?? record.errors
-	return record.success === false && Array.isArray(errors)
+	return record.success === false && Array.isArray(errors) ? (errors[0] ?? record) : undefined
 }
 
 /**
@@ -125,7 +126,10 @@ export function customProviderFetch(options: {
 			)
 		} catch (error) {
 			if (init?.signal?.aborted) throw error
-			console.error(`AI Gateway could not reach ${provider}; calling the provider directly`, error)
+			console.error(
+				`AI Gateway could not reach ${provider}; calling the provider directly`,
+				describeError(error),
+			)
 			return direct(input, init)
 		}
 		if (!response.ok) {
@@ -133,10 +137,11 @@ export function customProviderFetch(options: {
 				.clone()
 				.json()
 				.catch(() => null)
-			if (isGatewayFailure(body)) {
+			const failure = gatewayFailureOf(body)
+			if (failure !== undefined) {
 				console.error(
 					`AI Gateway refused ${provider} (${response.status}); calling the provider directly`,
-					body,
+					describeError(failure),
 				)
 				return direct(input, init)
 			}

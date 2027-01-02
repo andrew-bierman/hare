@@ -235,12 +235,13 @@ import {
 	type GatewayMetadata,
 	resolveGatewayId,
 } from './gateway'
+import { describeError } from './describe-error'
 import { type ElicitationAnswer, ElicitationBroker, type ElicitationReply } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { GPT_LIVE_DELEGATION_INSTRUCTIONS, GptLiveSession, type LiveCall } from './gptlive-session'
 import { kitesurfTool } from './kitesurf'
-import { HareMcpSecretStateStore, mcpToolRefusalReason, redactMcpSecrets } from './mcp'
+import { HareMcpSecretStateStore, mcpToolRefusalReason } from './mcp'
 import { revokeMcpGrants } from './mcp-revoke'
 import {
 	DELEGATE_TOOL_NAME,
@@ -940,7 +941,7 @@ export class HareChat extends VoiceThink<Env> {
 			started = this.hasAgentToolRun(child.className, child.name)
 		} catch (error) {
 			// The SDK's run table does not exist until the first run, and reading it then throws.
-			console.warn('Refusing a sub-agent route: its run could not be read', error)
+			console.warn('Refusing a sub-agent route: its run could not be read', describeError(error))
 		}
 		if (!started) return new Response('Forbidden', { status: 403 })
 	}
@@ -1687,7 +1688,10 @@ export class HareChat extends VoiceThink<Env> {
 					this.addMessages([{ id: crypto.randomUUID(), role, parts: [{ type: 'text', text }] }]),
 				)
 				.catch((error: unknown) =>
-					console.error('Saving live voice transcript to Think session failed', error),
+					console.error(
+						'Saving live voice transcript to Think session failed',
+						describeError(error),
+					),
 				)
 		}
 		const onFatalError = () => {
@@ -1843,7 +1847,7 @@ export class HareChat extends VoiceThink<Env> {
 				callEnded: !asking,
 			}
 			if (error === undefined) console.warn('Voice task finished', details)
-			else console.error('Voice task failed', details, error)
+			else console.error('Voice task failed', details, describeError(error))
 			const targets = !asking ? [...this.#calls.keys()] : options.announce ? [connectionId] : []
 			for (const target of targets) this.#announce(target, result)
 		}
@@ -2057,7 +2061,7 @@ export class HareChat extends VoiceThink<Env> {
 					this.forceEndCall(call.connection)
 				}
 			} catch (error) {
-				console.error('Ending an idle voice call failed', error)
+				console.error('Ending an idle voice call failed', describeError(error))
 			}
 		}, VOICE_IDLE_MS)
 	}
@@ -2072,7 +2076,7 @@ export class HareChat extends VoiceThink<Env> {
 		this.#pendingLiveStarts.delete(connection.id)
 		await super.onClose(connection, code, reason, wasClean)
 		await this.#endLiveCall(connection.id).catch((error: unknown) =>
-			console.error('Charging a dropped voice call failed', error),
+			console.error('Charging a dropped voice call failed', describeError(error)),
 		)
 	}
 
@@ -2093,7 +2097,7 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		if (this.#calls.size === 0) {
 			this.#flushPendingEvents().catch((error: unknown) =>
-				console.error('Delivering held webhook events failed', error),
+				console.error('Delivering held webhook events failed', describeError(error)),
 			)
 		}
 		const loaded = this.#loaded
@@ -2315,7 +2319,7 @@ export class HareChat extends VoiceThink<Env> {
 		const call = this.#calls.get(connectionId)
 		if (!call?.connection) return
 		await this.speak(call.connection, text).catch((error: unknown) =>
-			console.error('Speaking a finished task failed', error),
+			console.error('Speaking a finished task failed', describeError(error)),
 		)
 	}
 
@@ -2776,7 +2780,7 @@ export class HareChat extends VoiceThink<Env> {
 			console.error('Session compaction summary failed', {
 				...call,
 				durationMs: Date.now() - started,
-				error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+				...describeError(error),
 			})
 			throw error
 		})
@@ -2868,7 +2872,7 @@ export class HareChat extends VoiceThink<Env> {
 		})
 		if (this.#calls.size === 0) {
 			await this.#flushPendingEvents().catch((error: unknown) =>
-				console.error('Delivering held webhook events on start failed', error),
+				console.error('Delivering held webhook events on start failed', describeError(error)),
 			)
 		}
 		// onStart is the input gate: a throw here drops the frame or alarm that woke the agent, so the
@@ -2960,7 +2964,11 @@ export class HareChat extends VoiceThink<Env> {
 				void this.#memberChat(call.promptTo)
 					.then((chat) => chat.cancelProxiedElicitation(call.orgId, call.id))
 					.catch((error: unknown) =>
-						console.warn('Cancelling a proxied MCP prompt failed', { requestId }, error),
+						console.warn(
+							'Cancelling a proxied MCP prompt failed',
+							{ requestId },
+							describeError(error),
+						),
 					)
 			}
 			signal?.addEventListener('abort', cancel)
@@ -3155,8 +3163,9 @@ export class HareChat extends VoiceThink<Env> {
 					...(capability && { client: { capabilities: { elicitation: capability } } }),
 				}).catch((error: unknown) =>
 					console.error(
-						`MCP server ${name} did not connect: ${redactMcpSecrets(error, Object.values(want.headers ?? {}))}`,
+						`MCP server ${name} did not connect`,
 						{ requestId: this.activeTurn?.requestId },
+						describeError(error),
 					),
 				)
 			})
@@ -3257,7 +3266,7 @@ export class HareChat extends VoiceThink<Env> {
 							console.warn(
 								`${owner.label} could not read its MCP server states`,
 								{ requestId: this.activeTurn?.requestId },
-								error,
+								describeError(error),
 							)
 							return []
 						}),
@@ -3275,7 +3284,7 @@ export class HareChat extends VoiceThink<Env> {
 			console.error(
 				`${owner.label} could not reach its MCP servers`,
 				{ requestId: this.activeTurn?.requestId },
-				error,
+				describeError(error),
 			)
 			this.#proxiedMcpStatus = def.mcp.servers.map(({ name }) => ({
 				name,
@@ -3427,7 +3436,11 @@ export class HareChat extends VoiceThink<Env> {
 				const provider = this.mcp.mcpConnections[name]?.options.transport.authProvider
 				if (!state || !provider || (await provider.checkState(state)).valid) return
 				await this.reconnectMcpServer(name).catch((error: unknown) =>
-					console.error(`MCP server ${name} did not renew its sign-in link`, { requestId }, error),
+					console.error(
+						`MCP server ${name} did not renew its sign-in link`,
+						{ requestId },
+						describeError(error),
+					),
 				)
 			}),
 		)
@@ -4191,7 +4204,7 @@ export class HareChat extends VoiceThink<Env> {
 				console.warn(
 					'Clearing old sub-agent runs failed',
 					{ requestId: this.activeTurn?.requestId },
-					error,
+					describeError(error),
 				),
 			),
 		)
@@ -4541,7 +4554,7 @@ export class HareChat extends VoiceThink<Env> {
 					{ idempotent: true },
 				)
 			} catch (error) {
-				console.error(`Reminder ${schedule.id} could not be armed again`, error)
+				console.error(`Reminder ${schedule.id} could not be armed again`, describeError(error))
 			}
 		}
 		// Turned off: nothing runs, and a recurring reminder resumes if the setting is turned back on. An agent
@@ -4576,7 +4589,7 @@ export class HareChat extends VoiceThink<Env> {
 			})
 		} catch (error) {
 			if (!(error instanceof AgentUnavailableError)) throw error
-			console.warn(`Reminder ${schedule.id} not run: ${error.message}`)
+			console.warn(`Reminder ${schedule.id} not run`, describeError(error))
 		}
 	}
 
@@ -4820,7 +4833,11 @@ export class HareChat extends VoiceThink<Env> {
 	async #beforeTurnInner(ctx: TurnContext): Promise<TurnConfig | void> {
 		const turn = ctx.requestId ?? null
 		for (const [label, error] of this.#unreadBlocks)
-			console.warn(`Main thread block ${label} could not be read`, { requestId: turn }, error)
+			console.warn(
+				`Main thread block ${label} could not be read`,
+				{ requestId: turn },
+				describeError(error),
+			)
 		this.#unreadBlocks.clear()
 		const origin = turnOriginFor({
 			trigger: ctx.trigger,
@@ -4960,7 +4977,11 @@ export class HareChat extends VoiceThink<Env> {
 		if (staleSlugs.length > 0) {
 			this.ctx.waitUntil(
 				archiveStaleAgentSkills(db, now, { agentId: row.agentId }).catch((error: unknown) =>
-					console.error('Archiving stale agent skills failed', { requestId: turn }, error),
+					console.error(
+						'Archiving stale agent skills failed',
+						{ requestId: turn },
+						describeError(error),
+					),
 				),
 			)
 		}
@@ -5180,7 +5201,11 @@ export class HareChat extends VoiceThink<Env> {
 			if (answer) return { action: 'substitute', output: answer.output }
 		} catch (error) {
 			// Unrecorded, a recovered turn could run it twice, so it does not run at all.
-			console.error('Recording a tool call failed', { requestId: ctx.requestId }, error)
+			console.error(
+				'Recording a tool call failed',
+				{ requestId: ctx.requestId },
+				describeError(error),
+			)
 			return {
 				action: 'block',
 				reason: NOT_RECORDED,
@@ -5293,7 +5318,7 @@ export class HareChat extends VoiceThink<Env> {
 		this.#runLog = this.#runLog
 			.then(async () => write(createDb(this.env.DB)))
 			.catch((error: unknown) =>
-				console.error('Could not record agent run', { requestId: turn }, error),
+				console.error('Could not record agent run', { requestId: turn }, describeError(error)),
 			)
 		this.ctx.waitUntil(this.#runLog)
 	}
@@ -5972,7 +5997,7 @@ export class HareChat extends VoiceThink<Env> {
 		if (this.#stepFence.isFenced) return
 		for (const item of this.#asyncTools.listPendingDeliveries(this.session.sessionId)) {
 			await this.#submitAsyncToolCompletion(item.handleId, item.text).catch((err: unknown) =>
-				console.error('Delivering fenced async tool completion failed', err),
+				console.error('Delivering fenced async tool completion failed', describeError(err)),
 			)
 		}
 	}
@@ -5987,7 +6012,7 @@ export class HareChat extends VoiceThink<Env> {
 			}
 			await this.#flushPendingAsyncToolDeliveries()
 		} catch (error) {
-			console.error('Reconciling async tools on start failed', error)
+			console.error('Reconciling async tools on start failed', describeError(error))
 		}
 	}
 
@@ -6131,7 +6156,7 @@ export class HareChat extends VoiceThink<Env> {
 	override async onWorkflowError(workflowName: string, workflowId: string, error: string) {
 		if (workflowName !== WORKFLOW_BINDING)
 			return super.onWorkflowError(workflowName, workflowId, error)
-		console.error(`Workflow run ${workflowId} failed`, error)
+		console.error(`Workflow run ${workflowId} failed`, describeError(error))
 		await this.#workflowRuns.onWorkflowError(workflowId)
 	}
 
@@ -6267,7 +6292,7 @@ export class HareChat extends VoiceThink<Env> {
 		if (status.state === 'rejected' || status.authUrl) return status
 		if (this.getMcpServers().servers[name]) {
 			await this.reconnectMcpServer(name).catch((error: unknown) =>
-				console.error(`MCP server ${name} did not reconnect`, error),
+				console.error(`MCP server ${name} did not reconnect`, describeError(error)),
 			)
 		}
 		return this.#mcpStatus(def).find((s) => s.name === name) ?? status
@@ -6305,7 +6330,7 @@ export class HareChat extends VoiceThink<Env> {
 		await this.#mcpSync
 		if (this.getMcpServers().servers[name]) {
 			await this.removeMcpServer(name).catch((error: unknown) =>
-				console.error(`MCP server ${name} did not disconnect`, error),
+				console.error(`MCP server ${name} did not disconnect`, describeError(error)),
 			)
 		}
 		return {
@@ -6340,7 +6365,7 @@ export class HareChat extends VoiceThink<Env> {
 		)
 		if (this.getMcpServers().servers[name]) {
 			await this.removeMcpServer(name).catch((error: unknown) =>
-				console.error(`MCP server ${name} sign-out failed`, error),
+				console.error(`MCP server ${name} sign-out failed`, describeError(error)),
 			)
 		}
 		await this.#reconcileMcp(def, row.organizationId)
@@ -6381,7 +6406,10 @@ export class HareChat extends VoiceThink<Env> {
 					const servers: McpServerStatus[] = await owner.getMcpStatus()
 					return [{ agentId: summary.agentId, agentName: summary.name, servers }]
 				} catch (error) {
-					console.error(`Sub-agent ${summary.agentId} MCP status is unavailable`, error)
+					console.error(
+						`Sub-agent ${summary.agentId} MCP status is unavailable`,
+						describeError(error),
+					)
 					return []
 				}
 			}),

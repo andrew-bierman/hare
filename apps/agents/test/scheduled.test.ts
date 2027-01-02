@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { reconcileLastHour } from '../src/reconcile'
 import { HareAgents } from '../src/server'
 import { seedBillingOrg, seedOrg } from './helpers'
+import { captureLogs, outsideError } from './outside-error'
 
 const HOUR = 3_600_000
 /** A cron time whose window, the full hour before it, covers what a test just posted to the ledger. */
@@ -45,7 +46,7 @@ describe('reconcileLastHour', () => {
 
 describe('scheduled', () => {
 	it('still reconciles and prunes when the catalog step fails, then reports the failure', async () => {
-		vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		const logs = captureLogs()
 		const orgId = await seedBillingOrg({ balance: 1_000 })
 		const scheduledTime = nextHour()
 		let failed = false
@@ -55,7 +56,7 @@ describe('scheduled', () => {
 					return (sql: string) => {
 						if (!failed && sql.includes('model_catalog')) {
 							failed = true
-							throw new Error('D1 is unavailable')
+							throw outsideError()
 						}
 						return target.prepare(sql)
 					}
@@ -73,6 +74,10 @@ describe('scheduled', () => {
 				createScheduledController({ scheduledTime: new Date(scheduledTime), cron: '5 * * * *' }),
 			),
 		).rejects.toThrow('Scheduled work failed')
+		logs.restore()
+		expect(logs.line('Cron step catalog failed')[1]).toMatchObject({
+			messageLength: expect.any(Number),
+		})
 		expect(failed).toBe(true)
 		const run = await env.DB.prepare(
 			'select window_end as windowEnd from reconcile_runs where organization_id = ?',

@@ -11,6 +11,7 @@ import {
 } from '@hare/definition'
 import type { AgentInstance } from '@hare/data'
 import type { Agent } from 'agents'
+import { describeError } from '../describe-error'
 import { agentRunInstanceName } from '../runs'
 import { safeError, stepTurnKey, stopStepTurn } from './step-turns'
 import { type RunOwner, type RunRow, type Sql, WorkflowRunStore } from './store'
@@ -148,7 +149,7 @@ export class MemberWorkflowRuns {
 			this.#creating.set(runId, created)
 			await created
 		} catch (error) {
-			console.error('Starting a workflow run failed', error)
+			console.error('Starting a workflow run failed', describeError(error))
 			// If the instance was created after all, it finds its run ended and stops at its first step.
 			this.#store.endRun({
 				runId,
@@ -290,7 +291,7 @@ export class MemberWorkflowRuns {
 			try {
 				this.#onApprovalNeeded({ runId, workflow: run.workflow, message: text })
 			} catch (error) {
-				console.error('Telling the member about a workflow approval failed', error)
+				console.error('Telling the member about a workflow approval failed', describeError(error))
 			}
 		}
 		return { state: 'started' }
@@ -416,7 +417,10 @@ export class MemberWorkflowRuns {
 			stops,
 			terminate &&
 				this.#agent.terminateWorkflow(runId).catch((error: unknown) => {
-					console.warn(`Terminating workflow run ${runId} failed; it stops at its next step`, error)
+					console.warn(
+						`Terminating workflow run ${runId} failed; it stops at its next step`,
+						describeError(error),
+					)
 				}),
 		])
 		return true
@@ -436,7 +440,10 @@ export class MemberWorkflowRuns {
 			})
 			this.#store.raiseStepCost({ runId, stepId, costMicroUsd })
 		} catch (error) {
-			console.error(`Stopping the turn of workflow step ${runId}/${stepId} failed`, error)
+			console.error(
+				`Stopping the turn of workflow step ${runId}/${stepId} failed`,
+				describeError(error),
+			)
 			// The turn may still be spending, so try again.
 			await this.#agent.schedule(30, 'checkWorkflowRun' as keyof Agent<Env>, runId)
 		}
@@ -450,7 +457,10 @@ export class MemberWorkflowRuns {
 			})
 			this.#store.eventDelivered(runId, stepId)
 		} catch (error) {
-			console.error('Sending a workflow approval failed; the next check sends it again', error)
+			console.error(
+				'Sending a workflow approval failed; the next check sends it again',
+				describeError(error),
+			)
 			await this.#agent.schedule(30, 'checkWorkflowRun' as keyof Agent<Env>, runId)
 		}
 	}
@@ -469,7 +479,7 @@ export class MemberWorkflowRuns {
 			failure = instance.error
 		} catch (error) {
 			if (!isMissing(error)) {
-				console.error(`Checking workflow run ${runId} failed`, error)
+				console.error(`Checking workflow run ${runId} failed`, describeError(error))
 				return
 			}
 			status = 'unknown'

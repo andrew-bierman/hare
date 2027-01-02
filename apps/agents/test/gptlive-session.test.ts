@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { GptLiveSession, type GptLiveSessionOptions } from '../src/gptlive-session'
 import type { LiveSocketConnect } from '../src/live-voice-session'
 import { fakeGptLiveSocket } from './gptlive-fake-server'
+import { captureLogs, PRIVATE } from './outside-error'
 
 const TIMING = { turnGapMs: 30, speechGapMs: 30, requestSettleMs: 15 }
 
@@ -345,13 +346,13 @@ describe('GptLiveSession', () => {
 	})
 
 	it('carries on after an error that ends no session, and ends when the server says so', async () => {
-		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		const logs = captureLogs()
 		const { server, session, errors, socket, ready } = startSession()
 		await ready()
-		server.fails('Audio was cut off by moderation.')
+		server.fails(PRIVATE)
 		expect(session.ended).toBe(false)
-		expect(warn).toHaveBeenCalled()
-		warn.mockRestore()
+		logs.restore()
+		expect(logs.line('GPT-Live refused a command')[1]).toEqual({ messageLength: PRIVATE.length })
 
 		server.reportsUsage(40)
 		server.ends('expired')

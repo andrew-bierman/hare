@@ -31,6 +31,7 @@ import {
 } from './delete-agent'
 import { authorize } from './authorize'
 import { quietCodemodeLog } from './codemode-log'
+import { describeError } from './describe-error'
 import {
 	deleteAgentFileRpc,
 	type DeleteAgentFileRpcInput,
@@ -104,7 +105,7 @@ function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 					} catch (error) {
 						console.error(
 							'AI Gateway catalog refresh failed; keeping last good gateway models',
-							error,
+							describeError(error),
 						)
 						return undefined
 					}
@@ -141,7 +142,7 @@ export class HareAgents
 			try {
 				await run()
 			} catch (error) {
-				console.error(`Cron step ${name} failed`, error)
+				console.error(`Cron step ${name} failed`, describeError(error))
 				failures.push(error)
 			}
 		}

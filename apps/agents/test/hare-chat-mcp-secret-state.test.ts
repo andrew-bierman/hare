@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { HareMcpSecretStateStore, redactMcpSecrets, type SqlExec } from '../src/mcp'
+import { HareMcpSecretStateStore, type SqlExec } from '../src/mcp'
 
-describe('HareMcpSecretStateStore & redactMcpSecrets', () => {
-	it('stores, updates, and clears secret fingerprints and redacts secret values', () => {
+describe('HareMcpSecretStateStore', () => {
+	it('stores, updates, and clears secret fingerprints', () => {
 		const rows = new Map<string, string>()
 		let selects = 0
 		let inserts = 0
@@ -47,10 +47,5 @@ describe('HareMcpSecretStateStore & redactMcpSecrets', () => {
 		store.clear('srv-1')
 		expect(deletes).toBe(1)
 		expect(store.get('srv-1')).toBeNull()
-
-		expect(redactMcpSecrets(new Error('bad token sk-secret-123 here'), ['sk-secret-123', ''])).toBe(
-			'bad token [redacted] here',
-		)
-		expect(redactMcpSecrets('plain error', [])).toBe('plain error')
 	})
 })

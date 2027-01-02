@@ -230,7 +230,10 @@ describe('HarePendingEventStore', () => {
 				}),
 			).rejects.toThrow('Temporary network error')
 
-			expect(warnSpy).toHaveBeenCalledWith('Held webhook event wh-unavail not run: Agent disabled')
+			expect(warnSpy).toHaveBeenCalledWith('Held webhook event wh-unavail not run', {
+				error: 'Error',
+				messageLength: 'Agent disabled'.length,
+			})
 			expect(db.getRows().map((r) => r.webhookId)).toEqual(['wh-transient'])
 		} finally {
 			warnSpy.mockRestore()
