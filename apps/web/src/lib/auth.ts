@@ -104,6 +104,17 @@ function ensureNativeClient(db: Db) {
 	return run
 }
 
+/** The session behind a verification value that is an OAuth authorization code, else undefined. */
+function authorizationCodeSessionId(value: string): string | undefined {
+	try {
+		const parsed = JSON.parse(value) as { type?: string; sessionId?: string } | null
+		return parsed?.type === 'authorization_code' ? parsed.sessionId : undefined
+	} catch {
+		// Other verification values are not JSON.
+		return undefined
+	}
+}
+
 const AUTH_BASE_PATH = '/api/auth'
 export const INVITE_COOKIE = 'hare_invite'
 
@@ -616,6 +627,26 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 			},
 		},
 		databaseHooks: {
+			// Every OAuth authorization code is stored here, however the authorization was reached. A token
+			// outlives the session it came from, so an administrator signed in as someone gets none.
+			verification: {
+				create: {
+					before: async ({ value }) => {
+						const sessionId = authorizationCodeSessionId(value)
+						if (!sessionId) return
+						const [from] = await db
+							.select({ impersonatedBy: session.impersonatedBy })
+							.from(session)
+							.where(eq(session.id, sessionId))
+						if (from?.impersonatedBy) {
+							throw new APIError('FORBIDDEN', {
+								error: 'access_denied',
+								message: 'Apps cannot be connected while signed in as someone else.',
+							})
+						}
+					},
+				},
+			},
 			account: {
 				delete: {
 					after: async (unlinked) => {
