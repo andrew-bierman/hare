@@ -6,24 +6,28 @@ struct ChatWindowTests {
 		range.map { UIMessage.user("\($0)", id: "\($0)") }
 	}
 
-	@Test func followsTheNewestMessages() {
+	@Test func drawsTheNewestMessages() {
 		let window = ChatWindow(step: 3)
 		#expect(window.visible(in: messages(0..<10)).map(\.id) == ["7", "8", "9"])
-		#expect(window.visible(in: messages(0..<11)).map(\.id) == ["8", "9", "10"])
 		#expect(window.hidesEarlier(in: messages(0..<10)))
 		#expect(window.visible(in: messages(0..<2)).count == 2)
 		#expect(!window.hidesEarlier(in: messages(0..<3)))
 		#expect(window.visible(in: []).isEmpty)
 	}
 
-	@Test func keepsTheOldestMessageWhileHeld() {
+	@Test func keepsTheOldestMessageWhileNewOnesArrive() {
 		var window = ChatWindow(step: 3)
 		window.hold(in: messages(0..<10))
-		#expect(window.visible(in: messages(0..<12)).map(\.id) == ["7", "8", "9", "10", "11"])
 		window.hold(in: messages(0..<12))
-		#expect(window.visible(in: messages(0..<12)).count == 5)
-		window.reset()
-		#expect(window.visible(in: messages(0..<12)).count == 3)
+		#expect(window.visible(in: messages(0..<12)).map(\.id) == ["7", "8", "9", "10", "11"])
+	}
+
+	@Test func trimsAtTwiceTheStep() {
+		var window = ChatWindow(step: 3)
+		window.hold(in: messages(0..<10))
+		#expect(!window.trim(in: messages(0..<12)))
+		#expect(window.trim(in: messages(0..<13)))
+		#expect(window.visible(in: messages(0..<13)).map(\.id) == ["10", "11", "12"])
 	}
 
 	@Test func extendsOneStepAtATime() {
@@ -31,11 +35,10 @@ struct ChatWindowTests {
 		window.extend(in: messages(0..<7))
 		#expect(window.visible(in: messages(0..<7)).first?.id == "1")
 		window.extend(in: messages(0..<7))
-		#expect(window.visible(in: messages(0..<7)).first?.id == "0")
+		#expect(window.visible(in: messages(0..<7)).count == 7)
 		#expect(!window.hidesEarlier(in: messages(0..<7)))
 	}
 
-	/// Earlier messages paged in from the server go above the held one.
 	@Test func extendsIntoAPageLoadedAbove() {
 		var window = ChatWindow(step: 3)
 		window.hold(in: messages(5..<8))
@@ -44,7 +47,17 @@ struct ChatWindowTests {
 		#expect(window.visible(in: messages(0..<8)).first?.id == "2")
 	}
 
-	@Test func showsTheNewestWhenTheHeldMessageIsGone() {
+	/// Loading earlier messages replaces a compaction summary, the oldest one drawn, with the messages it covers.
+	@Test func keepsThePlaceWhenTheSummaryIsReplaced() {
+		var window = ChatWindow(step: 3)
+		let compacted = [UIMessage.user("Summary", id: "summary")] + messages(10..<22)
+		for _ in 0..<4 { window.extend(in: compacted) }
+		#expect(window.visible(in: compacted).first?.id == "summary")
+		window.extend(in: messages(5..<22))
+		#expect(window.visible(in: messages(5..<22)).first?.id == "7")
+	}
+
+	@Test func drawsTheNewestWhenEverythingDrawnIsGone() {
 		var window = ChatWindow(step: 3)
 		window.hold(in: messages(0..<4))
 		#expect(window.visible(in: messages(20..<30)).map(\.id) == ["27", "28", "29"])

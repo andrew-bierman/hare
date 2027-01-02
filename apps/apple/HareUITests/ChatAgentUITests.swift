@@ -426,6 +426,30 @@ final class ChatAgentUITests: XCTestCase {
 		for _ in 0..<20 where !first.isHittable { flickTranscriptUp(in: app, velocity: .fast) }
 		XCTAssertTrue(first.isHittable, "Scrolling up should reach the first message of the conversation")
 		XCTAssertTrue(app.staticTexts["Start of the conversation"].exists)
+
+		app.buttons["Jump to bottom"].tap()
+		XCTAssertTrue(
+			waitForHittable(app.staticTexts["Question 190"]), "Jump to bottom should return to the newest messages")
+		XCTAssertFalse(first.exists, "Earlier messages needn't stay drawn")
+	}
+
+	/// Scrolling back down by hand, without the button, ends at the newest message too.
+	@MainActor
+	func testScrollingBackDownByHandReturnsToTheNewestMessage() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "110"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		let newest = app.staticTexts["Question 190"]
+		XCTAssertTrue(newest.waitForExistence(timeout: 20))
+		for _ in 0..<40 where !app.staticTexts["Question 92"].exists { flickTranscriptUp(in: app, velocity: .fast) }
+		XCTAssertTrue(app.staticTexts["Question 92"].exists)
+		for _ in 0..<60 where !newest.isHittable { app.swipeUp(velocity: .fast) }
+		XCTAssertTrue(newest.isHittable)
+		for _ in 0..<5 where app.buttons["Jump to bottom"].exists { app.swipeUp() }
+		XCTAssertTrue(waitForDisappearance(of: app.staticTexts["Question 92"]), "Earlier messages needn't stay drawn")
+		XCTAssertTrue(newest.isHittable, "The newest message should still be on screen")
 	}
 
 	/// A thread too short to scroll stays where it is and loads earlier messages when asked.

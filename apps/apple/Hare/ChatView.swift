@@ -234,6 +234,12 @@ private struct ChatThread: View {
 		window.extend(in: session.shown)
 	}
 
+	/// Stops drawing earlier messages the reader has left, and never while they read further up.
+	private func trimAtBottom(_ proxy: ScrollViewProxy) {
+		guard scrollPolicy.following, !scrollPolicy.isUserScrolling, window.trim(in: session.shown) else { return }
+		scrollToBottomWithoutAnimation { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
+	}
+
 	private func scrollToBottomWithoutAnimation(_ action: () -> Void) {
 		var transaction = Transaction()
 		transaction.disablesAnimations = true
@@ -454,6 +460,7 @@ private struct ChatThread: View {
 					.onScrollPhaseChange { _, phase, _ in
 						scrollPolicy.scrollPhaseChanged(
 							isUserScrolling: phase == .tracking || phase == .interacting || phase == .decelerating)
+						if phase == .idle { trimAtBottom(proxy) }
 					}
 					.onScrollGeometryChange(for: ChatScrollMetrics.self) { geometry in
 						// `visibleRect` reaches behind the composer and keyboard, so a short reply under them
@@ -475,8 +482,8 @@ private struct ChatThread: View {
 							}
 						}
 					}
-					.onChange(of: scrollPolicy.scrollTargetsEnabled) { _, isReadingUp in
-						if isReadingUp { window.hold(in: session.shown) }
+					.onChange(of: session.hasThread, initial: true) { _, hasThread in
+						if hasThread { window.hold(in: session.shown) }
 					}
 					.onChange(of: session.streaming) { _, reply in
 						if scrollPolicy.following, reply != nil, scrollPolicy.isBelowBottom {
@@ -487,6 +494,7 @@ private struct ChatThread: View {
 					}
 					.onChange(of: shown.last?.id, initial: true) { previous, id in
 						let wasFollowing = scrollPolicy.following
+						trimAtBottom(proxy)
 						if scrollPolicy.latestMessageChanged(
 							previousID: previous, newID: id, isUserMessage: shown.last?.countsAsUserMessage ?? false
 						), (previous == nil && shown.count > 1) || !wasFollowing || scrollPolicy.isBelowBottom {
@@ -508,7 +516,6 @@ private struct ChatThread: View {
 						Group {
 							if !scrollPolicy.isNearBottom {
 								Button {
-									window.reset()
 									scrollPolicy.jumpToBottom()
 									withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
 										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
