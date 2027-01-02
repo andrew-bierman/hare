@@ -547,7 +547,7 @@ final class Trace: XCTestCase {
 			"-XLabel", String(name.split(separator: " ").last!.dropLast()), "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
 		] + extra + (up ? ["-XUp", "YES"] : [])
 		app.launch()
-		Thread.sleep(forTimeInterval: up ? 30 : 27)
+		Thread.sleep(forTimeInterval: up ? 39 : 27)
 		app.terminate()
 	}
 	@MainActor func testA0Throwaway() { go("L", ["-XLazy", "YES", "-XStep", "1000"]) }

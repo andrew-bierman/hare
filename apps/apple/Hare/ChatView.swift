@@ -1,3 +1,6 @@
+#if os(iOS)
+import UIKit
+#endif
 import Accessibility
 import HareKit
 import HareUI
@@ -42,6 +45,15 @@ struct XStack<C: View>: View {
 		}
 	}
 }
+
+#if os(iOS)
+@MainActor func tallestScrollView() -> UIScrollView? {
+	var found: [UIScrollView] = []
+	func walk(_ view: UIView) { if let s = view as? UIScrollView { found.append(s) }; view.subviews.forEach(walk) }
+	for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.windows.forEach(walk) }
+	return found.max { $0.contentSize.height < $1.contentSize.height }
+}
+#endif
 
 struct ChatView: View {
 	let agent: Agent
@@ -611,7 +623,21 @@ private struct ChatThread: View {
 			plog("PHASE stream")
 			try? await Task.sleep(for: .seconds(10))
 			let used = Int(Double(clock() - cpu) / Double(CLOCKS_PER_SEC) * 1000)
-			plog("PHASE end cpu \(used)ms rows \(window.visible(in: session.shown).count) following \(scrollPolicy.following) counts \(xCounts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))")
+			#if os(iOS)
+			if xon("XUp"), let scroll = tallestScrollView() {
+				plog("PHASE scroll at \(Int(scroll.contentOffset.y)) of \(Int(scroll.contentSize.height))")
+				scrollPolicy.scrollPhaseChanged(isUserScrolling: true)
+				let start = Date(); var step = 12.0
+				while Date().timeIntervalSince(start) < 8 {
+					let y = scroll.contentOffset.y + step
+					if y > 6000 { step = -12 } else if y < 100 { step = 12 }
+					scroll.contentOffset.y = y
+					try? await Task.sleep(for: .milliseconds(16))
+				}
+				scrollPolicy.scrollPhaseChanged(isUserScrolling: false)
+			}
+			#endif
+			plog("PHASE end cpu \(used)ms rows \(window.visible(in: session.shown).count) following \(scrollPolicy.following) away \(session.readerIsAway) counts \(xCounts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))")
 		}
 		.onChange(of: session.streaming?.id) { oldID, newID in
 			if oldID != nil, newID == nil {
