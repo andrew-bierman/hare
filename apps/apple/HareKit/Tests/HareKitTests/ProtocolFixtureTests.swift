@@ -137,6 +137,52 @@ struct ProtocolFixtureTests {
 		let parts = try #require(session.streaming?.uiParts)
 		#expect(parts == [.stepStart, .reasoning("Thinking it over.", streaming: false), .text("Hello ", streaming: true)])
 	}
+
+	@MainActor
+	@Test func fastTextShowsInFewUpdatesAndLosesNothing() async throws {
+		let (session, receive) = Self.startedReply()
+		for number in 0..<100 { receive(["type": "text-delta", "id": "t", "delta": .string("\(number) ")]) }
+		#expect(session.streaming?.text == "0 ", "Text right after an update waits")
+		let all = (0..<100).map { "\($0) " }.joined()
+		for _ in 0..<100 where session.streaming?.text != all { try await Task.sleep(for: .milliseconds(20)) }
+		#expect(session.streaming?.text == all, "The text that waited shows without another chunk")
+		receive(["type": "text-delta", "id": "t", "delta": "end"])
+		receive(["type": "text-end", "id": "t"])
+		#expect(session.streaming?.text == all + "end", "The end of the text doesn't wait")
+	}
+
+	@MainActor
+	@Test func textThatWaitsShowsWhenTheReaderComesBack() {
+		let (session, receive) = Self.startedReply()
+		session.readerIsAway = true
+		for word in ["one ", "two ", "three"] { receive(["type": "text-delta", "id": "t", "delta": .string(word)]) }
+		#expect(session.streaming?.text == "one ")
+		session.readerIsAway = false
+		#expect(session.streaming?.text == "one two three")
+	}
+
+	@MainActor
+	@Test func aReplyThatEndsKeepsTheTextThatWaited() {
+		let (session, receive) = Self.startedReply()
+		for word in ["one ", "two ", "three"] { receive(["type": "text-delta", "id": "t", "delta": .string(word)]) }
+		session.handle(#"{"type":"cf_agent_use_chat_response","id":"r","body":"","done":true}"#)
+		#expect(session.streaming == nil)
+		#expect(session.messages.last?.text == "one two three")
+	}
+
+	/// A session whose reply has started its text, and a way to send it more chunks.
+	@MainActor
+	private static func startedReply() -> (ChatSession, (JSONValue) -> Void) {
+		let session = ChatSession(agentID: "fast", connector: { throw CancellationError() }, defaults: TestDefaults.make())
+		let receive = { (chunk: JSONValue) in
+			session.handle(JSONValue.object([
+				"type": "cf_agent_use_chat_response", "id": "r", "body": .string(chunk.jsonString), "done": false,
+			]).jsonString)
+		}
+		receive(["type": "start", "messageId": "m"])
+		receive(["type": "text-start", "id": "t"])
+		return (session, receive)
+	}
 }
 
 enum TestDefaults {

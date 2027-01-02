@@ -8,18 +8,26 @@ public actor StubChatSocket: ChatSocket {
 	private var closed = false
 	private var memory = ""
 	private let thread: [UIMessage]
+	/// Messages before `thread`, oldest first, for the history pager.
+	private let olderThread: [UIMessage]
 	private var mcpServers: [McpServerStatus]
 
 	/// Whether the next reply fails, as a provider error does. Only the first one can.
 	private var nextReplyFails: Bool
+	/// Whether a reply arrives a line at a time over several seconds, as a model writes.
+	private let repliesSlowly: Bool
+	/// The slow reply being written, for Stop.
+	private var slowReply: (id: JSONValue, task: Task<Void, any Error>)?
 
 	public init(
-		mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false, thread: [UIMessage] = [],
-		initialFrames: [JSONValue] = []
+		mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false, repliesSlowly: Bool = false,
+		thread: [UIMessage] = [], olderThread: [UIMessage] = [], initialFrames: [JSONValue] = []
 	) {
 		self.mcpServers = mcpServers
 		nextReplyFails = firstReplyFails
+		self.repliesSlowly = repliesSlowly
 		self.thread = thread
+		self.olderThread = olderThread
 		inbox = [
 			#"{"type":"cf_agent_identity","name":"stub","agent":"hare-chat"}"#,
 			JSONValue.object(["type": "cf_agent_chat_messages", "messages": .array(thread.map(\.json))]).jsonString,
@@ -34,6 +42,17 @@ public actor StubChatSocket: ChatSocket {
 		}
 		guard let id = frame["id"] else { return }
 		if frame["type"] == "rpc" {
+			if frame["method"] == "getHistoryPage", !olderThread.isEmpty {
+				let request = frame["args"]?.array?.first
+				let all = olderThread + thread
+				let end = all.firstIndex { $0.id == request?["before"]?.string } ?? all.endIndex
+				let start = max(0, end - Int(request?["limit"]?.number ?? 50))
+				reply(to: id, with: [
+					"messages": .array(all[start..<end].reversed().map(\.json)),
+					"nextBefore": start > 0 ? .string(all[start].id) : .null,
+				])
+				return
+			}
 			answer(id: id, method: frame["method"]?.string ?? "", argument: frame["args"]?.array?.first?.string ?? "")
 			return
 		}
@@ -45,14 +64,30 @@ public actor StubChatSocket: ChatSocket {
 			]).jsonString)
 			return
 		}
-		let chunks: [JSONValue] = [
-			["type": "start", "messageId": .string(UUID().uuidString)], ["type": "start-step"],
-			["type": "text-start", "id": "t"], ["type": "text-delta", "id": "t", "delta": "Hello from the **stub** agent."],
-			["type": "text-end", "id": "t"], ["type": "finish-step"], ["type": "finish", "finishReason": "stop"],
-		]
-		for chunk in chunks {
-			deliver(JSONValue.object(["type": "cf_agent_use_chat_response", "id": id, "body": .string(chunk.jsonString), "done": false]).jsonString)
+		if repliesSlowly {
+			let task = Task { try await streamReply(to: id, lines: (1...240).map { "Line \($0) of a slow reply.\n\n" }, pause: .milliseconds(750)) }
+			slowReply = (id, task)
+		} else {
+			try await streamReply(to: id, lines: ["Hello from the **stub** agent."], pause: nil)
 		}
+	}
+
+	private func streamReply(to id: JSONValue, lines: [String], pause: Duration?) async throws {
+		func deliverChunk(_ chunk: JSONValue) {
+			deliver(JSONValue.object([
+				"type": "cf_agent_use_chat_response", "id": id, "body": .string(chunk.jsonString), "done": false,
+			]).jsonString)
+		}
+		deliverChunk(["type": "start", "messageId": .string(UUID().uuidString)])
+		deliverChunk(["type": "start-step"])
+		deliverChunk(["type": "text-start", "id": "t"])
+		for line in lines {
+			deliverChunk(["type": "text-delta", "id": "t", "delta": .string(line)])
+			if let pause { try await Task.sleep(for: pause) }
+		}
+		deliverChunk(["type": "text-end", "id": "t"])
+		deliverChunk(["type": "finish-step"])
+		deliverChunk(["type": "finish", "finishReason": "stop"])
 		deliver(JSONValue.object(["type": "cf_agent_use_chat_response", "id": id, "body": "", "done": true]).jsonString)
 	}
 
@@ -86,6 +121,12 @@ public actor StubChatSocket: ChatSocket {
 		case "getElicitations":
 			reply(to: id, with: .array([]))
 		case "stopReply":
+			if let slowReply, !slowReply.task.isCancelled {
+				slowReply.task.cancel()
+				deliver(JSONValue.object([
+					"type": "cf_agent_use_chat_response", "id": slowReply.id, "body": "", "done": true,
+				]).jsonString)
+			}
 			reply(to: id, with: .bool(true))
 		case "cancelTask":
 			deliver(JSONValue.object([

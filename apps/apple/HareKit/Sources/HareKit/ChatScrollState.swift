@@ -7,6 +7,8 @@ public struct ChatScrollMetrics: Equatable, Sendable {
 	public let isNearBottom: Bool
 	/// Within the resting bottom zone (24pt) where returning to `.idle` can resume auto-follow.
 	public let isAtBottom: Bool
+	/// Within 40pt of the top, where earlier messages load.
+	public let isNearTop: Bool
 	/// Measurably short of the bottom on a scrollable thread (> 4pt below `visibleRect.maxY`).
 	public let isBelowBottom: Bool
 	/// Quantized content height (4pt buckets) so sub-pixel jitter does not retrigger auto-scroll.
@@ -20,6 +22,7 @@ public struct ChatScrollMetrics: Equatable, Sendable {
 		let distance = contentHeight - visibleMaxY
 		isNearBottom = distance < 80
 		isAtBottom = distance < 24
+		isNearTop = visibleMaxY - visibleHeight < 40
 		isBelowBottom = distance > 4 && contentHeight > visibleHeight
 		contentHeightBucket = Int((contentHeight / 4).rounded())
 		visibleHeightBucket = Int((visibleHeight / 4).rounded())
@@ -29,8 +32,8 @@ public struct ChatScrollMetrics: Equatable, Sendable {
 
 /// Decides when a chat transcript stays anchored to the bottom versus yields to the reader.
 ///
-/// Opening a long `LazyVStack` thread (cached or streamed from the socket) lays out estimated row
-/// heights first, so a single `scrollTo(edge: .bottom)` lands halfway while real markdown and card
+/// Opening a long thread (cached or streamed from the socket) can lay out before its rows
+/// reach their full height, so a single `scrollTo(edge: .bottom)` lands halfway while real markdown and card
 /// heights expand `contentSize.height`. Keeping `following` active across layout growth until the
 /// reader starts scrolling ensures initial open and content expansion settle at the true bottom
 /// without yanking the reader back during or after an upward scroll.
@@ -45,6 +48,7 @@ public struct ChatScrollPolicy: Equatable, Sendable {
 	private var lastIsAtBottom = true
 	private var lastDistanceBucket = 0
 	private var gestureStartDistanceBucket = 0
+	private var mayLoadEarlier = true
 
 	public init(following: Bool = true, isNearBottom: Bool = true, isUserScrolling: Bool = false) {
 		self.following = following
@@ -110,11 +114,24 @@ public struct ChatScrollPolicy: Equatable, Sendable {
 		guard following, !isUserScrolling, hasMessages, new.isBelowBottom else {
 			return false
 		}
-		// Re-scroll only on first geometry read, lazy row height growth, or viewport shrink
+		// Re-scroll only on first geometry read, row height growth, or viewport shrink
 		// (keyboard, Duo fold/rotation) — never merely because distance grew past 4pt.
 		return isInitial
 			|| new.contentHeightBucket > old.contentHeightBucket
 			|| new.visibleHeightBucket < old.visibleHeightBucket
+	}
+
+	/// Whether the reader has just reached the top, so earlier messages should load. Once per visit, or a failed
+	/// load would start again with every movement. Messages that appear above push the reader away from the top.
+	/// That changes the height too, which alone never counts as reaching it.
+	public mutating func reachedTop(from old: ChatScrollMetrics, to new: ChatScrollMetrics, canLoad: Bool) -> Bool {
+		guard new.isNearTop else {
+			mayLoadEarlier = true
+			return false
+		}
+		guard canLoad, mayLoadEarlier, shouldAutoLoadOlder, new.contentHeightBucket == old.contentHeightBucket else { return false }
+		mayLoadEarlier = false
+		return true
 	}
 
 	/// Handles initial mount (`initial: true`) and changes to the newest message id.
@@ -172,6 +189,10 @@ public final class ChatScrollController {
 		let shouldScroll = policy.geometryChanged(from: old, to: new, hasMessages: hasMessages)
 		syncObservedState()
 		return shouldScroll
+	}
+
+	public func reachedTop(from old: ChatScrollMetrics, to new: ChatScrollMetrics, canLoad: Bool) -> Bool {
+		policy.reachedTop(from: old, to: new, canLoad: canLoad)
 	}
 
 	public func latestMessageChanged(

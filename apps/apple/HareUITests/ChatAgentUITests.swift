@@ -342,6 +342,224 @@ final class ChatAgentUITests: XCTestCase {
 			"Jump to bottom should remain visible while the reader stays scrolled up")
 	}
 
+	/// Scrolling up at the largest text size used to freeze the app on iOS 26.5.
+	@MainActor
+	func testLongThreadScrollsToTheTopAndBackAtLargestText() throws {
+		let app = launchLongThreadAtLargestText()
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+		scrollThreadToTopAndBack(in: app)
+	}
+
+	/// The message field grows while the reader is scrolled up, and a reply streams in below.
+	@MainActor
+	func testLongThreadStaysResponsiveWhileTypingAndStreaming() throws {
+		let app = launchLongThreadAtLargestText(extraArguments: ["-HareStubSlowReply", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+		let jumpToBottom = app.buttons["Jump to bottom"]
+		flickTranscriptUp(in: app, velocity: .fast)
+		XCTAssertTrue(jumpToBottom.waitForExistence(timeout: 8), "Scrolling up should reveal Jump to bottom")
+
+		let composer = waitForMessageComposer(in: app)
+		focusAndType("A message long enough to need several lines, so the field grows while the thread is scrolled up.", into: composer, in: app)
+		let send = app.buttons["Send"]
+		XCTAssertTrue(waitForEnabled(send, timeout: 8), "The app should still answer after the field grew")
+		send.tap()
+
+		// The reply streams for about three minutes.
+		for _ in 0..<3 {
+			flickTranscriptUp(in: app, velocity: .fast)
+			XCTAssertTrue(jumpToBottom.waitForExistence(timeout: 8), "Scrolling up should work while a reply streams")
+			jumpToBottom.tap()
+			XCTAssertTrue(waitForDisappearance(of: jumpToBottom), "Jump to bottom should return to the newest line")
+		}
+		let lastLine = app.staticTexts["Line 240 of a slow reply."]
+		XCTAssertFalse(lastLine.exists, "The reply should still be streaming, or the scrolling above proved nothing")
+		XCTAssertTrue(lastLine.waitForExistence(timeout: 200), "The reply should finish")
+		XCTAssertTrue(waitForHittable(lastLine), "The thread should follow the reply to its end")
+	}
+
+	/// Stop ends the reply where it is: no more text arrives, and what came before stays.
+	@MainActor
+	func testStopEndsAReplyAndKeepsItsText() throws {
+		let app = launchSignedInApp(extraArguments: [
+			"-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "60", "-HareStubSlowReply", "YES",
+		])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		focusAndType("Hi", into: waitForMessageComposer(in: app), in: app)
+		app.buttons["Send"].tap()
+		XCTAssertTrue(app.staticTexts["Line 3 of a slow reply."].waitForExistence(timeout: 20))
+
+		let stop = app.buttons["Stop"]
+		stop.tap()
+		XCTAssertTrue(waitForDisappearance(of: stop, timeout: 3), "Stop should end the reply at once")
+		let lines = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'of a slow reply.'"))
+		let stopped = lines.count
+		XCTAssertGreaterThanOrEqual(stopped, 3, "The text that had arrived should stay")
+		// Four more lines would arrive in this time.
+		Thread.sleep(forTimeInterval: 3)
+		XCTAssertEqual(lines.count, stopped, "No text should arrive after Stop")
+	}
+
+	/// Returning to the bottom while a reply streams stops drawing the earlier messages before the reply ends.
+	@MainActor
+	func testJumpToBottomDuringAReplyReturnsToTheNewestMessages() throws {
+		let app = launchSignedInApp(extraArguments: [
+			"-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "60", "-HareStubSlowReply", "YES",
+		])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		focusAndType("Hi", into: waitForMessageComposer(in: app), in: app)
+		app.buttons["Send"].tap()
+		XCTAssertTrue(app.staticTexts["Line 1 of a slow reply."].waitForExistence(timeout: 20))
+
+		let earlier = app.staticTexts["Question 132"]
+		for _ in 0..<15 where !earlier.exists {
+			for _ in 0..<3 { flickTranscriptUp(in: app, velocity: .fast) }
+		}
+		XCTAssertTrue(earlier.exists)
+		app.buttons["Jump to bottom"].tap()
+		XCTAssertTrue(waitForDisappearance(of: earlier), "Earlier messages needn't stay drawn")
+		XCTAssertFalse(app.staticTexts["Line 240 of a slow reply."].exists, "The reply should still be streaming")
+		XCTAssertFalse(app.buttons["Jump to bottom"].exists, "The thread should follow the reply again")
+	}
+
+	/// Each time the reader reaches the top, up to 30 earlier messages appear above the one being read: first those the
+	/// app already has, then those from the agent, which sends 50 at a time.
+	@MainActor
+	func testEarlierMessagesAppearInStepsBackToTheFirst() throws {
+		// The app has messages 132 to 191 and draws 162 to 191. Questions have even numbers.
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "60"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		XCTAssertTrue(
+			app.staticTexts["Final message at the very bottom of the thread."].firstMatch.waitForExistence(timeout: 20))
+
+		for (reading, oldest) in [(162, 132), (132, 102), (102, 82), (82, 52), (52, 32), (32, 2), (2, 0)] {
+			let top = app.staticTexts["Question \(reading)"]
+			var before = top.frame.minY
+			for _ in 0..<60 where !app.staticTexts["Question \(oldest)"].exists {
+				// Near the top, drag without momentum: a flick would carry on into the page that just loaded.
+				before = top.frame.minY
+				if before < -1500 {
+					flickTranscriptUp(in: app, velocity: .fast)
+				} else {
+					dragTranscriptUp(in: app)
+				}
+			}
+			XCTAssertTrue(app.staticTexts["Question \(oldest)"].exists, "Reaching the top should load the next page")
+			// A second step would appear within this time.
+			Thread.sleep(forTimeInterval: 2)
+			// The drag moves it by up to two fifths of the screen, and the messages that appear by nothing.
+			let moved = top.frame.minY - before
+			XCTAssertTrue(
+				(-20...app.frame.height * 0.4 + 60).contains(moved),
+				"Question \(reading) should only move with the drag while earlier messages appear, not by \(moved)")
+			if oldest > 0 {
+				XCTAssertFalse(app.staticTexts["Question \(oldest - 2)"].exists, "Only one step should appear")
+			}
+		}
+		let first = app.staticTexts["Question 0"]
+		for _ in 0..<20 where !first.isHittable { flickTranscriptUp(in: app, velocity: .fast) }
+		XCTAssertTrue(first.isHittable, "Scrolling up should reach the first message of the conversation")
+		XCTAssertTrue(app.staticTexts["Start of the conversation"].exists)
+		XCTAssertLessThan(first.frame.minY, app.staticTexts["Question 2"].frame.minY)
+		XCTAssertLessThan(app.staticTexts["Question 2"].frame.minY, app.staticTexts["Question 4"].frame.minY)
+
+		app.buttons["Jump to bottom"].tap()
+		XCTAssertTrue(
+			waitForHittable(app.staticTexts["Question 190"]), "Jump to bottom should return to the newest messages")
+		XCTAssertTrue(waitForDisappearance(of: first), "Earlier messages needn't stay drawn")
+	}
+
+	/// Scrolling back down by hand, without the button, ends at the newest message too.
+	@MainActor
+	func testScrollingBackDownByHandReturnsToTheNewestMessage() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "60"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		let newest = app.staticTexts["Question 190"]
+		XCTAssertTrue(newest.waitForExistence(timeout: 20))
+		for _ in 0..<40 where !app.staticTexts["Question 132"].exists { flickTranscriptUp(in: app, velocity: .fast) }
+		XCTAssertTrue(app.staticTexts["Question 132"].exists)
+		for _ in 0..<60 where !newest.isHittable { app.swipeUp(velocity: .fast) }
+		XCTAssertTrue(newest.isHittable)
+		// The newest message is short, so the thread can still be just above the bottom.
+		for _ in 0..<2 { app.swipeUp() }
+		XCTAssertTrue(waitForDisappearance(of: app.staticTexts["Question 132"]), "Earlier messages needn't stay drawn")
+		XCTAssertTrue(newest.isHittable, "The newest message should still be on screen")
+	}
+
+	/// A thread too short to scroll stays where it is and loads earlier messages when asked.
+	@MainActor
+	func testShortThreadLoadsEarlierMessagesOnlyWhenAsked() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "1"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		let last = app.staticTexts["Final message at the very bottom of the thread."].firstMatch
+		XCTAssertTrue(last.waitForExistence(timeout: 20))
+		Thread.sleep(forTimeInterval: 2)
+		XCTAssertFalse(app.staticTexts["Question 190"].exists, "Nothing should load before the reader asks")
+		// Pressing it through the accessibility tree, as VoiceOver does, brings up one step after another.
+		for oldest in [162, 142, 112, 92] {
+			app.buttons["Load Earlier Messages"].tap()
+			XCTAssertTrue(
+				app.staticTexts["Question \(oldest)"].waitForExistence(timeout: 8), "The button should bring up Question \(oldest)")
+		}
+	}
+
+	/// Opens the chat directly: at this size the agent list is further down the first screen.
+	@MainActor
+	private func launchLongThreadAtLargestText(extraArguments: [String] = []) -> XCUIApplication {
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES",
+			"-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+		] + extraArguments
+		app.launch()
+		XCTAssertTrue(
+			app.staticTexts["Final message at the very bottom of the thread."].firstMatch.waitForExistence(timeout: 30),
+			"The chat should open")
+		return app
+	}
+
+	/// Flicks until the first message is on screen, so a flick that travels too little can't pass for a scroll.
+	@MainActor
+	private func scrollThreadToTopAndBack(in app: XCUIApplication) {
+		let first = app.staticTexts["Opening message at the very top of the thread."].firstMatch
+		let last = app.staticTexts["Final message at the very bottom of the thread."].firstMatch
+		XCTAssertTrue(last.waitForExistence(timeout: 20))
+		// Looking for the message is slow at this size, so only every few flicks.
+		for _ in 0..<20 where !(first.exists && first.isHittable) {
+			for _ in 0..<3 { flickTranscriptUp(in: app, velocity: .fast) }
+		}
+		XCTAssertTrue(first.isHittable, "Scrolling up should reach the first message")
+		let jumpToBottom = app.buttons["Jump to bottom"]
+		XCTAssertTrue(jumpToBottom.waitForExistence(timeout: 8))
+		jumpToBottom.tap()
+		XCTAssertTrue(waitForDisappearance(of: jumpToBottom), "Jump to bottom should return to the newest message")
+		XCTAssertTrue(last.isHittable, "The newest message should be on screen again")
+	}
+
+	@MainActor
+	private func dragTranscriptUp(in app: XCUIApplication) {
+		app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(
+			forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
+			withVelocity: .default, thenHoldForDuration: 0.2)
+	}
+
 	/// Flicks up through the transcript using window-relative coordinates so back-to-back drags
 	/// do not re-query the decelerating ScrollView accessibility tree and hit XCTest's UI-query timeout.
 	@MainActor

@@ -162,6 +162,7 @@ private struct ChatThread: View {
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var scrollPolicy = ChatScrollController()
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
+	@State private var window = ChatWindow()
 	private var agentName: String { agent.name }
 
 	private var bottomAccessoryKey: String {
@@ -226,6 +227,20 @@ private struct ChatThread: View {
 		RetryAction(isEnabled: session.canRetry && aiConsentAcknowledged) { Task { await session.retry() } }
 	}
 
+	/// Draws the next earlier messages, after fetching them if the session has no more.
+	private func showEarlier() async {
+		window.hold(in: session.shown)
+		if !window.hidesEarlier(in: session.shown) { await session.loadOlder() }
+		window.extend(in: session.shown)
+	}
+
+	/// Stops drawing earlier messages the reader has left, and never while they read further up.
+	private func trimAtBottom(_ proxy: ScrollViewProxy) {
+		guard scrollPolicy.following, scrollPolicy.isNearBottom, !scrollPolicy.isUserScrolling, !hasPendingApproval,
+			window.trim(in: session.shown) else { return }
+		scrollToBottomWithoutAnimation { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
+	}
+
 	private func scrollToBottomWithoutAnimation(_ action: () -> Void) {
 		var transaction = Transaction()
 		transaction.disablesAnimations = true
@@ -233,7 +248,8 @@ private struct ChatThread: View {
 	}
 
 	var body: some View {
-		let shown = session.shown
+		let all = session.shown
+		let shown = window.visible(in: all)
 		let latestID = session.latestID
 		let failedID = session.failedMessageID
 		// Concrete opaque container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
@@ -298,13 +314,15 @@ private struct ChatThread: View {
 					}
 			} else {
 				// Mount the ScrollView only once messages exist so `.defaultScrollAnchor(.bottom, for: .initialOffset)`
-				// starts LazyVStack layout from the bottom message instead of burning initial offset on an empty list.
+				// starts layout from the bottom message instead of burning initial offset on an empty list.
 				ScrollViewReader { proxy in
 					ScrollView {
-						LazyVStack(spacing: 12) {
-							if session.hasOlder {
+						// Not lazy: on iOS 26.5 a lazy stack can guess these rows' heights forever, and scrolling up
+						// at large text sizes froze the app. See #1338.
+						VStack(spacing: 12) {
+							if window.hidesEarlier(in: all) || session.hasOlder {
 								Button {
-									Task { await session.loadOlder() }
+									Task { await showEarlier() }
 								} label: {
 									if session.isLoadingOlder {
 										HStack(spacing: 6) {
@@ -320,11 +338,6 @@ private struct ChatThread: View {
 								.foregroundStyle(.secondary)
 								.disabled(session.isLoadingOlder)
 								.padding(.top, 8)
-								.onAppear {
-									if session.hasThread, !session.isLoadingOlder, scrollPolicy.shouldAutoLoadOlder {
-										Task { await session.loadOlder() }
-									}
-								}
 							} else {
 								Text("Start of the conversation")
 									.font(.caption)
@@ -442,6 +455,7 @@ private struct ChatThread: View {
 					.onScrollPhaseChange { _, phase, _ in
 						scrollPolicy.scrollPhaseChanged(
 							isUserScrolling: phase == .tracking || phase == .interacting || phase == .decelerating)
+						if phase == .idle { trimAtBottom(proxy) }
 					}
 					.onScrollGeometryChange(for: ChatScrollMetrics.self) { geometry in
 						// `visibleRect` reaches behind the composer and keyboard, so a short reply under them
@@ -462,8 +476,20 @@ private struct ChatThread: View {
 								}
 							}
 						}
+						// The stack isn't lazy, so the button appearing says nothing about being in view. Its visibility
+						// isn't enough either: that can change before the scroll state does, or not at all between pages.
+						let canLoad = session.hasThread && !session.isLoadingOlder
+							&& (window.hidesEarlier(in: session.shown) || session.hasOlder)
+						if scrollPolicy.reachedTop(from: old, to: new, canLoad: canLoad) { Task { await showEarlier() } }
+					}
+					.onChange(of: session.hasThread, initial: true) { _, hasThread in
+						if hasThread { window.hold(in: session.shown) }
+					}
+					.onChange(of: scrollPolicy.scrollTargetsEnabled, initial: true) { _, isAway in
+						session.readerIsAway = isAway
 					}
 					.onChange(of: session.streaming) { _, reply in
+						trimAtBottom(proxy)
 						if scrollPolicy.following, reply != nil, scrollPolicy.isBelowBottom {
 							scrollToBottomWithoutAnimation {
 								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
@@ -472,6 +498,8 @@ private struct ChatThread: View {
 					}
 					.onChange(of: shown.last?.id, initial: true) { previous, id in
 						let wasFollowing = scrollPolicy.following
+						trimAtBottom(proxy)
+						if session.hasThread { window.hold(in: session.shown) }
 						if scrollPolicy.latestMessageChanged(
 							previousID: previous, newID: id, isUserMessage: shown.last?.countsAsUserMessage ?? false
 						), (previous == nil && shown.count > 1) || !wasFollowing || scrollPolicy.isBelowBottom {
@@ -553,7 +581,7 @@ private struct ChatThread: View {
 		}
 		.sheet(isPresented: $showsExport) {
 			HareAIConversationExportSheet(
-				messages: shown,
+				messages: all,
 				times: session.times,
 				title: agentName
 			) {

@@ -42,7 +42,9 @@ public actor StubHareClient: HareClient {
 	let mcpServers: [McpServerStatus]
 	let stubActivity: StubActivity
 	let firstReplyFails: Bool
+	let repliesSlowly: Bool
 	let thread: [UIMessage]
+	let olderThread: [UIMessage]
 	let initialFrames: [JSONValue]
 
 	var pausedAgentIDs: Set<Agent.ID> = []
@@ -143,7 +145,8 @@ public actor StubHareClient: HareClient {
 	public init(
 		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false, appleAccessRemains: Bool = false,
 		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty, firstReplyFails: Bool = false,
-		thread: [UIMessage] = [], initialFrames: [JSONValue] = [], mascot: PersonaMascot? = nil
+		repliesSlowly: Bool = false,
+		thread: [UIMessage] = [], olderThread: [UIMessage] = [], initialFrames: [JSONValue] = [], mascot: PersonaMascot? = nil
 	) {
 		self.mascot = mascot
 		self.signedIn = signedIn
@@ -153,7 +156,9 @@ public actor StubHareClient: HareClient {
 		self.mcpServers = mcpServers
 		stubActivity = activity
 		self.firstReplyFails = firstReplyFails
+		self.repliesSlowly = repliesSlowly
 		self.thread = thread
+		self.olderThread = olderThread
 		self.initialFrames = initialFrames
 	}
 

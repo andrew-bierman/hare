@@ -116,6 +116,13 @@ public final class ChatSession {
 	/// Id prefix of the summary message a compaction shows in place of older messages.
 	public nonisolated static let summaryPrefix = "compaction_"
 
+	/// Whether the reader has scrolled away from the newest messages, so a growing reply can show in fewer updates.
+	public var readerIsAway = false {
+		didSet { if !readerIsAway { showWaitingText() } }
+	}
+	/// The least time between two updates to `streaming` for text alone.
+	var streamingInterval: Duration { .milliseconds(readerIsAway ? 500 : 100) }
+
 	let agentID: String
 	let orgID: Org.ID?
 	let cache: any LocalCache
@@ -129,6 +136,8 @@ public final class ChatSession {
 	var connectedBefore = false
 	var reducers: [String: MessageStreamReducer] = [:]
 	var activeRequestID: String?
+	/// Runs until text that arrived since the last update to `streaming` may show.
+	var streamingUpdate: Task<Void, Never>?
 	/// Requests sent and not yet done, in order, with the user message each carried.
 	var openRequests: [(request: String, message: String?)] = []
 	/// The requests the last resume request asked about; `cf_agent_stream_resume_none` answers for these only.
@@ -307,7 +316,8 @@ public final class ChatSession {
 	private func dropSocket() {
 		socket?.close()
 		socket = nil
-		// A resumed stream replays from its first chunk. `streaming` stays up until then.
+		// A resumed stream replays from its first chunk. `streaming` stays up until then, with the text still waiting.
+		showWaitingText()
 		reducers = [:]
 		for (_, call) in calls { call.resume(throwing: ChatError.notConnected) }
 		calls = [:]

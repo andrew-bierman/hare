@@ -340,6 +340,14 @@ func waitForEnabled(_ element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
 	return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
 }
 
+@MainActor
+func waitForHittable(_ element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
+	if !element.exists { _ = element.waitForExistence(timeout: timeout) }
+	let expectation = XCTNSPredicateExpectation(
+		predicate: NSPredicate(format: "hittable == true"), object: element)
+	return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+}
+
 /// Pass Send as `element("chatSend", in:)`: its label turns to "Queue message" while a reply runs.
 @MainActor
 func waitForDisabled(_ element: XCUIElement, timeout: TimeInterval = 8) -> Bool {

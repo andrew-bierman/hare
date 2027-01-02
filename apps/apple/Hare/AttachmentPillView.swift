@@ -234,7 +234,7 @@ struct AttachmentPillView: View, Equatable {
 	let filename: String?
 
 	@Environment(AppModel.self) private var model
-	@State private var imageData: Data?
+	@State private var isVisible = false
 	@State private var previewImage: Image?
 	@State private var imageLoadFailed = false
 	@State private var isOpening = false
@@ -280,18 +280,18 @@ struct AttachmentPillView: View, Equatable {
 		} message: {
 			Text(openError ?? "")
 		}
-		.task(id: url) {
-			guard isImage else { return }
+		// Chat rows are never lazy, so an image waits until it is on screen, and one that failed tries again then.
+		.onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
+		.task(id: isVisible ? url : nil) {
+			guard isImage, isVisible, previewImage == nil else { return }
 			if let cached = AttachmentImageCache.image(forKey: url) {
 				previewImage = cached
 				imageLoadFailed = false
 				return
 			}
-			guard imageData == nil else { return }
 			do {
 				let (data, _) = try await model.downloadAttachment(urlString: url)
 				guard !Task.isCancelled else { return }
-				imageData = data
 				let cgImage = await Task.detached(priority: .userInitiated) {
 					AttachmentPlatformHelper.thumbnailCGImage(from: data, maxPixelSize: 560)
 				}.value
@@ -420,13 +420,7 @@ struct AttachmentPillView: View, Equatable {
 		isOpening = true
 		defer { isOpening = false }
 		do {
-			let data: Data
-			if let imageData {
-				data = imageData
-			} else {
-				let downloaded = try await model.downloadAttachment(urlString: url)
-				data = downloaded.data
-			}
+			let (data, _) = try await model.downloadAttachment(urlString: url)
 			previewURL = try AttachmentPlatformHelper.writePreviewFile(
 				data: data, filename: filename, mediaType: mediaType)
 		} catch {
