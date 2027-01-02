@@ -28,7 +28,7 @@ struct ConnectedAppsView: View {
 				.duoDisablesVerticalToolbar()
 		}
 		#if os(macOS)
-			// A list has no height of its own in a Mac sheet.
+			// A form has no height of its own in a Mac sheet.
 			.frame(minWidth: 420, minHeight: 320)
 		#endif
 	}
@@ -65,7 +65,7 @@ struct ConnectedAppsListContent: View {
 	}
 
 	var body: some View {
-		List {
+		Form {
 			if session.mcpServers.count >= 2 {
 				Section {
 					HareMCPFleetHeaderCard(summary: hareMCPFleetSummary(from: session.mcpServers))
@@ -102,6 +102,7 @@ struct ConnectedAppsListContent: View {
 				}
 			}
 		}
+		.formStyle(.grouped)
 		.readableListWidth()
 		.overlay {
 			if session.mcpServers.isEmpty && subAgentRows.isEmpty {
