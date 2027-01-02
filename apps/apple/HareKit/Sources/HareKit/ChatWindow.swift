@@ -1,12 +1,13 @@
 /// The newest part of a thread, which is all the chat draws. Its rows aren't lazy, so drawing hundreds at once
-/// would make a long conversation slow to open and to stream into.
+/// would make a long conversation slow to open and to stream into. Opening 200 messages with 30 drawn took about as
+/// long as with a lazy stack, and with 50 half as long again.
 public struct ChatWindow: Equatable, Sendable {
 	private let step: Int
 	/// The messages drawn when the window last changed. All of them, not just the oldest: a compaction, a cancelled
 	/// message or a loaded page can take any one of them out of the thread.
 	private var drawn: Set<String> = []
 
-	public init(step: Int = ChatSession.pageSize) {
+	public init(step: Int = 30) {
 		self.step = step
 	}
 

@@ -391,12 +391,12 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(waitForHittable(lastLine), "The thread should follow the reply to its end")
 	}
 
-	/// Each time the reader reaches the top, up to 50 earlier messages appear above the one being read: first those the
-	/// app already has, then one page at a time from the agent.
+	/// Each time the reader reaches the top, up to 30 earlier messages appear above the one being read: first those the
+	/// app already has, then those from the agent, which sends 50 at a time.
 	@MainActor
-	func testEarlierMessagesLoadOnePageAtATimeBackToTheFirst() throws {
-		// The app has messages 100 to 191 and draws 142 to 191. Questions have even numbers.
-		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "92"])
+	func testEarlierMessagesAppearInStepsBackToTheFirst() throws {
+		// The app has messages 132 to 191 and draws 162 to 191. Questions have even numbers.
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "60"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 		openAgentsTab(in: app)
@@ -404,7 +404,7 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(
 			app.staticTexts["Final message at the very bottom of the thread."].firstMatch.waitForExistence(timeout: 20))
 
-		for (reading, oldest) in [(142, 100), (100, 50), (50, 0)] {
+		for (reading, oldest) in [(162, 132), (132, 102), (102, 82), (82, 52), (52, 32), (32, 2), (2, 0)] {
 			let top = app.staticTexts["Question \(reading)"]
 			for _ in 0..<60 where !app.staticTexts["Question \(oldest)"].exists {
 				// Near the top, drag without momentum: a flick would carry on into the page that just loaded.
@@ -415,11 +415,11 @@ final class ChatAgentUITests: XCTestCase {
 				}
 			}
 			XCTAssertTrue(app.staticTexts["Question \(oldest)"].exists, "Reaching the top should load the next page")
-			// A second page would load within this time.
+			// A second step would appear within this time.
 			Thread.sleep(forTimeInterval: 2)
 			XCTAssertTrue(top.isHittable, "The message being read should stay in place while a page loads above it")
 			if oldest > 0 {
-				XCTAssertFalse(app.staticTexts["Question \(oldest - 2)"].exists, "Only one page should load")
+				XCTAssertFalse(app.staticTexts["Question \(oldest - 2)"].exists, "Only one step should appear")
 			}
 		}
 		let first = app.staticTexts["Question 0"]
@@ -436,20 +436,20 @@ final class ChatAgentUITests: XCTestCase {
 	/// Scrolling back down by hand, without the button, ends at the newest message too.
 	@MainActor
 	func testScrollingBackDownByHandReturnsToTheNewestMessage() throws {
-		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "110"])
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "60"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 		openAgentsTab(in: app)
 		openAgentChat(named: "Assistant", in: app)
 		let newest = app.staticTexts["Question 190"]
 		XCTAssertTrue(newest.waitForExistence(timeout: 20))
-		for _ in 0..<40 where !app.staticTexts["Question 92"].exists { flickTranscriptUp(in: app, velocity: .fast) }
-		XCTAssertTrue(app.staticTexts["Question 92"].exists)
+		for _ in 0..<40 where !app.staticTexts["Question 132"].exists { flickTranscriptUp(in: app, velocity: .fast) }
+		XCTAssertTrue(app.staticTexts["Question 132"].exists)
 		for _ in 0..<60 where !newest.isHittable { app.swipeUp(velocity: .fast) }
 		XCTAssertTrue(newest.isHittable)
 		// The newest message is short, so the thread can still be just above the bottom.
 		for _ in 0..<2 { app.swipeUp() }
-		XCTAssertTrue(waitForDisappearance(of: app.staticTexts["Question 92"]), "Earlier messages needn't stay drawn")
+		XCTAssertTrue(waitForDisappearance(of: app.staticTexts["Question 132"]), "Earlier messages needn't stay drawn")
 		XCTAssertTrue(newest.isHittable, "The newest message should still be on screen")
 	}
 
