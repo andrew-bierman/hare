@@ -640,6 +640,31 @@ final class FreezeProof: XCTestCase {
 		XCTAssertGreaterThan(after.count, opened.count)
 		XCTAssertEqual(after.count, Set(after).count)
 	}
+	/// A picture that failed loads when it comes back on screen.
+	@MainActor func testImageRetry() {
+		let file = "/Users/Shared/harelogs/downloads.log"
+		func count(_ n: String) -> Int { ((try? String(contentsOfFile: file, encoding: .utf8)) ?? "").split(separator: "\n").filter { $0 == n }.count }
+		try? "".write(toFile: file, atomically: true, encoding: .utf8)
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "60", "-XImages", "YES", "-XFail", "YES",
+		]
+		app.launch()
+		defer { app.terminate() }
+		Thread.sleep(forTimeInterval: 8)
+		func shot(_ n: String) { let s = XCTAttachment(screenshot: app.screenshot()); s.name = n; s.lifetime = .keepAlways; add(s) }
+		shot("failed")
+		XCTAssertEqual(count("picture-190.png"), 1)
+		func drag(_ a: Double, _ b: Double) {
+			app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: a)).press(
+				forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: b)), withVelocity: .default, thenHoldForDuration: 0.3)
+		}
+		for _ in 0..<4 { drag(0.3, 0.75) }
+		for _ in 0..<5 { drag(0.75, 0.3) }
+		Thread.sleep(forTimeInterval: 4)
+		shot("retried")
+		XCTAssertEqual(count("picture-190.png"), 2)
+	}
 	@MainActor func testS0Default() { go("L") }
 	@MainActor func testS0XL() { go("XL") }
 	@MainActor func testS0XXL() { go("XXL") }

@@ -649,6 +649,11 @@ extension StubHareClient {
 		if let decoded = AttachmentLimits.decodeDataURL(url.absoluteString) {
 			return (decoded.data, decoded.mediaType)
 		}
+		// Bench: with -XFail, a picture's first download fails.
+		if UserDefaults.standard.bool(forKey: "XFail"), !((try? String(contentsOfFile: "/Users/Shared/harelogs/downloads.log", encoding: .utf8)) ?? "").contains(url.lastPathComponent + "\n") {
+			if let log = fopen("/Users/Shared/harelogs/downloads.log", "a") { fputs("\(url.lastPathComponent)\n", log); fclose(log) }
+			throw URLError(.notConnectedToInternet)
+		}
 		if let log = fopen("/Users/Shared/harelogs/downloads.log", "a") { fputs("\(url.lastPathComponent)\n", log); fclose(log) }
 		if url.pathExtension == "png" { try? await Task.sleep(for: .seconds(1.5)) }
 		if url.pathExtension == "png" { return (Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAZAAAAEsCAIAAABi1XKVAAAC90lEQVR42u3UQQ0AAAjEsNOJEuQgFR2QJlWwx1LTACdEAsCwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCDEsFwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIMSwXAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAAw5IAMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsADDUgEwLADDAgwLwLAADAswLADDAjAswLAADAvAsIDPFqt/pSxg/8bMAAAAAElFTkSuQmCC")!, "image/png") }
