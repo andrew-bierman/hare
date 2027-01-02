@@ -84,6 +84,24 @@ export {
 	setMcpServerSecret,
 } from './mcp-secrets'
 export {
+	appleIdsUsedByOthers,
+	claimAccountDeletion,
+	completeAccountDeletion,
+	deferAccountDeletion,
+	dueAccountDeletions,
+	failedAccountDeletions,
+	isAccountClosing,
+	isEmailClosing,
+	isOrganizationClosing,
+	lookingForDeletion,
+	keepPendingAccess,
+	MAX_DELETION_ATTEMPTS,
+	noteDeletionStep,
+	pendingAccess,
+	postponeAccountDeletion,
+	recordAccountDeletion,
+} from './account-deletions'
+export {
 	type AgentInstance,
 	claimAgentInstance,
 	listedInstances,

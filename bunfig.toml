@@ -259,10 +259,11 @@ files = ["apps/web/src/components/**"]
 	],
 }]
 
-# Allowlist *.server.ts and server route files to import *.server modules at runtime.
+# Allowlist *.server.ts, the Worker entry and server route files to import *.server modules at runtime.
 [[lint.overrides]]
 files = [
 	"apps/web/src/**/*.server.ts",
+	"apps/web/src/server.ts",
 	"apps/web/src/routes/api/v1/$.ts",
 	"apps/web/src/routes/mcp.ts",
 	"apps/web/src/routes/[.]well-known/oauth-protected-resource.ts",

@@ -5,7 +5,7 @@ import { addOrgProviderKey, createDb } from '@hare/data'
 import { connectInstanceName } from '@hare/data/connect'
 import { GEMINI_LIVE_STT_MODEL_ID } from '@hare/kit'
 import { getAgentByName } from 'agents'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import {
 	call,
 	connect,
@@ -25,6 +25,8 @@ import type { HareChat as TestHareChat } from './worker'
 
 const USER = 'user-1'
 const KEK = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
+
+afterEach(() => env.DB.prepare('delete from account_deletions').run())
 
 /** An agent in its own org, with the member's connected socket after one answered, charged turn. */
 async function seedChat(def: unknown = definition()) {
@@ -84,6 +86,25 @@ it('should refuse a message on an open socket once the member was removed, and c
 	expect(await streamedText(chat.frames, sendChat(chat.ws, 'back').request)).toBe(
 		STUB_REPLY.join(''),
 	)
+	chat.ws.close()
+})
+
+it('should refuse a turn for a member whose account is being deleted, in an organization others stay in', async () => {
+	const chat = await seedChat()
+	await seedMember({ orgId: chat.orgId, userId: 'stays', role: 'member' })
+	// Recorded, but the job has not yet taken them out of the shared organization.
+	await env.DB.prepare(
+		'insert into account_deletions (user_id, step, attempts, next_attempt_at, created_at) values (?, ?, 0, 0, 0)',
+	)
+		.bind(USER, 'recorded')
+		.run()
+
+	const { request } = sendChat(chat.ws, 'still here?')
+	await done(chat.frames, request)
+	const last = chat.frames.filter((frame) => frame.id === request).at(-1)
+	expect(last?.error).toBe(true)
+	expect(String(last?.body)).toMatch(/being deleted/i)
+	await chat.expectNoSpend()
 	chat.ws.close()
 })
 

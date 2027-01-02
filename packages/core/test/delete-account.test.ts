@@ -1,7 +1,14 @@
 // Account deletion against real D1 (miniflare): org cleanup, FK ordering, and credential revocation.
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { createDb, evaluateSpendGate } from '@hare/data'
+import {
+	completeAccountDeletion,
+	createDb,
+	evaluateSpendGate,
+	isAccountClosing,
+	MAX_DELETION_ATTEMPTS,
+	recordAccountDeletion,
+} from '@hare/data'
 import {
 	account,
 	member,
@@ -16,6 +23,7 @@ import {
 	verification,
 } from '@hare/data/auth-schema'
 import {
+	accountDeletions,
 	agentInstances,
 	agentMcpServerSecrets,
 	agents,
@@ -33,11 +41,12 @@ import {
 	reconcileRuns,
 } from '@hare/data/schema'
 import { eq, inArray } from 'drizzle-orm'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
 	createApi,
 	DeleteAccountOutput,
 	deleteAccountOp,
+	finishAccountDeletions,
 	invoke,
 	operations,
 	type Principal,
@@ -204,6 +213,8 @@ describe('deleteAccount operation', () => {
 			httpStatus: 403,
 		})
 		expect(await countFor(user, eq(user.id, u.id))).toBe(1)
+		// A refused request records nothing, or the account would be closed and the job would delete it.
+		expect(await countFor(accountDeletions, eq(accountDeletions.userId, u.id))).toBe(0)
 
 		// Once it has run out, it says nothing about who is asking.
 		await db
@@ -666,11 +677,12 @@ describe('what deleting an account leaves', () => {
 		await expect(invoke(deleteAccountOp, failing, principalOf(u), undefined)).rejects.toMatchObject(
 			{
 				httpStatus: 409,
-				message: expect.stringContaining('Try again to finish'),
+				message: expect.stringContaining('being deleted'),
 			},
 		)
 		expect(await countFor(user, eq(user.id, u.id))).toBe(1)
-		expect(await countFor(session, eq(session.userId, u.id))).toBe(1)
+		// The account is closed from the moment it is recorded.
+		expect(await countFor(session, eq(session.userId, u.id))).toBe(0)
 		expect(await countFor(agentInstances, eq(agentInstances.userId, u.id))).toBe(1)
 
 		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
@@ -920,6 +932,401 @@ describe('what deleting an account leaves', () => {
 		expect((await db.select().from(organization).where(eq(organization.id, orgId)))[0]?.name).toBe(
 			'Deleted organization',
 		)
+	})
+})
+
+describe('a deletion that stops halfway', () => {
+	const HOUR = 60 * 60 * 1000
+	/** The job's deps, with the clock moved on. */
+	const later = (hours: number, extra: object = {}) => ({
+		...deps,
+		...extra,
+		now: () => Date.now() + hours * HOUR,
+	})
+	const recordOf = async (userId: string) =>
+		(await db.select().from(accountDeletions).where(eq(accountDeletions.userId, userId)))[0]
+
+	/** Someone with an organization of their own, and a place in another person's. */
+	async function leaving() {
+		const u = await seedUser('Leaving')
+		const staying = await seedUser('Staying Member')
+		const own = await seedOrg('Personal', u.id)
+		const shared = await seedOrg('Shared', staying.id)
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: shared,
+			userId: u.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		await seedFullAgent(own, u.id)
+		const sharedAgent = await seedFullAgent(shared, staying.id)
+		await seedCredentials(u.id)
+		await seedCredentials(staying.id)
+		return { u, staying, own, shared, sharedAgent }
+	}
+
+	/** What the member who stays has, which no deletion of the other's may change. */
+	const belongingsOf = async (people: Awaited<ReturnType<typeof leaving>>) => ({
+		user: await countFor(user, eq(user.id, people.staying.id)),
+		session: await countFor(session, eq(session.userId, people.staying.id)),
+		member: await countFor(member, eq(member.userId, people.staying.id)),
+		organization: await countFor(organization, eq(organization.id, people.shared)),
+		agent: await countFor(agents, eq(agents.id, people.sharedAgent)),
+	})
+
+	/** Makes one statement fail until the returned function is called. */
+	async function breakStatement(on: string) {
+		await env.DB.exec(
+			`create trigger stop_here before ${on} begin select raise(abort, 'stopped here'); end`,
+		)
+		return () => env.DB.exec('drop trigger stop_here')
+	}
+
+	const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => {})
+
+	// A run takes only a few, so those that other tests left would crowd out the one under test.
+	beforeEach(async () => {
+		await db.delete(accountDeletions)
+	})
+
+	it.each([
+		['leaving the shared organization', 'delete on member', 'requested'],
+		['deleting its agents', 'delete on agents', 'left_organizations'],
+		['destroying the chats', null, 'deleted_agents'],
+		['deleting the user', 'delete on user', 'destroyed_instances'],
+		['closing the organization', 'delete on organization', 'destroyed_instances'],
+	])('is finished by the job when %s fails', async (_, statement, reached) => {
+		const logged = quiet()
+		const people = await leaving()
+		const { u, own, shared } = people
+		const before = await belongingsOf(people)
+		const repair = statement ? await breakStatement(statement) : undefined
+		const stopping = statement
+			? deps
+			: {
+					db,
+					destroyInstances: async () => {
+						throw new Error('hare-agents unreachable')
+					},
+				}
+		try {
+			await expect(
+				invoke(deleteAccountOp, stopping, principalOf(u), undefined),
+			).rejects.toMatchObject({ httpStatus: 409 })
+		} finally {
+			await repair?.()
+		}
+		expect(await recordOf(u.id)).toMatchObject({ step: reached, attempts: 0, claimedUntil: null })
+		expect((await recordOf(u.id))?.lastError).not.toContain(u.email)
+
+		// Left to the person for a while first.
+		await finishAccountDeletions(deps)
+		expect(await countFor(user, eq(user.id, u.id))).toBe(1)
+		await finishAccountDeletions(later(1))
+
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		expect(await countFor(organization, eq(organization.id, own))).toBe(0)
+		expect(await countFor(member, eq(member.organizationId, shared))).toBe(1)
+		expect(await countFor(agentInstances, eq(agentInstances.userId, u.id))).toBe(0)
+		expect(await recordOf(u.id)).toBeUndefined()
+		expect(await belongingsOf(people)).toEqual(before)
+		logged.mockRestore()
+	})
+
+	it('keeps the Apple tokens until Apple confirms, then drops the record', async () => {
+		const u = await seedUser('Apple')
+		const appleId = `sub-${tag()}`
+		await db.insert(appleTokens).values({ userId: u.id, appleId, client: 'app', refreshToken: 't' })
+		const refusing = { ...deps, revokeAppleTokens: async () => false }
+		const result = await invoke(deleteAccountOp, refusing, principalOf(u), undefined)
+		expect(result.appleAccessRemains).toBe(true)
+		expect(await recordOf(u.id)).toMatchObject({
+			step: 'account_deleted',
+			pendingAccess: [{ provider: 'apple', appleId, client: 'app', refreshToken: 't' }],
+		})
+
+		const revokeAppleTokens = vi.fn(async () => true)
+		await finishAccountDeletions(later(1, { revokeAppleTokens }))
+		expect(revokeAppleTokens).toHaveBeenCalledWith([{ client: 'app', refreshToken: 't' }])
+		expect(await recordOf(u.id)).toBeUndefined()
+	})
+
+	it('leaves alone an account made again with the same email and Apple Account', async () => {
+		const u = await seedUser('First Time')
+		const appleId = `sub-${tag()}`
+		await db.insert(appleTokens).values({ userId: u.id, appleId, client: 'app', refreshToken: 't' })
+		await invoke(
+			deleteAccountOp,
+			{ ...deps, revokeAppleTokens: async () => false },
+			principalOf(u),
+			undefined,
+		)
+
+		const again = `user-${tag()}`
+		await db.insert(user).values({ id: again, name: 'Again', email: u.email, emailVerified: true })
+		const org = await seedOrg('Personal', again)
+		await seedCredentials(again)
+		await db.insert(account).values({
+			id: `account-${tag()}`,
+			accountId: appleId,
+			providerId: 'apple',
+			userId: again,
+			updatedAt: NOW(),
+		})
+		await db.insert(appleTokens).values({ userId: again, appleId, client: 'app' })
+		await db.insert(verification).values({
+			id: `verification-${tag()}`,
+			identifier: u.email,
+			value: JSON.stringify({ email: u.email }),
+			expiresAt: FUTURE(),
+		})
+
+		const revokeAppleTokens = vi.fn(async () => true)
+		await finishAccountDeletions(later(1, { revokeAppleTokens }))
+		// Revoking would end the new account's access too.
+		expect(revokeAppleTokens).not.toHaveBeenCalled()
+		expect(await recordOf(u.id)).toBeUndefined()
+		expect(await countFor(user, eq(user.id, again))).toBe(1)
+		expect(await countFor(session, eq(session.userId, again))).toBe(1)
+		expect(await countFor(organization, eq(organization.id, org))).toBe(1)
+		expect(await countFor(verification, eq(verification.identifier, u.email))).toBe(1)
+	})
+
+	it('revokes though an account that unlinked the same Apple Account still has a row', async () => {
+		const u = await seedUser('Linker')
+		const earlier = await seedUser('Unlinked Earlier')
+		const appleId = `sub-${tag()}`
+		await db.insert(appleTokens).values([
+			{ userId: earlier.id, appleId, client: 'app' },
+			{ userId: u.id, appleId, client: 'app', refreshToken: 't' },
+		])
+		const revokeAppleTokens = vi.fn(async () => true)
+		await invoke(deleteAccountOp, { ...deps, revokeAppleTokens }, principalOf(u), undefined)
+		expect(revokeAppleTokens).toHaveBeenCalledWith([{ client: 'app', refreshToken: 't' }])
+	})
+
+	it('says the deletion is still coming when it fails right after being recorded', async () => {
+		const logged = quiet()
+		const u = await seedUser('Unclaimed')
+		await db.insert(accountDeletions).values({ userId: u.id })
+		// Recording again updates the row too, so only the claim is refused.
+		const repair = await breakStatement(
+			'update of claimed_until on account_deletions when new.claimed_until is not null',
+		)
+		try {
+			await expect(invoke(deleteAccountOp, deps, principalOf(u), undefined)).rejects.toMatchObject({
+				httpStatus: 409,
+				message: expect.stringContaining('being deleted'),
+			})
+		} finally {
+			await repair()
+		}
+		logged.mockRestore()
+	})
+
+	it('moves the next turn before a run, so that one that dies waits too', async () => {
+		const u = await seedUser('Deferred')
+		await seedFullAgent(await seedOrg('Personal', u.id), u.id)
+		await db.insert(accountDeletions).values({ userId: u.id })
+		const started = Date.now()
+		let during: number | undefined
+		await finishAccountDeletions({
+			db,
+			destroyInstances: async (input) => {
+				during = (await recordOf(u.id))?.nextAttemptAt.getTime()
+				return destroyInstances(input)
+			},
+		})
+		expect(during).toBeGreaterThan(started + HOUR / 2)
+	})
+
+	it('ends sessions and tokens, starts no turn and takes no credit while it is pending', async () => {
+		const u = await seedUser('Closing')
+		const staying = await seedUser('Staying Member')
+		const own = await seedOrg('Personal', u.id)
+		const shared = await seedOrg('Shared', staying.id)
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: shared,
+			userId: u.id,
+			role: 'member',
+			createdAt: NOW(),
+		})
+		const agentId = await seedFullAgent(own, u.id)
+		const sharedAgent = await seedFullAgent(shared, staying.id)
+		await seedCredentials(u.id)
+		const gate = (orgId: string, agent: string) =>
+			evaluateSpendGate(db, { orgId, agentId: agent, agentCapMicroUsd: null, unbilled: true })
+		expect(await gate(own, agentId)).toMatchObject({ action: 'allow' })
+
+		await recordAccountDeletion(db, u.id)
+
+		expect(await countFor(session, eq(session.userId, u.id))).toBe(0)
+		expect(await countFor(oauthAccessToken, eq(oauthAccessToken.userId, u.id))).toBe(0)
+		expect(await countFor(oauthRefreshToken, eq(oauthRefreshToken.userId, u.id))).toBe(0)
+		// Even on their own key: nobody will be there to use the answer.
+		expect(await gate(own, agentId)).toMatchObject({ refusal: { code: 'account_closing' } })
+		// Others still belong to this one.
+		expect(await gate(shared, sharedAgent)).toMatchObject({ action: 'allow' })
+		await completeAccountDeletion(db, u.id)
+	})
+
+	it('stops nobody else when the record cannot be looked up', async () => {
+		const logged = quiet()
+		const u = await seedUser('Bystander')
+		const own = await seedOrg('Personal', u.id)
+		const agentId = await seedFullAgent(own, u.id)
+		await env.DB.exec('alter table account_deletions rename to account_deletions_away')
+		try {
+			expect(await isAccountClosing(db, u.id)).toBe(false)
+			expect(
+				await evaluateSpendGate(db, {
+					orgId: own,
+					agentId,
+					agentCapMicroUsd: null,
+					unbilled: true,
+				}),
+			).toMatchObject({ action: 'allow' })
+		} finally {
+			await env.DB.exec('alter table account_deletions_away rename to account_deletions')
+			logged.mockRestore()
+		}
+	})
+
+	it('is worked on by one run at a time', async () => {
+		const u = await seedUser('Twice')
+		await seedFullAgent(await seedOrg('Personal', u.id), u.id)
+		let release = () => {}
+		const held = new Promise<void>((resolve) => {
+			release = resolve
+		})
+		const slow = vi.fn(async (input: { names: string[] }) => {
+			await held
+			return destroyInstances(input)
+		})
+		const first = invoke(deleteAccountOp, { db, destroyInstances: slow }, principalOf(u), undefined)
+		await vi.waitFor(() => expect(slow).toHaveBeenCalled())
+
+		await expect(invoke(deleteAccountOp, deps, principalOf(u), undefined)).rejects.toMatchObject({
+			httpStatus: 409,
+			message: expect.stringContaining('being deleted'),
+		})
+		destroyed.length = 0
+		await finishAccountDeletions(deps)
+		expect(destroyed).toEqual([])
+		release()
+		await first
+		expect(slow).toHaveBeenCalledOnce()
+	})
+
+	it('is picked up after a run that died holding it', async () => {
+		const u = await seedUser('Died')
+		await db
+			.insert(accountDeletions)
+			.values({ userId: u.id, claimedUntil: new Date(Date.now() + HOUR / 3) })
+		await finishAccountDeletions(deps)
+		expect(await countFor(user, eq(user.id, u.id))).toBe(1)
+		await finishAccountDeletions(later(1))
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+	})
+
+	it('waits longer after each failure, then raises an error, and starts over when asked', async () => {
+		const logged = quiet()
+		const u = await seedUser('Stuck')
+		const appleId = `sub-${tag()}`
+		await db.insert(appleTokens).values({ userId: u.id, appleId, client: 'app', refreshToken: 't' })
+		await invoke(
+			deleteAccountOp,
+			{ ...deps, revokeAppleTokens: async () => false },
+			principalOf(u),
+			undefined,
+		)
+		const revokeAppleTokens = vi.fn(async () => false)
+		let hours = 1
+		const waits: number[] = []
+		for (let run = 0; run < MAX_DELETION_ATTEMPTS; run++) {
+			const at = later(hours, { revokeAppleTokens })
+			await finishAccountDeletions(at)
+			const wait = Math.round(((await recordOf(u.id))!.nextAttemptAt.getTime() - at.now()) / HOUR)
+			waits.push(wait)
+			hours += wait
+		}
+		expect(waits).toEqual([1, 2, 4, 8, 16, 24, 24, 24, 24, 24])
+		const dropped = [
+			{ provider: 'apple', appleId, client: 'app', refreshToken: null, dropped: true },
+		]
+		expect(await recordOf(u.id)).toMatchObject({
+			pendingAccess: dropped,
+			failedAt: expect.any(Date),
+		})
+		// With the token gone there is nothing to revoke with, and that is not the same as revoked.
+		await finishAccountDeletions(later(hours + 100, { revokeAppleTokens }))
+		expect(await recordOf(u.id)).toMatchObject({ pendingAccess: dropped })
+		expect(revokeAppleTokens).toHaveBeenCalledTimes(MAX_DELETION_ATTEMPTS)
+		expect(logged).toHaveBeenCalledWith(
+			'Account deletions that need a person to look',
+			expect.stringContaining(u.id),
+		)
+
+		await recordAccountDeletion(db, u.id)
+		expect(await recordOf(u.id)).toMatchObject({ attempts: 0, failedAt: null })
+		await completeAccountDeletion(db, u.id)
+		logged.mockRestore()
+	})
+
+	it('goes on trying once a day after the last quick try, until it finishes', async () => {
+		const logged = quiet()
+		const u = await seedUser('Daily')
+		await db.insert(accountDeletions).values({
+			userId: u.id,
+			attempts: MAX_DELETION_ATTEMPTS - 1,
+			pendingAccess: [{ provider: 'apple', appleId: 'sub', client: 'app', refreshToken: 'sealed' }],
+		})
+		const failing = {
+			destroyInstances: async () => {
+				throw new Error('hare-agents unreachable')
+			},
+		}
+		await db.insert(agentInstances).values({
+			name: `left.${u.id}`,
+			agentId: 'left',
+			organizationId: 'left',
+			userId: u.id,
+		})
+		for (const hours of [1, 25, 49]) {
+			const at = later(hours, failing)
+			logged.mockClear()
+			await finishAccountDeletions(at)
+			const record = await recordOf(u.id)
+			expect(record).toMatchObject({
+				pendingAccess: [{ provider: 'apple', refreshToken: null, dropped: true }],
+				failedAt: expect.any(Date),
+			})
+			expect(Math.round((record!.nextAttemptAt.getTime() - at.now()) / HOUR)).toBe(24)
+			expect(logged).toHaveBeenCalledWith(
+				'Account deletions that need a person to look',
+				expect.stringContaining(u.id),
+			)
+		}
+		await finishAccountDeletions(later(73))
+		expect(await recordOf(u.id)).toBeUndefined()
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		logged.mockRestore()
+	})
+
+	it('never takes an account nobody asked to delete', async () => {
+		const u = await seedUser('Not Asking')
+		// As a failed deletion from before requests were recorded would look.
+		await db.insert(agentInstances).values({
+			name: `gone.${u.id}`,
+			agentId: 'gone',
+			organizationId: 'gone',
+			userId: u.id,
+		})
+		await finishAccountDeletions(later(24 * 365))
+		expect(await countFor(user, eq(user.id, u.id))).toBe(1)
+		await db.delete(agentInstances).where(eq(agentInstances.userId, u.id))
 	})
 })
 

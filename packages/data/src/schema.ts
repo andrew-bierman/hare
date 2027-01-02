@@ -258,6 +258,47 @@ export const appleTokens = sqliteTable(
 	(t) => [primaryKey({ columns: [t.userId, t.appleId, t.client] })],
 )
 
+/** How far a deletion has got. `account_deleted`: the user row is gone and only Apple is left. */
+export const accountDeletionSteps = [
+	'requested',
+	'left_organizations',
+	'deleted_agents',
+	'destroyed_instances',
+	'account_deleted',
+] as const
+
+/** Access still to end at a provider once the user row, and so the tokens kept with it, is gone. */
+export type PendingAccess = {
+	provider: 'apple'
+	appleId: string
+	client: 'app' | 'web'
+	refreshToken: string | null
+	/** There was a token, and it was cleared before Apple confirmed. */
+	dropped?: boolean
+}
+
+/**
+ * An account deletion its owner asked for and that is not finished, so the hourly job can finish it. The row
+ * is written before anything is deleted and removed when all of it is done. No foreign key to `user`: it
+ * outlives the user row while access at a provider is still to be ended.
+ */
+export const accountDeletions = sqliteTable('account_deletions', {
+	userId: text('user_id').primaryKey(),
+	step: text('step', { enum: accountDeletionSteps }).default('requested').notNull(),
+	/** Runs of the job, not the person's own requests. */
+	attempts: integer('attempts').default(0).notNull(),
+	/** Where it failed and the kind of error; never a message with data in it. */
+	lastError: text('last_error'),
+	pendingAccess: text('pending_access', { mode: 'json' }).$type<PendingAccess[]>(),
+	requestedAt: createdAt(),
+	updatedAt: updatedAt(),
+	nextAttemptAt: integer('next_attempt_at', { mode: 'timestamp_ms' }).default(now).notNull(),
+	/** One run at a time: nobody else takes it before then. */
+	claimedUntil: integer('claimed_until', { mode: 'timestamp_ms' }),
+	/** The quick tries ran out. It is reported every run from then on, and tried once a day. */
+	failedAt: integer('failed_at', { mode: 'timestamp_ms' }),
+})
+
 export const webhookDeliveryStatuses = ['accepted', 'duplicate', 'rejected'] as const
 
 /**

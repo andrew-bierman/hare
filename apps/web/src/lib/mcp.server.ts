@@ -16,9 +16,10 @@ import {
 	operations,
 	type Principal,
 } from '@hare/core'
-import { createDb, type Db } from '@hare/data'
+import { createDb, type Db, lookingForDeletion } from '@hare/data'
 import { oauthClient, oauthConsent, user } from '@hare/data/auth-schema'
-import { enforceRateLimit, type RateLimitEnv } from '@hare/kit'
+import { accountDeletions } from '@hare/data/schema'
+import { ACCOUNT_CLOSING_MESSAGE, enforceRateLimit, type RateLimitEnv } from '@hare/kit'
 import {
 	getOAuthProtectedResourceMetadataUrl,
 	McpServer,
@@ -275,24 +276,42 @@ async function verifyMcpBearer(options: {
 			)
 		: and(eq(oauthConsent.clientId, oauthClient.clientId), eq(oauthConsent.userId, user.id))
 
-	const [row] = await db
-		.select({
-			userId: user.id,
-			userName: user.name,
-			userEmail: user.email,
-			userImage: user.image,
-			userBanned: user.banned,
-			clientId: oauthClient.clientId,
-			clientDisabled: oauthClient.disabled,
-			clientSkipConsent: oauthClient.skipConsent,
-			consentId: oauthConsent.id,
-		})
-		.from(user)
-		.leftJoin(oauthClient, eq(oauthClient.clientId, clientId))
-		.leftJoin(oauthConsent, consentJoin)
-		.where(eq(user.id, userId))
-		.limit(1)
+	const columns = {
+		userId: user.id,
+		userName: user.name,
+		userEmail: user.email,
+		userImage: user.image,
+		userBanned: user.banned,
+		clientId: oauthClient.clientId,
+		clientDisabled: oauthClient.disabled,
+		clientSkipConsent: oauthClient.skipConsent,
+		consentId: oauthConsent.id,
+	}
+	const [row] = await lookingForDeletion(
+		() =>
+			db
+				.select({ ...columns, closing: accountDeletions.userId })
+				.from(user)
+				.leftJoin(oauthClient, eq(oauthClient.clientId, clientId))
+				.leftJoin(oauthConsent, consentJoin)
+				.leftJoin(accountDeletions, eq(accountDeletions.userId, user.id))
+				.where(eq(user.id, userId))
+				.limit(1),
+		async () =>
+			(
+				await db
+					.select(columns)
+					.from(user)
+					.leftJoin(oauthClient, eq(oauthClient.clientId, clientId))
+					.leftJoin(oauthConsent, consentJoin)
+					.where(eq(user.id, userId))
+					.limit(1)
+			).map((found) => ({ ...found, closing: null })),
+	)
 
+	if (row?.closing) {
+		throw new OperationError('UNAUTHORIZED', ACCOUNT_CLOSING_MESSAGE)
+	}
 	if (!row || row.userBanned) {
 		throw new OperationError('UNAUTHORIZED', 'The access token is invalid or expired.')
 	}
