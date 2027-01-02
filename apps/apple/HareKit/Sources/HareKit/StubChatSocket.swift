@@ -63,7 +63,8 @@ public actor StubChatSocket: ChatSocket {
 			return
 		}
 		if repliesSlowly {
-			Task { try await streamReply(to: id, lines: (1...240).map { "Line \($0) of a slow reply.\n\n" }, pause: .milliseconds(750)) }
+			let words = (1...2000).map { $0 % 15 == 0 ? "word\($0).\n\n" : "word\($0) " }
+			Task { try await streamReply(to: id, lines: words, pause: .milliseconds(30)) }
 		} else {
 			try await streamReply(to: id, lines: ["Hello from the **stub** agent."], pause: nil)
 		}

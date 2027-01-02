@@ -160,6 +160,7 @@ extension ChatSession {
 	/// Shows the reply so far. Every update lays out the thread again and a model writes faster than that, so text
 	/// that arrives soon after other text waits for the next update.
 	private func show(_ reply: UIMessage, mayWait: Bool) {
+		let mayWait = mayWait && !UserDefaults.standard.bool(forKey: "XNoLimit")
 		if mayWait, streamingUpdate != nil { return }
 		streamingUpdate?.cancel()
 		streamingUpdate = nil

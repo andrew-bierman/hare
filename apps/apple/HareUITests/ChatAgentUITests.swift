@@ -547,18 +547,18 @@ final class Trace: XCTestCase {
 			"-XLabel", String(name.split(separator: " ").last!.dropLast()), "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
 		] + extra + (up ? ["-XUp", "YES"] : [])
 		app.launch()
-		Thread.sleep(forTimeInterval: up ? 34 : 28)
+		Thread.sleep(forTimeInterval: up ? 30 : 27)
 		app.terminate()
 	}
 	@MainActor func testA0Throwaway() { go("L", ["-XLazy", "YES", "-XStep", "1000"]) }
-	@MainActor func testTLazy() { go("L", ["-XLazy", "YES", "-XStep", "1000"]) }
-	@MainActor func testT30() { go("L", ["-XStep", "30"]) }
-	@MainActor func testTAll() { go("L", ["-XStep", "1000"]) }
-	@MainActor func testTAllNoGlass() { go("L", ["-XStep", "1000", "-XNoGlass", "YES"]) }
-	@MainActor func testTAllNoSelect() { go("L", ["-XStep", "1000", "-XNoSelect", "YES"]) }
-	@MainActor func testTAllNoFollow() { go("L", ["-XStep", "1000", "-XNoFollow", "YES"]) }
-	@MainActor func testTLazyUp() { go("L", ["-XLazy", "YES", "-XStep", "1000"], up: true) }
-	@MainActor func testTAllUp() { go("L", ["-XStep", "1000"], up: true) }
-	@MainActor func testTAllUpNoGlass() { go("L", ["-XStep", "1000", "-XNoGlass", "YES"], up: true) }
-	@MainActor func testTAllUpNoTargets() { go("L", ["-XStep", "1000", "-XNoTargets", "YES"], up: true) }
+	@MainActor func testF1Lazy() { go("L", ["-XLazy", "YES", "-XStep", "1000", "-XNoLimit", "YES"]) }
+	@MainActor func testF2Rows30() { go("L", ["-XStep", "30", "-XNoLimit", "YES"]) }
+	@MainActor func testF3Rows30Limit() { go("L", ["-XStep", "30"]) }
+	@MainActor func testF4LazyUp() { go("L", ["-XLazy", "YES", "-XStep", "1000", "-XNoLimit", "YES"], up: true) }
+	@MainActor func testF5AllUp() { go("L", ["-XStep", "1000", "-XNoLimit", "YES"], up: true) }
+	@MainActor func testF6AllUpLimit() { go("L", ["-XStep", "1000"], up: true) }
+	@MainActor func testG1LazyBig() { go("AccessibilityXXXL", ["-XLazy", "YES", "-XStep", "1000", "-XNoLimit", "YES"]) }
+	@MainActor func testG2Rows30Big() { go("AccessibilityXXXL", ["-XStep", "30", "-XNoLimit", "YES"]) }
+	@MainActor func testG3Rows30LimitBig() { go("AccessibilityXXXL", ["-XStep", "30"]) }
+	@MainActor func testG4AllUpLimitBig() { go("AccessibilityXXXL", ["-XStep", "1000"], up: true) }
 }

@@ -595,20 +595,23 @@ private struct ChatThread: View {
 		.task { await heartbeat() }
 		.task {
 			try? await Task.sleep(for: .seconds(7))
+			session.draft = "Hi"
+			xCounts = [:]
+			await session.send()
+			try? await Task.sleep(for: .seconds(1.5))
 			if xon("XUp") {
-				plog("PHASE up")
 				scrollPolicy.scrollPhaseChanged(isUserScrolling: true)
 				scrollPosition.scrollTo(edge: .top)
 				try? await Task.sleep(for: .seconds(1))
 				scrollPolicy.scrollPhaseChanged(isUserScrolling: false)
-				try? await Task.sleep(for: .seconds(2))
+				try? await Task.sleep(for: .seconds(1))
 			}
-			session.draft = "Hi"
 			xCounts = [:]
+			let cpu = clock()
 			plog("PHASE stream")
-			await session.send()
-			try? await Task.sleep(for: .seconds(12))
-			plog("PHASE end rows \(window.visible(in: session.shown).count) following \(scrollPolicy.following) counts \(xCounts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))")
+			try? await Task.sleep(for: .seconds(10))
+			let used = Int(Double(clock() - cpu) / Double(CLOCKS_PER_SEC) * 1000)
+			plog("PHASE end cpu \(used)ms rows \(window.visible(in: session.shown).count) following \(scrollPolicy.following) counts \(xCounts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))")
 		}
 		.onChange(of: session.streaming?.id) { oldID, newID in
 			if oldID != nil, newID == nil {
