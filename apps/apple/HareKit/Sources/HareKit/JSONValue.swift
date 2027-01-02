@@ -11,6 +11,8 @@ public enum JSONValue: Hashable, Sendable, Codable {
 	case null
 	case bool(Bool)
 	case number(Double)
+	/// A whole number a `Double` would round, such as a 64-bit ID.
+	case largeInteger(Decimal)
 	case string(String)
 	case array([JSONValue])
 	case object([String: JSONValue])
@@ -22,7 +24,8 @@ public enum JSONValue: Hashable, Sendable, Codable {
 		} else if let value = try? container.decode(Bool.self) {
 			self = .bool(value)
 		} else if let value = try? container.decode(Double.self) {
-			self = .number(value)
+			self = value.magnitude >= Self.exactIntegerLimit
+				? Self.exactNumber(value, decimal: try? container.decode(Decimal.self)) : .number(value)
 		} else if let value = try? container.decode(String.self) {
 			self = .string(value)
 		} else if let value = try? container.decode([JSONValue].self) {
@@ -38,10 +41,21 @@ public enum JSONValue: Hashable, Sendable, Codable {
 		case .null: try container.encodeNil()
 		case .bool(let value): try container.encode(value)
 		case .number(let value): try container.encode(value)
+		case .largeInteger(let value): try container.encode(value)
 		case .string(let value): try container.encode(value)
 		case .array(let value): try container.encode(value)
 		case .object(let value): try container.encode(value)
 		}
+	}
+
+	/// From 2^53 up, neighbouring whole numbers can share one `Double`.
+	private static let exactIntegerLimit = 9_007_199_254_740_992.0
+
+	private static func exactNumber(_ value: Double, decimal: Decimal?) -> JSONValue {
+		guard value.magnitude >= exactIntegerLimit, let decimal, decimal.isFinite, decimal.exponent >= 0,
+			Decimal(string: String(format: "%.0f", value)) != decimal
+		else { return .number(value) }
+		return .largeInteger(decimal)
 	}
 
 	private static func makeEncoder(pretty: Bool) -> JSONEncoder {
@@ -72,13 +86,13 @@ public enum JSONValue: Hashable, Sendable, Codable {
 				if CFGetTypeID(number) == CFBooleanGetTypeID() {
 					self = .bool(number.boolValue)
 				} else {
-					self = .number(number.doubleValue)
+					self = Self.exactNumber(number.doubleValue, decimal: number.decimalValue)
 				}
 			#else
 				if type(of: number) == type(of: NSNumber(value: true)) {
 					self = .bool(number.boolValue)
 				} else {
-					self = .number(number.doubleValue)
+					self = Self.exactNumber(number.doubleValue, decimal: number.decimalValue)
 				}
 			#endif
 		} else if let array = raw as? [Any] {
@@ -159,8 +173,11 @@ public enum JSONValue: Hashable, Sendable, Codable {
 	}
 
 	public var number: Double? {
-		if case .number(let value) = self { return value }
-		return nil
+		switch self {
+		case .number(let value): value
+		case .largeInteger(let value): NSDecimalNumber(decimal: value).doubleValue
+		default: nil
+		}
 	}
 
 	public var array: [JSONValue]? {

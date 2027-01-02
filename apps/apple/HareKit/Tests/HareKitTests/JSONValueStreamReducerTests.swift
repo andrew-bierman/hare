@@ -23,6 +23,21 @@ struct JSONValueStreamReducerTests {
 		#expect(parsed.jsonString == #"{"items":[false,null,"x"],"ok":true,"one":1,"zero":0}"#)
 	}
 
+	@Test func wholeNumbersTooLargeForADoubleKeepEveryDigit() throws {
+		for digits in ["9007199254740993", "-9007199254740993", "1234567890123456789", "18446744073709551615"] {
+			let text = "{\"id\":\(digits)}"
+			let parsed = try #require(JSONValue.parse(text))
+			#expect(parsed.jsonString == text)
+			let decoded = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+			#expect(decoded == parsed)
+			#expect(decoded.jsonString == text)
+			#expect(parsed["id"]?.number == Double(digits))
+		}
+		// Numbers a `Double` holds exactly stay ordinary numbers.
+		#expect(JSONValue.parse("9007199254740992") == .number(9_007_199_254_740_992))
+		#expect(JSONValue.parse("1e300") == .number(1e300))
+	}
+
 	@Test func appendStringAndSubscriptMutationPreserveValuesInPlace() {
 		var part: JSONValue = ["type": "text", "text": ""]
 		part.appendString("Hello", forKey: "text")
