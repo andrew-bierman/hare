@@ -25,8 +25,10 @@ struct ChatWindowTests {
 	@Test func trimsAtTwiceTheStep() {
 		var window = ChatWindow(step: 3)
 		window.hold(in: messages(0..<10))
-		#expect(!window.trim(in: messages(0..<12)))
-		#expect(window.trim(in: messages(0..<13)))
+		let early = window.trim(in: messages(0..<12))
+		let late = window.trim(in: messages(0..<13))
+		#expect(!early)
+		#expect(late)
 		#expect(window.visible(in: messages(0..<13)).map(\.id) == ["10", "11", "12"])
 	}
 

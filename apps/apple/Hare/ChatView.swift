@@ -236,7 +236,8 @@ private struct ChatThread: View {
 
 	/// Stops drawing earlier messages the reader has left, and never while they read further up.
 	private func trimAtBottom(_ proxy: ScrollViewProxy) {
-		guard scrollPolicy.following, !scrollPolicy.isUserScrolling, window.trim(in: session.shown) else { return }
+		guard scrollPolicy.following, scrollPolicy.isNearBottom, !scrollPolicy.isUserScrolling, !hasPendingApproval,
+			window.trim(in: session.shown) else { return }
 		scrollToBottomWithoutAnimation { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
 	}
 
@@ -495,6 +496,7 @@ private struct ChatThread: View {
 					.onChange(of: shown.last?.id, initial: true) { previous, id in
 						let wasFollowing = scrollPolicy.following
 						trimAtBottom(proxy)
+						if session.hasThread { window.hold(in: session.shown) }
 						if scrollPolicy.latestMessageChanged(
 							previousID: previous, newID: id, isUserMessage: shown.last?.countsAsUserMessage ?? false
 						), (previous == nil && shown.count > 1) || !wasFollowing || scrollPolicy.isBelowBottom {

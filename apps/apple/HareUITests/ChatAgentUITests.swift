@@ -430,7 +430,7 @@ final class ChatAgentUITests: XCTestCase {
 		app.buttons["Jump to bottom"].tap()
 		XCTAssertTrue(
 			waitForHittable(app.staticTexts["Question 190"]), "Jump to bottom should return to the newest messages")
-		XCTAssertFalse(first.exists, "Earlier messages needn't stay drawn")
+		XCTAssertTrue(waitForDisappearance(of: first), "Earlier messages needn't stay drawn")
 	}
 
 	/// Scrolling back down by hand, without the button, ends at the newest message too.
@@ -447,7 +447,8 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(app.staticTexts["Question 92"].exists)
 		for _ in 0..<60 where !newest.isHittable { app.swipeUp(velocity: .fast) }
 		XCTAssertTrue(newest.isHittable)
-		for _ in 0..<5 where app.buttons["Jump to bottom"].exists { app.swipeUp() }
+		// The newest message is short, so the thread can still be just above the bottom.
+		for _ in 0..<2 { app.swipeUp() }
 		XCTAssertTrue(waitForDisappearance(of: app.staticTexts["Question 92"]), "Earlier messages needn't stay drawn")
 		XCTAssertTrue(newest.isHittable, "The newest message should still be on screen")
 	}
