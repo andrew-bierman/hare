@@ -168,30 +168,28 @@ struct AccountView: View {
 					.disabled(isDeletingAccount)
 					.accessibilityIdentifier("signOutButton")
 				}
-				Section {
-					if let closingMessage {
+				if let closingMessage {
+					Section {
 						Text(closingMessage)
 							.accessibilityIdentifier("accountClosingMessage")
-						Button("Sign Out") {
-							Task { await model.signOut() }
+					}
+				} else {
+					Section {
+						Button(role: .destructive) {
+							deleteError = nil
+							showsDeleteConfirmation = true
+						} label: {
+							Label(isDeletingAccount ? "Deleting…" : "Delete Account", systemImage: "trash")
 						}
-						.accessibilityIdentifier("accountClosingSignOutButton")
-					} else {
-					Button(role: .destructive) {
-						deleteError = nil
-						showsDeleteConfirmation = true
-					} label: {
-						Label(isDeletingAccount ? "Deleting…" : "Delete Account", systemImage: "trash")
+						.disabled(isDeletingAccount)
+						.accessibilityIdentifier("deleteAccountButton")
+						if let deleteError {
+							HareInlineErrorView(deleteError)
+								.accessibilityIdentifier("deleteAccountError")
+						}
+					} footer: {
+						Text("Deletes your account, your chats and every organization only you belong to. Organizations with other members stay with them. Billing records are kept, without your name, email or anything you wrote.")
 					}
-					.disabled(isDeletingAccount)
-					.accessibilityIdentifier("deleteAccountButton")
-					if let deleteError {
-						HareInlineErrorView(deleteError)
-							.accessibilityIdentifier("deleteAccountError")
-					}
-					}
-				} footer: {
-					Text("Deletes your account, your chats and every organization only you belong to. Organizations with other members stay with them. Billing records are kept, without your name, email or anything you wrote.")
 				}
 			}
 		}

@@ -166,7 +166,7 @@ struct AppModelTests {
 		let model = AppModel(client: client)
 		model.isSignedIn = true
 
-		await #expect(throws: URLError.self) { try await model.deleteAccount() }
+		await #expect(throws: DeletionUnanswered.self) { try await model.deleteAccount() }
 		#expect(model.isSignedIn)
 		if signedOutByAnotherCall {
 			model.handleSessionInvalidated()
@@ -175,8 +175,48 @@ struct AppModelTests {
 		}
 
 		#expect(!model.isSignedIn)
-		#expect(model.errorMessage?.hasPrefix("Your account may already be deleted") == true)
-		#expect(model.errorMessage?.contains("Sign in with Apple") == true)
+		#expect(model.errorMessage == Self.unconfirmed)
+	}
+
+	private static let unconfirmed =
+		"We couldn't confirm that your account was deleted. Sign in to check. If it's gone, signing in creates a new account."
+
+	/// Offline, and a sign-in that cannot be renewed just now: neither sends a deletion request.
+	@Test(arguments: [false, true])
+	func aDeletionThatWasNeverSentIsNotReportedAsUnconfirmed(renewalFails: Bool) async throws {
+		let store = InMemoryTokenStore(
+			TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: renewalFails ? .distantPast : .distantFuture))
+		let transport = FirstFailureTransport(renewalFails ? nil : URLError(.notConnectedToInternet))
+		let model = AppModel(client: APIClient(baseURL: URL(string: "https://hare.test")!, store: store, transport: transport))
+		model.isSignedIn = true
+
+		await #expect(throws: (any Error).self) { try await model.deleteAccount() }
+		model.handleSessionInvalidated()
+
+		#expect(model.errorMessage != Self.unconfirmed)
+	}
+
+	@Test func anAccountThatStillAnswersWithdrawsTheNotice() async throws {
+		let model = AppModel(client: StubHareClient(signedIn: true, deletion: .lost))
+		model.isSignedIn = true
+
+		await #expect(throws: (any Error).self) { try await model.deleteAccount() }
+		await model.loadUser()
+		model.handleSessionInvalidated()
+
+		#expect(model.errorMessage != Self.unconfirmed)
+	}
+
+	@Test func aReplyLostAfterTheSignInEndedIsStillReported() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
+		let transport = FirstFailureTransport(URLError(.networkConnectionLost))
+		let model = AppModel(client: APIClient(baseURL: URL(string: "https://hare.test")!, store: store, transport: transport))
+		model.isSignedIn = true
+		await transport.beforeFailing { await model.handleSessionInvalidated() }
+
+		await #expect(throws: (any Error).self) { try await model.deleteAccount() }
+
+		#expect(model.errorMessage == Self.unconfirmed)
 	}
 
 	@Test func onlyAConflictSaysTheAccountIsClosing() {
@@ -616,5 +656,30 @@ private actor LostReplyTransport: HTTPTransport {
 		let body = isAPI ? #"{"error":"UNAUTHORIZED","message":"The access token is invalid or expired."}"# : #"{"error":"invalid_grant"}"#
 		let response = HTTPURLResponse(url: request.url!, statusCode: isAPI ? 401 : 400, httpVersion: nil, headerFields: nil)!
 		return (Data(body.utf8), response)
+	}
+}
+
+/// The first request fails with `error`, or with a 503 when there is none.
+private actor FirstFailureTransport: HTTPTransport {
+	private var error: URLError?
+	private var hook: (@Sendable () async -> Void)?
+	private var failed = false
+
+	init(_ error: URLError?) {
+		self.error = error
+	}
+
+	func beforeFailing(_ hook: @escaping @Sendable () async -> Void) {
+		self.hook = hook
+	}
+
+	func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+		if !failed {
+			failed = true
+			await hook?()
+			if let error { throw error }
+		}
+		let response = HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!
+		return (Data(), response)
 	}
 }

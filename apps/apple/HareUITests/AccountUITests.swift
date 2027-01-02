@@ -85,9 +85,16 @@ final class AccountUITests: XCTestCase {
 		XCTAssertTrue(message.waitForExistence(timeout: 5), "The Account screen should say the account is being deleted")
 		XCTAssertFalse(app.buttons["deleteAccountButton"].exists, "Deleting again should not be offered")
 		XCTAssertFalse(element("deleteAccountError", in: app).exists, "It is not an error")
+		let footer = app.staticTexts
+			.matching(NSPredicate(format: "label BEGINSWITH %@", "Deletes your account"))
+			.firstMatch
+		XCTAssertFalse(footer.exists, "Nothing should explain a button that is not there")
+		XCTAssertEqual(
+			app.buttons.matching(NSPredicate(format: "label == %@", "Sign Out")).count, 1,
+			"There should be one way to sign out")
 		attachScreenshot("account-closing", of: app, in: self)
 
-		scrollToAndTap(app.buttons["accountClosingSignOutButton"], in: app)
+		scrollToAndTap(app.buttons["signOutButton"], in: app)
 		XCTAssertTrue(app.buttons["Sign In with GitHub"].waitForExistence(timeout: 10))
 	}
 
@@ -103,7 +110,7 @@ final class AccountUITests: XCTestCase {
 
 		XCTAssertTrue(app.buttons["Sign In with GitHub"].waitForExistence(timeout: 10))
 		let notice = app.staticTexts
-			.matching(NSPredicate(format: "label BEGINSWITH %@", "Your account may already be deleted"))
+			.matching(NSPredicate(format: "label BEGINSWITH %@", "We couldn't confirm that your account was deleted"))
 			.firstMatch
 		XCTAssertTrue(notice.waitForExistence(timeout: 5), "It should not claim the account was kept")
 		attachScreenshot("deletion-reply-lost", of: app, in: self)

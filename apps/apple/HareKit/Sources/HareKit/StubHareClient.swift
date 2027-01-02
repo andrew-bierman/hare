@@ -184,7 +184,7 @@ public actor StubHareClient: HareClient {
 		case .lost:
 			if deletionAsked { throw SignInError.notSignedIn }
 			deletionAsked = true
-			throw URLError(.networkConnectionLost)
+			throw DeletionUnanswered(URLError(.networkConnectionLost))
 		case nil:
 			break
 		}

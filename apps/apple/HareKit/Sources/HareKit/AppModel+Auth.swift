@@ -133,6 +133,8 @@ extension AppModel {
 				cache.remove(for: .user)
 			}
 			self.user = user
+			// The account still answers, so an earlier deletion request did not go through.
+			deletionNotice = nil
 		} catch {
 			handle(error, session: session)
 		}
@@ -225,7 +227,7 @@ extension AppModel {
 	}
 
 	static let deletionUnansweredMessage =
-		"Your account may already be deleted: Hare got no answer to your request. Signing in again shows your account if it is still there, and starts a new one if it is not. If it is deleted and Apple still lists Hare, open Settings, tap your name, then Sign in with Apple, select Hare and tap Delete."
+		"We couldn't confirm that your account was deleted. Sign in to check. If it's gone, signing in creates a new account."
 
 	/// The server's own words when it answered that the account is closed and being deleted, else nil.
 	public static func closingAccountMessage(_ error: any Error) -> String? {
@@ -233,17 +235,12 @@ extension AppModel {
 		return message
 	}
 
-	/// False for a refusal: then the account was not deleted.
-	private static func leftUnanswered(_ error: any Error) -> Bool {
-		guard case .server(let status, _, _) = error as? APIError else { return true }
-		return status >= 500
-	}
-
 	/// Deletes the account on the server, then clears local state and stored credentials on success.
 	/// Throws when the server refuses, keeping the session signed in, for the Account screen to show in place.
 	/// An expired sign-in goes back to the sign-in screen, which says the account was not deleted, unless an
 	/// earlier request got no answer: then the server may have deleted it, which also ends the sign-in.
 	public func deleteAccount() async throws {
+		let session = session
 		let appleAccessRemains: Bool
 		do {
 			appleAccessRemains = try await client.deleteAccount()
@@ -252,10 +249,15 @@ extension AppModel {
 				clear()
 				errorMessage = deletionNotice
 					?? "Your account was not deleted because your sign-in expired. Sign in and try again."
-			} else if let closing = Self.closingAccountMessage(error) {
-				deletionNotice = closing
-			} else if Self.leftUnanswered(error) {
-				deletionNotice = Self.deletionUnansweredMessage
+			} else if let notice = Self.closingAccountMessage(error)
+				?? (error is DeletionUnanswered ? Self.deletionUnansweredMessage : nil)
+			{
+				if session == self.session {
+					deletionNotice = notice
+				} else if !isSignedIn {
+					// The sign-in ended while the request was out. Nobody else has signed in to tell instead.
+					errorMessage = notice
+				}
 			}
 			throw error
 		}
