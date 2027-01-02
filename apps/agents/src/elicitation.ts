@@ -28,6 +28,8 @@ export class ElicitationBroker {
 		string,
 		{
 			prompt: ElicitationPrompt
+			/** The tool call that asked, when known. */
+			owner: string | undefined
 			settle: (r: ElicitationReply, publish?: boolean) => boolean
 		}
 	>()
@@ -51,10 +53,12 @@ export class ElicitationBroker {
 		server,
 		request,
 		signal,
+		owner,
 	}: {
 		server: string
 		request: ElicitationRequest
 		signal?: AbortSignal
+		owner?: string
 	}): Promise<ElicitationReply> {
 		if (signal?.aborted || this.#pending.size >= MAX_PENDING || !this.options.canPrompt()) {
 			return Promise.resolve({ action: 'cancel' })
@@ -73,7 +77,7 @@ export class ElicitationBroker {
 			}
 			signal?.addEventListener('abort', cancel)
 			const prompt = { ...request, id, server, expiresAt: Date.now() + ELICITATION_TIMEOUT_MS }
-			this.#pending.set(id, { prompt, settle })
+			this.#pending.set(id, { prompt, owner, settle })
 			this.#publish()
 		})
 	}
@@ -100,11 +104,11 @@ export class ElicitationBroker {
 		entry.settle({ action, content: checked.content })
 	}
 
-	/** Cancels what `server` is waiting on, e.g. when the call that asked is stopped. */
-	cancel(server: string) {
+	/** Cancels what the call `owner` is waiting on, e.g. when it is stopped. Other calls' prompts stay. */
+	cancel(owner: string) {
 		let cancelled = false
-		for (const { prompt, settle } of [...this.#pending.values()]) {
-			if (prompt.server === server && settle({ action: 'cancel' }, false)) {
+		for (const entry of [...this.#pending.values()]) {
+			if (entry.owner === owner && entry.settle({ action: 'cancel' }, false)) {
 				cancelled = true
 			}
 		}

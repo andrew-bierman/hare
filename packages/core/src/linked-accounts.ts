@@ -66,7 +66,7 @@ export const unlinkAccountOp = defineOperation({
 	http: { method: 'DELETE', path: '/me/linked-accounts/:accountId' },
 	input: UnlinkAccountInput,
 	output: UnlinkedAccountOutput,
-	run: async ({ db, principal }, input) => {
+	run: async ({ db, principal, background, endUnlinkedAppleAccess }, input) => {
 		const sibling = alias(account, 'sibling')
 		const deleted = await db
 			.delete(account)
@@ -82,9 +82,20 @@ export const unlinkAccountOp = defineOperation({
 					),
 				),
 			)
-			.returning({ id: account.id })
+			.returning({
+				providerId: account.providerId,
+				accountId: account.accountId,
+				refreshToken: account.refreshToken,
+			})
 
-		if (deleted.length > 0) {
+		const [unlinked] = deleted
+		if (unlinked) {
+			// The website unlinks through Better Auth, whose delete hook does this. This delete bypasses it.
+			if (unlinked.providerId === 'apple' && endUnlinkedAppleAccess) {
+				const ending = endUnlinkedAppleAccess({ userId: principal.user.id, ...unlinked })
+				if (background) background(ending)
+				else await ending
+			}
 			return {
 				unlinked: true as const,
 				accountId: input.accountId,
