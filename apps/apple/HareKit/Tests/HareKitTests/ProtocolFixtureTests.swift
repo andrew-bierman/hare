@@ -137,6 +137,26 @@ struct ProtocolFixtureTests {
 		let parts = try #require(session.streaming?.uiParts)
 		#expect(parts == [.stepStart, .reasoning("Thinking it over.", streaming: false), .text("Hello ", streaming: true)])
 	}
+
+	@MainActor
+	@Test func fastTextShowsInFewUpdatesAndLosesNothing() async throws {
+		let session = ChatSession(agentID: "fast", connector: { throw CancellationError() }, defaults: TestDefaults.make())
+		func receive(_ chunk: JSONValue) {
+			session.handle(JSONValue.object([
+				"type": "cf_agent_use_chat_response", "id": "r", "body": .string(chunk.jsonString), "done": false,
+			]).jsonString)
+		}
+		receive(["type": "start", "messageId": "m"])
+		receive(["type": "text-start", "id": "t"])
+		for number in 0..<100 { receive(["type": "text-delta", "id": "t", "delta": .string("\(number) ")]) }
+		#expect(session.streaming?.text == "0 ", "Text right after an update waits")
+		let all = (0..<100).map { "\($0) " }.joined()
+		for _ in 0..<100 where session.streaming?.text != all { try await Task.sleep(for: .milliseconds(20)) }
+		#expect(session.streaming?.text == all, "The text that waited shows without another chunk")
+		receive(["type": "text-delta", "id": "t", "delta": "end"])
+		receive(["type": "text-end", "id": "t"])
+		#expect(session.streaming?.text == all + "end", "The end of the text doesn't wait")
+	}
 }
 
 enum TestDefaults {

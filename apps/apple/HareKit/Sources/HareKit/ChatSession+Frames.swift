@@ -54,7 +54,7 @@ extension ChatSession {
 			if !hasThread { Task { await loadThread() } }
 			// The agent replays the stream from its first chunk.
 			reducers[id] = MessageStreamReducer()
-			activeRequestID = id
+			if activeRequestID != id { activeRequestID = id }
 			Task { try? await socket?.send(Self.encode(["type": "cf_agent_stream_resume_ack", "id": .string(id)])) }
 		case "cf_agent_stream_resume_none":
 			// Nothing runs or waits: a request lost with an earlier socket will never answer. One sent since
@@ -143,8 +143,11 @@ extension ChatSession {
 			}
 			reducer.apply(chunk)
 			reducers[id] = reducer
-			activeRequestID = id
-			streaming = reducer.message
+			if activeRequestID != id { activeRequestID = id }
+			// A replay arrives all at once, from the start, so it never waits half shown.
+			show(
+				reducer.message,
+				mayWait: chunk["type"]?.string?.hasSuffix("-delta") == true && frame["replay"]?.bool != true)
 			if let error = reducer.errorText { errorText = error }
 		}
 		if frame["done"]?.bool == true {
@@ -152,6 +155,27 @@ extension ChatSession {
 			finish(id)
 			if failed { failedID = latestID }
 		}
+	}
+
+	/// Shows the reply so far. Every update lays out the thread again and a model writes faster than that, so text
+	/// that arrives soon after other text waits for the next update.
+	private func show(_ reply: UIMessage, mayWait: Bool) {
+		if mayWait, streamingUpdate != nil { return }
+		streamingUpdate?.cancel()
+		streamingUpdate = nil
+		streaming = reply
+		guard mayWait else { return }
+		streamingUpdate = Task { [weak self] in
+			try? await Task.sleep(for: Self.streamingInterval)
+			guard let self, !Task.isCancelled else { return }
+			streamingUpdate = nil
+			if let activeReply, activeReply != streaming { show(activeReply, mayWait: true) }
+		}
+	}
+
+	/// The reply being written, with every chunk that has arrived.
+	var activeReply: UIMessage? {
+		activeRequestID.flatMap { reducers[$0]?.message }
 	}
 
 	/// A request ended: its reply stays in the thread until the agent sends the stored one. A reply cut off
