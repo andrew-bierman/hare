@@ -1,5 +1,5 @@
 // The Apple side of deleting an account (delete-account.ts): what access there is, and ending it.
-import { appleIdsUsedByOthers, type Db, pendingAppleAccess } from '@hare/data'
+import { appleIdsUsedByOthers, type Db, pendingAccess } from '@hare/data'
 import { account } from '@hare/data/auth-schema'
 import { appleTokens } from '@hare/data/schema'
 import { and, eq } from 'drizzle-orm'
@@ -32,7 +32,12 @@ export async function appleAccessOf(db: Db, userId: string) {
 				? [{ appleId, client: 'web' as const, refreshToken }]
 				: [],
 		),
-	].map(({ appleId, client, refreshToken }) => ({ appleId, client, refreshToken }))
+	].map(({ appleId, client, refreshToken }) => ({
+		provider: 'apple' as const,
+		appleId,
+		client,
+		refreshToken,
+	}))
 }
 
 /**
@@ -40,7 +45,7 @@ export async function appleAccessOf(db: Db, userId: string) {
  * only the person can end.
  */
 export async function endAppleAccess(ctx: OperationDeps, userId: string) {
-	const pending = await pendingAppleAccess(ctx.db, userId)
+	const pending = await pendingAccess(ctx.db, userId)
 	// Revoking would also end the access of an account made since with the same Apple Account.
 	const inUse = await appleIdsUsedByOthers(ctx.db, {
 		userId,

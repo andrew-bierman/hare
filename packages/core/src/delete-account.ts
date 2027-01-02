@@ -30,7 +30,7 @@ import {
 	deferAccountDeletion,
 	dueAccountDeletions,
 	failedAccountDeletions,
-	keepPendingAppleAccess,
+	keepPendingAccess,
 	listedInstances,
 	listForDestruction,
 	noteDeletionStep,
@@ -301,11 +301,13 @@ async function deleteUserRow(ctx: OperationDeps, of: { userId: string; email: st
 			(error: unknown) => {
 				// Their agents are gone already, so go on, and have them end whatever access there is.
 				console.error('Could not read Apple access', JSON.stringify(describeError(error)))
-				return [{ appleId: '', client: 'app' as const, refreshToken: null }]
+				return [
+					{ provider: 'apple' as const, appleId: '', client: 'app' as const, refreshToken: null },
+				]
 			},
 		)
 		// Kept before the user row goes, and `apple_tokens` with it.
-		await keepPendingAppleAccess(db, { userId, appleAccess })
+		await keepPendingAccess(db, { userId, pendingAccess: appleAccess })
 		await db.batch([
 			db
 				.delete(verification)

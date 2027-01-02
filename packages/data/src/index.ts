@@ -94,10 +94,10 @@ export {
 	isEmailClosing,
 	isOrganizationClosing,
 	lookingForDeletion,
-	keepPendingAppleAccess,
+	keepPendingAccess,
 	MAX_DELETION_ATTEMPTS,
 	noteDeletionStep,
-	pendingAppleAccess,
+	pendingAccess,
 	postponeAccountDeletion,
 	recordAccountDeletion,
 } from './account-deletions'

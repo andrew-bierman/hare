@@ -1043,7 +1043,7 @@ describe('a deletion that stops halfway', () => {
 		expect(result.appleAccessRemains).toBe(true)
 		expect(await recordOf(u.id)).toMatchObject({
 			step: 'account_deleted',
-			appleAccess: [{ appleId, client: 'app', refreshToken: 't' }],
+			pendingAccess: [{ provider: 'apple', appleId, client: 'app', refreshToken: 't' }],
 		})
 
 		const revokeAppleTokens = vi.fn(async () => true)
@@ -1253,14 +1253,16 @@ describe('a deletion that stops halfway', () => {
 			hours += wait
 		}
 		expect(waits).toEqual([1, 2, 4, 8, 16, 24, 24, 24, 24, 24])
-		const dropped = [{ appleId, client: 'app', refreshToken: null, dropped: true }]
+		const dropped = [
+			{ provider: 'apple', appleId, client: 'app', refreshToken: null, dropped: true },
+		]
 		expect(await recordOf(u.id)).toMatchObject({
-			appleAccess: dropped,
+			pendingAccess: dropped,
 			failedAt: expect.any(Date),
 		})
 		// With the token gone there is nothing to revoke with, and that is not the same as revoked.
 		await finishAccountDeletions(later(hours + 100, { revokeAppleTokens }))
-		expect(await recordOf(u.id)).toMatchObject({ appleAccess: dropped })
+		expect(await recordOf(u.id)).toMatchObject({ pendingAccess: dropped })
 		expect(revokeAppleTokens).toHaveBeenCalledTimes(MAX_DELETION_ATTEMPTS)
 		expect(logged).toHaveBeenCalledWith(
 			'Account deletions that need a person to look',
@@ -1279,7 +1281,7 @@ describe('a deletion that stops halfway', () => {
 		await db.insert(accountDeletions).values({
 			userId: u.id,
 			attempts: MAX_DELETION_ATTEMPTS - 1,
-			appleAccess: [{ appleId: 'sub', client: 'app', refreshToken: 'sealed' }],
+			pendingAccess: [{ provider: 'apple', appleId: 'sub', client: 'app', refreshToken: 'sealed' }],
 		})
 		const failing = {
 			destroyInstances: async () => {
@@ -1298,7 +1300,7 @@ describe('a deletion that stops halfway', () => {
 			await finishAccountDeletions(at)
 			const record = await recordOf(u.id)
 			expect(record).toMatchObject({
-				appleAccess: [{ refreshToken: null, dropped: true }],
+				pendingAccess: [{ provider: 'apple', refreshToken: null, dropped: true }],
 				failedAt: expect.any(Date),
 			})
 			expect(Math.round((record!.nextAttemptAt.getTime() - at.now()) / HOUR)).toBe(24)
