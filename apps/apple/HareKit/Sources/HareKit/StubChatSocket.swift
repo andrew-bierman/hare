@@ -65,6 +65,11 @@ public actor StubChatSocket: ChatSocket {
 			return
 		}
 		if repliesSlowly {
+			if UserDefaults.standard.bool(forKey: "XPos") {
+				let words = (1...3000).map { $0 % 15 == 0 ? "word\($0).\n\n" : "word\($0) " }
+				Task { try await streamReply(to: id, lines: words, pause: .milliseconds(30)) }
+				return
+			}
 			let task = Task { try await streamReply(to: id, lines: (1...240).map { "Line \($0) of a slow reply.\n\n" }, pause: .milliseconds(750)) }
 			slowReply = (id, task)
 		} else {
