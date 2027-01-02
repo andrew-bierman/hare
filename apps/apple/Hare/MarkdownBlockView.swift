@@ -11,6 +11,7 @@ struct MarkdownBlockView: View, Equatable {
 	}
 
 	var body: some View {
+		let _ = xcount("markdown")
 		let blocks = MarkdownRenderCache.blocks(for: text, parse: Self.parse)
 		VStack(alignment: .leading, spacing: HareSpacing.sm) {
 			ForEach(blocks) { block in
@@ -18,13 +19,13 @@ struct MarkdownBlockView: View, Equatable {
 				case .paragraph(let content):
 					let attributed = Self.inlineMarkdown(content)
 					Text(attributed)
-						.textSelection(.enabled)
+						.modifier(XSelect())
 						.fixedSize(horizontal: false, vertical: true)
 						.accessibilityLabel(String(attributed.characters))
 				case .heading(let level, let content):
 					Text(Self.inlineMarkdown(content))
 						.font(Self.headingFont(for: level))
-						.textSelection(.enabled)
+						.modifier(XSelect())
 						.fixedSize(horizontal: false, vertical: true)
 						.padding(.top, level <= 2 ? HareSpacing.xs : HareSpacing.xxs)
 						.accessibilityAddTraits(.isHeader)
@@ -42,7 +43,7 @@ struct MarkdownBlockView: View, Equatable {
 							.accessibilityHidden(true)
 						Text(Self.inlineMarkdown(content))
 							.foregroundStyle(HareColors.secondaryLabel)
-							.textSelection(.enabled)
+							.modifier(XSelect())
 							.fixedSize(horizontal: false, vertical: true)
 					}
 					.padding(.vertical, HareSpacing.xxs)
@@ -52,7 +53,7 @@ struct MarkdownBlockView: View, Equatable {
 							.foregroundStyle(HareColors.secondaryLabel)
 							.monospacedDigit()
 						Text(Self.inlineMarkdown(content))
-							.textSelection(.enabled)
+							.modifier(XSelect())
 							.fixedSize(horizontal: false, vertical: true)
 					}
 				case .taskItem(let checked, let content):
@@ -63,7 +64,7 @@ struct MarkdownBlockView: View, Equatable {
 						Text(Self.inlineMarkdown(content))
 							.foregroundStyle(checked ? HareColors.secondaryLabel : HareColors.label)
 							.strikethrough(checked)
-							.textSelection(.enabled)
+							.modifier(XSelect())
 							.fixedSize(horizontal: false, vertical: true)
 					}
 				case .thematicBreak:
@@ -174,7 +175,7 @@ private struct MarkdownTableView: View, Equatable {
 							.font(HareTypography.caption.weight(.semibold))
 							.foregroundStyle(HareColors.label)
 							.multilineTextAlignment(align.textAlignment)
-							.textSelection(.enabled)
+							.modifier(XSelect())
 							.padding(.horizontal, HareSpacing.sm)
 							.padding(.vertical, HareSpacing.xs)
 							.gridColumnAlignment(align.horizontalAlignment)
@@ -195,7 +196,7 @@ private struct MarkdownTableView: View, Equatable {
 								.font(HareTypography.callout)
 								.foregroundStyle(HareColors.label)
 								.multilineTextAlignment(align.textAlignment)
-								.textSelection(.enabled)
+								.modifier(XSelect())
 								.padding(.horizontal, HareSpacing.sm)
 								.padding(.vertical, HareSpacing.xs)
 								.gridColumnAlignment(align.horizontalAlignment)

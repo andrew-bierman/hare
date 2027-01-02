@@ -537,3 +537,28 @@ private func waitForLabel(_ label: String, of element: XCUIElement, timeout: Tim
 	let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
 	return XCTWaiter.wait(for: [matches], timeout: timeout) == .completed
 }
+
+/// Bench only: no accessibility snapshot while measuring.
+final class Trace: XCTestCase {
+	@MainActor private func go(_ size: String, _ extra: [String], up: Bool = false) {
+		let app = XCUIApplication()
+		app.launchArguments = HareUITestSupport.signedInArguments + [
+			"-HareSelectAgent", "agent_assistant", "-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "200", "-HareStubSlowReply", "YES",
+			"-XLabel", String(name.split(separator: " ").last!.dropLast()), "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size,
+		] + extra + (up ? ["-XUp", "YES"] : [])
+		app.launch()
+		Thread.sleep(forTimeInterval: up ? 34 : 28)
+		app.terminate()
+	}
+	@MainActor func testA0Throwaway() { go("L", ["-XLazy", "YES", "-XStep", "1000"]) }
+	@MainActor func testTLazy() { go("L", ["-XLazy", "YES", "-XStep", "1000"]) }
+	@MainActor func testT30() { go("L", ["-XStep", "30"]) }
+	@MainActor func testTAll() { go("L", ["-XStep", "1000"]) }
+	@MainActor func testTAllNoGlass() { go("L", ["-XStep", "1000", "-XNoGlass", "YES"]) }
+	@MainActor func testTAllNoSelect() { go("L", ["-XStep", "1000", "-XNoSelect", "YES"]) }
+	@MainActor func testTAllNoFollow() { go("L", ["-XStep", "1000", "-XNoFollow", "YES"]) }
+	@MainActor func testTLazyUp() { go("L", ["-XLazy", "YES", "-XStep", "1000"], up: true) }
+	@MainActor func testTAllUp() { go("L", ["-XStep", "1000"], up: true) }
+	@MainActor func testTAllUpNoGlass() { go("L", ["-XStep", "1000", "-XNoGlass", "YES"], up: true) }
+	@MainActor func testTAllUpNoTargets() { go("L", ["-XStep", "1000", "-XNoTargets", "YES"], up: true) }
+}

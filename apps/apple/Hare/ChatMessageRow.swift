@@ -267,6 +267,7 @@ struct MessageRow: View, Equatable {
 	private var isUser: Bool { message.role == .user }
 
 	var body: some View {
+		let _ = xcount("row")
 		VStack(alignment: .leading, spacing: HareSpacing.sm) {
 			bubble
 			if let failure {

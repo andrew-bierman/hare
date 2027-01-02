@@ -16,6 +16,7 @@ struct ActivityGroupRow: View, Equatable {
 	}
 
 	var body: some View {
+		let _ = xcount("pill")
 		DisclosureGroup(isExpanded: $isExpanded) {
 			activityItems
 				.padding(.top, HareSpacing.xs)
@@ -27,7 +28,7 @@ struct ActivityGroupRow: View, Equatable {
 		}
 		.padding(.horizontal, HareSpacing.sm)
 		.padding(.vertical, HareSpacing.sm)
-		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.md)
+		.modifier(XGlass())
 		.overlay(
 			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
 				.strokeBorder(HareColors.separator.opacity(0.3))
@@ -456,3 +457,9 @@ struct JSONBlock: View, Equatable {
 	}
 }
 
+
+struct XGlass: ViewModifier {
+	func body(content: Content) -> some View {
+		if xon("XNoGlass") { content.background(.quaternary, in: RoundedRectangle(cornerRadius: HareRadius.md)) } else { content.hareGlassSurface(style: .regular, cornerRadius: HareRadius.md) }
+	}
+}

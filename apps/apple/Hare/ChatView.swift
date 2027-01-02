@@ -15,6 +15,34 @@ enum ChatLayoutMetrics {
 
 /// The thread with an agent: messages rendered from `UIMessage` parts, streaming, send while busy with
 /// queued messages, stop, retry, copy, timestamps and the history pager. Stock SwiftUI only.
+nonisolated(unsafe) let probeLog: UnsafeMutablePointer<FILE>? = fopen("/Users/Shared/harelogs/\(UserDefaults.standard.string(forKey: "XLabel") ?? "none").log", "a")
+func plog(_ text: String) { if let probeLog { fputs("\(Date().timeIntervalSince1970) \(text)\n", probeLog); fflush(probeLog) } }
+func xon(_ k: String) -> Bool { UserDefaults.standard.bool(forKey: k) }
+@MainActor var xCounts: [String: Int] = [:]
+@MainActor func xcount(_ k: String) { xCounts[k, default: 0] += 1 }
+struct XSelect: ViewModifier { func body(content: Content) -> some View { if xon("XNoSelect") { content } else { content.textSelection(.enabled) } } }
+struct XStack<C: View>: View {
+	@ViewBuilder let content: C
+	var body: some View {
+		if xon("XLazy") { LazyVStack(spacing: 12) { content } } else { VStack(spacing: 12) { content } }
+	}
+}
+@MainActor func heartbeat() async {
+	plog("PHASE open")
+	let clock = ContinuousClock(); var last = clock.now; var n = 0
+	while !Task.isCancelled {
+		try? await Task.sleep(for: .milliseconds(16))
+		let gap = last.duration(to: clock.now); last = clock.now
+		if gap > .milliseconds(50) { plog("stall \(Int(gap / .milliseconds(1)))") }
+		n += 1
+		if n % 30 == 0 {
+			var info = task_vm_info_data_t(); var c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+			_ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }
+			plog("mem \(info.phys_footprint / 1_048_576)")
+		}
+	}
+}
+
 struct ChatView: View {
 	let agent: Agent
 	@Environment(AppModel.self) private var model
@@ -162,7 +190,7 @@ private struct ChatThread: View {
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var scrollPolicy = ChatScrollController()
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
-	@State private var window = ChatWindow()
+	@State private var window = ChatWindow(step: UserDefaults.standard.integer(forKey: "XStep"))
 	private var agentName: String { agent.name }
 
 	private var bottomAccessoryKey: String {
@@ -248,6 +276,7 @@ private struct ChatThread: View {
 	}
 
 	var body: some View {
+		let _ = xcount("thread")
 		let all = session.shown
 		let shown = window.visible(in: all)
 		let latestID = session.latestID
@@ -319,7 +348,7 @@ private struct ChatThread: View {
 					ScrollView {
 						// Not lazy: on iOS 26.5 a lazy stack can guess these rows' heights forever, and scrolling up
 						// at large text sizes froze the app. See #1338.
-						VStack(spacing: 12) {
+						XStack {
 							if window.hidesEarlier(in: all) || session.hasOlder {
 								Button {
 									Task { await showEarlier() }
@@ -451,7 +480,7 @@ private struct ChatThread: View {
 						// Only once scrolled up, to hold the place while earlier messages load above. With scroll
 						// targets on, an iPad draws a short thread blank after a send. A drag alone ends following,
 						// and a short thread is always near the bottom, so both are checked.
-						.scrollTargetLayout(isEnabled: scrollPolicy.scrollTargetsEnabled)
+						.scrollTargetLayout(isEnabled: scrollPolicy.scrollTargetsEnabled && !xon("XNoTargets"))
 						.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 						.frame(maxWidth: .infinity)
 					}
@@ -473,7 +502,8 @@ private struct ChatThread: View {
 								geometry.visibleRect.height - geometry.contentInsets.top - geometry.contentInsets.bottom)
 						)
 					} action: { old, new in
-						if scrollPolicy.geometryChanged(from: old, to: new, hasMessages: !shown.isEmpty) {
+						xcount("geometry")
+						if scrollPolicy.geometryChanged(from: old, to: new, hasMessages: !shown.isEmpty), !xon("XNoFollow") {
 							Task { @MainActor in
 								if scrollPolicy.following, !scrollPolicy.isUserScrolling {
 									scrollToBottomWithoutAnimation {
@@ -491,6 +521,8 @@ private struct ChatThread: View {
 					}
 					.onChange(of: session.streaming) { _, reply in
 						trimAtBottom(proxy)
+						xcount("chunks")
+						if xon("XNoFollow") { return }
 						if scrollPolicy.following, reply != nil, scrollPolicy.isBelowBottom {
 							scrollToBottomWithoutAnimation {
 								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
@@ -560,6 +592,24 @@ private struct ChatThread: View {
 			.frame(maxWidth: .infinity)
 		}
 		.onDisappear { speechReader.stop() }
+		.task { await heartbeat() }
+		.task {
+			try? await Task.sleep(for: .seconds(7))
+			if xon("XUp") {
+				plog("PHASE up")
+				scrollPolicy.scrollPhaseChanged(isUserScrolling: true)
+				scrollPosition.scrollTo(edge: .top)
+				try? await Task.sleep(for: .seconds(1))
+				scrollPolicy.scrollPhaseChanged(isUserScrolling: false)
+				try? await Task.sleep(for: .seconds(2))
+			}
+			session.draft = "Hi"
+			xCounts = [:]
+			plog("PHASE stream")
+			await session.send()
+			try? await Task.sleep(for: .seconds(12))
+			plog("PHASE end rows \(window.visible(in: session.shown).count) following \(scrollPolicy.following) counts \(xCounts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))")
+		}
 		.onChange(of: session.streaming?.id) { oldID, newID in
 			if oldID != nil, newID == nil {
 				replyCompletedTrigger += 1
