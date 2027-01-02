@@ -29,8 +29,8 @@ public struct ChatScrollMetrics: Equatable, Sendable {
 
 /// Decides when a chat transcript stays anchored to the bottom versus yields to the reader.
 ///
-/// Opening a long `LazyVStack` thread (cached or streamed from the socket) lays out estimated row
-/// heights first, so a single `scrollTo(edge: .bottom)` lands halfway while real markdown and card
+/// Opening a long thread (cached or streamed from the socket) can lay out before its rows
+/// reach their full height, so a single `scrollTo(edge: .bottom)` lands halfway while real markdown and card
 /// heights expand `contentSize.height`. Keeping `following` active across layout growth until the
 /// reader starts scrolling ensures initial open and content expansion settle at the true bottom
 /// without yanking the reader back during or after an upward scroll.
@@ -110,7 +110,7 @@ public struct ChatScrollPolicy: Equatable, Sendable {
 		guard following, !isUserScrolling, hasMessages, new.isBelowBottom else {
 			return false
 		}
-		// Re-scroll only on first geometry read, lazy row height growth, or viewport shrink
+		// Re-scroll only on first geometry read, row height growth, or viewport shrink
 		// (keyboard, Duo fold/rotation) — never merely because distance grew past 4pt.
 		return isInitial
 			|| new.contentHeightBucket > old.contentHeightBucket

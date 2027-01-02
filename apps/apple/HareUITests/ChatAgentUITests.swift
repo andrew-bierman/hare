@@ -378,22 +378,24 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(waitForEnabled(send, timeout: 8), "The app should still answer after the field grew")
 		send.tap()
 
-		// The reply streams for about 12 seconds.
+		// The reply streams for about 45 seconds.
 		for _ in 0..<3 {
 			flickTranscriptUp(in: app, velocity: .fast)
 			XCTAssertTrue(jumpToBottom.waitForExistence(timeout: 8), "Scrolling up should work while a reply streams")
 			jumpToBottom.tap()
 			XCTAssertTrue(waitForDisappearance(of: jumpToBottom), "Jump to bottom should return to the newest line")
 		}
-		XCTAssertTrue(
-			app.staticTexts["Line 60 of a slow reply."].waitForExistence(timeout: 30), "The reply should finish in view")
+		let lastLine = app.staticTexts["Line 60 of a slow reply."]
+		XCTAssertFalse(lastLine.exists, "The reply should still be streaming, or the scrolling above proved nothing")
+		XCTAssertTrue(lastLine.waitForExistence(timeout: 60), "The reply should finish")
+		XCTAssertTrue(waitForHittable(lastLine), "The thread should follow the reply to its end")
 	}
 
 	/// Each time the reader reaches the top, one page of 50 earlier messages loads above the one being read.
 	@MainActor
 	func testEarlierMessagesLoadOnePageAtATimeBackToTheFirst() throws {
-		// Messages 282 to 311; questions have even numbers.
-		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "30"])
+		// Opens on messages 110 to 239. Questions have even numbers.
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubPagedThread", "130"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 		openAgentsTab(in: app)
@@ -401,21 +403,26 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(
 			app.staticTexts["Final message at the very bottom of the thread."].firstMatch.waitForExistence(timeout: 20))
 
-		for oldest in [232, 182, 132, 82, 32, 0] {
-			let reading = app.staticTexts["Question \(oldest == 0 ? 32 : oldest + 50)"]
-			for _ in 0..<40 where !app.staticTexts["Question \(oldest)"].exists {
-				flickTranscriptUp(in: app, velocity: .fast)
+		for (reading, oldest) in [(110, 60), (60, 10), (10, 0)] {
+			let top = app.staticTexts["Question \(reading)"]
+			for _ in 0..<60 where !app.staticTexts["Question \(oldest)"].exists {
+				// Near the top, drag without momentum: a flick would carry on into the page that just loaded.
+				if top.frame.minY < -1500 {
+					flickTranscriptUp(in: app, velocity: .fast)
+				} else {
+					dragTranscriptUp(in: app)
+				}
 			}
-			XCTAssertTrue(app.staticTexts["Question \(oldest)"].waitForExistence(timeout: 8), "The next page should load")
+			XCTAssertTrue(app.staticTexts["Question \(oldest)"].exists, "Reaching the top should load the next page")
 			// A second page would load within this time.
 			Thread.sleep(forTimeInterval: 2)
-			XCTAssertTrue(reading.isHittable, "The message at the top should stay in place while a page loads above it")
+			XCTAssertTrue(top.isHittable, "The message being read should stay in place while a page loads above it")
 			if oldest > 0 {
 				XCTAssertFalse(app.staticTexts["Question \(oldest - 2)"].exists, "Only one page should load")
 			}
 		}
 		let first = app.staticTexts["Question 0"]
-		for _ in 0..<40 where !first.isHittable { flickTranscriptUp(in: app, velocity: .fast) }
+		for _ in 0..<20 where !first.isHittable { flickTranscriptUp(in: app, velocity: .fast) }
 		XCTAssertTrue(first.isHittable, "Scrolling up should reach the first message of the conversation")
 		XCTAssertTrue(app.staticTexts["Start of the conversation"].exists)
 	}
@@ -431,9 +438,9 @@ final class ChatAgentUITests: XCTestCase {
 		let last = app.staticTexts["Final message at the very bottom of the thread."].firstMatch
 		XCTAssertTrue(last.waitForExistence(timeout: 20))
 		Thread.sleep(forTimeInterval: 2)
-		XCTAssertFalse(app.staticTexts["Question 310"].exists, "Nothing should load before the reader asks")
+		XCTAssertFalse(app.staticTexts["Question 238"].exists, "Nothing should load before the reader asks")
 		app.buttons["Load Earlier Messages"].tap()
-		XCTAssertTrue(app.staticTexts["Question 310"].waitForExistence(timeout: 8), "The button should load a page")
+		XCTAssertTrue(app.staticTexts["Question 238"].waitForExistence(timeout: 8), "The button should load a page")
 	}
 
 	/// Flicks until the first message is on screen, so a flick that travels too little can't pass for a scroll.
@@ -451,6 +458,13 @@ final class ChatAgentUITests: XCTestCase {
 		jumpToBottom.tap()
 		XCTAssertTrue(waitForDisappearance(of: jumpToBottom), "Jump to bottom should return to the newest message")
 		XCTAssertTrue(last.isHittable, "The newest message should be on screen again")
+	}
+
+	@MainActor
+	private func dragTranscriptUp(in app: XCUIApplication) {
+		app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(
+			forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
+			withVelocity: .default, thenHoldForDuration: 0.2)
 	}
 
 	/// Flicks up through the transcript using window-relative coordinates so back-to-back drags
