@@ -253,6 +253,8 @@ export interface OperationDeps {
 	destroyInstances?: (input: { names: string[] }) => Promise<{ destroyed: number }>
 	/** Asks Apple to end Hare's access to an Apple Account. True only when it confirmed every token. */
 	revokeAppleTokens?: (tokens: AppleToken[]) => Promise<boolean>
+	/** Ends Hare's grant at GitHub for the person whose token this is. Throws when GitHub did not. */
+	revokeGithubGrant?: (accessToken: string) => Promise<void>
 	/** Ends Hare's access at Apple once an Apple sign-in is unlinked; what is left waits for account deletion. */
 	endUnlinkedAppleAccess?: (unlinked: UnlinkedAccount) => Promise<void>
 	now?: () => number

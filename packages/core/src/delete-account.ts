@@ -42,6 +42,7 @@ import {
 	describeError,
 } from '@hare/data'
 import {
+	account,
 	invitation,
 	member,
 	organization,
@@ -139,6 +140,13 @@ async function leaveSharedOrganizations(db: Db, userId: string) {
 }
 
 /**
+ * Slugs are unique and anyone may pick one, so one that could be guessed could be taken first, and the
+ * deletion would then fail every time.
+ */
+const unguessableSlug = (prefix: 'deleted' | 'left') =>
+	sql<string>`${`${prefix}-`} || lower(hex(randomblob(16)))`
+
+/**
  * A personal organization is named after its owner, and its slug holds their user id. One that others stay
  * in keeps neither.
  */
@@ -146,7 +154,7 @@ function forgetPersonalName(db: Db, userId: string) {
 	const other = alias(member, 'other')
 	return db
 		.update(organization)
-		.set({ name: 'Shared organization', slug: sql`'left-' || ${organization.id}` })
+		.set({ name: 'Shared organization', slug: unguessableSlug('left') })
 		.where(
 			and(
 				sql`instr(${organization.slug}, ${`personal-${userId.toLowerCase()}`}) = 1`,
@@ -265,7 +273,7 @@ function closeOrganization(db: Db, organizationId: string) {
 			.update(organization)
 			.set({
 				name: 'Deleted organization',
-				slug: `deleted-${organizationId}`,
+				slug: unguessableSlug('deleted'),
 				logo: null,
 				metadata: null,
 			})
@@ -300,6 +308,19 @@ const failureOf = (error: unknown) =>
 				.map(({ name, message }) => [name, ...(message.match(/SQLITE_\w+/) ?? [])].join(' '))
 				.join(' < ')
 
+/** While the tokens are still there. GitHub being unreachable does not keep anyone's account. */
+async function endGithubGrant(ctx: OperationDeps, userId: string) {
+	try {
+		const rows = await ctx.db
+			.select({ accessToken: account.accessToken })
+			.from(account)
+			.where(and(eq(account.userId, userId), eq(account.providerId, 'github')))
+		for (const { accessToken } of rows) if (accessToken) await ctx.revokeGithubGrant?.(accessToken)
+	} catch (error) {
+		console.error('Could not end a GitHub grant', failureOf(error))
+	}
+}
+
 /** Steps 1 to 4 for a user row that is still there. */
 async function deleteUserRow(ctx: OperationDeps, of: { userId: string; email: string }) {
 	const { db } = ctx
@@ -328,6 +349,7 @@ async function deleteUserRow(ctx: OperationDeps, of: { userId: string; email: st
 		)
 		// Kept before the user row goes, and `apple_tokens` with it.
 		await keepPendingAppleAccess(db, { userId, appleAccess })
+		await endGithubGrant(ctx, userId)
 		await db.batch([
 			db
 				.delete(verification)
