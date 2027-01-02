@@ -1,4 +1,5 @@
 import Accessibility
+import AIElementsSwift
 import HareKit
 import HareUI
 import PhotosUI
@@ -382,7 +383,7 @@ private struct ChatThread: View {
 							}
 							if let firstPrompt = session.elicitations.first {
 								GroupBox {
-									HStack(spacing: 10) {
+									AIWrappingRow(spacing: 10) {
 										Label {
 											VStack(alignment: .leading, spacing: 2) {
 												Text("\(firstPrompt.server) is asking")

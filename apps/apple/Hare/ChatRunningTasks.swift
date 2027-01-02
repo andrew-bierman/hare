@@ -1,3 +1,4 @@
+import AIElementsSwift
 import HareKit
 import HareUI
 import SwiftUI
@@ -30,7 +31,7 @@ private struct RunningTaskRow: View, Equatable {
 	var body: some View {
 		GroupBox {
 			VStack(alignment: .leading, spacing: HareSpacing.xs) {
-				HStack(spacing: HareSpacing.sm) {
+				AIWrappingRow(spacing: HareSpacing.sm) {
 					ActivityOrb(color: color, state: .tool)
 					VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 						Text(run.name)
