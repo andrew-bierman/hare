@@ -2,6 +2,8 @@
 // including any added later.
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
+import { createDb } from '@hare/data'
+import { invitation } from '@hare/data/auth-schema'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { auth, signUp } from './helpers'
 
@@ -20,12 +22,9 @@ const ALLOWED = new Set([
 	'/organization/get-active-member-role',
 	'/organization/get-full-organization',
 	'/organization/get-organization',
-	'/organization/get-invitation',
 	'/organization/has-permission',
 	'/organization/list',
-	'/organization/list-invitations',
 	'/organization/list-members',
-	'/organization/list-user-invitations',
 	'/oauth2/get-client',
 	'/oauth2/get-clients',
 	'/oauth2/get-consent',
@@ -36,6 +35,9 @@ const ALLOWED = new Set([
 	'/ok',
 	'/error',
 ])
+
+const ENDING = new Set(['/admin/stop-impersonating', '/sign-out'])
+const INVITE = 'invite-link-1'
 
 type Endpoint = {
 	path?: string
@@ -54,11 +56,28 @@ const endpoints = Object.values(auth.api as unknown as Record<string, Endpoint>)
 )
 
 let cookie = ''
+let adminId = ''
+let organizationId = ''
 
 beforeAll(async () => {
 	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
 	const admin = await signUp(`admin-${crypto.randomUUID()}@example.com`, { role: 'admin' })
+	adminId = admin.user.id
 	const other = await signUp(`other-${crypto.randomUUID()}@example.com`)
+	// A pending invite link is a way into the organization for whoever has its id.
+	const mine = await auth.api.getFullOrganization({ headers: other.headers })
+	organizationId = mine?.id ?? ''
+	await createDb(env.DB)
+		.insert(invitation)
+		.values({
+			id: INVITE,
+			organizationId,
+			email: 'link-invite',
+			role: 'member',
+			status: 'pending',
+			expiresAt: new Date(Date.now() + 60_000),
+			inviterId: other.user.id,
+		})
 	const response = await auth.handler(
 		new Request(`${BASE}/api/auth/admin/impersonate-user`, {
 			method: 'POST',
@@ -121,12 +140,31 @@ describe('an administrator signed in as someone', () => {
 		},
 	)
 
-	// Ending the session last, so the others run with it.
-	it.each(
-		endpoints
-			.filter(([, path]) => ALLOWED.has(path))
-			.sort(([, a]) => (/stop-impersonating|sign-out/.test(a) ? 1 : -1)),
-	)('may still use %s %s', async (method, path) => {
-		expect(await (await call(method, path)).text()).not.toContain(REFUSAL)
+	// The two that end the session are tried below.
+	it.each(endpoints.filter(([, path]) => ALLOWED.has(path) && !ENDING.has(path)))(
+		'may still use %s %s',
+		async (method, path) => {
+			expect(await (await call(method, path)).text()).not.toContain(REFUSAL)
+		},
+	)
+
+	it('sees the organization without its invitations, and gets no token beside the session', async () => {
+		const full = await call('GET', '/organization/get-full-organization')
+		expect(full.status).toBe(200)
+		const body = await full.text()
+		expect(body).toContain(organizationId)
+		expect(body).not.toContain(INVITE)
+		expect((await call('GET', '/get-session')).headers.get('set-auth-jwt')).toBeNull()
+	})
+
+	it('can stop, and is the administrator again', async () => {
+		const stopped = await call('POST', '/admin/stop-impersonating')
+		expect(stopped.status).toBe(200)
+		expect(await stopped.text()).toContain(adminId)
+		expect(stopped.headers.getSetCookie().join()).toContain('session_token=')
+	})
+
+	it('can sign out', async () => {
+		expect((await call('POST', '/sign-out')).status).toBe(200)
 	})
 })

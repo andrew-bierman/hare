@@ -127,12 +127,9 @@ const ALLOWED_WHILE_IMPERSONATING = new Set([
 	'/organization/get-active-member-role',
 	'/organization/get-full-organization',
 	'/organization/get-organization',
-	'/organization/get-invitation',
 	'/organization/has-permission',
 	'/organization/list',
-	'/organization/list-invitations',
 	'/organization/list-members',
-	'/organization/list-user-invitations',
 	'/oauth2/get-client',
 	'/oauth2/get-clients',
 	'/oauth2/get-consent',
@@ -604,6 +601,17 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 				}
 			}),
 			after: createAuthMiddleware(async (ctx) => {
+				// An invite link's id is all it takes to join, so an administrator looking does not get one.
+				if (ctx.path === '/organization/get-full-organization') {
+					const current = await getSessionFromCtx(ctx)
+					if (
+						(current?.session as { impersonatedBy?: string | null } | undefined)?.impersonatedBy
+					) {
+						const found = ctx.context.returned
+						if (found && !(found instanceof APIError))
+							return ctx.json({ ...(found as Record<string, unknown>), invitations: [] })
+					}
+				}
 				if (ctx.path === '/sign-in/social' && !(ctx.context.returned instanceof APIError)) {
 					const { provider, idToken, additionalData } = (ctx.body ?? {}) as {
 						provider?: string
@@ -771,7 +779,8 @@ export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}
 			}),
 			admin({ adminUserIds }),
 			emailSignIn({ env, launched: isLaunched(env), waitUntil: options.waitUntil }),
-			jwt(),
+			// No JWT beside the session: nothing reads it, and `/token` is the way to ask for one.
+			jwt({ disableSettingJwtHeader: true }),
 			// Native app (S0) and MCP clients (K2 slice 2): authorization code + PKCE, JWT access tokens
 			// bound to `resource` (RFC 8707): `/api/v1` for native, `/mcp` for MCP.
 			oauthProvider({
