@@ -1,0 +1,157 @@
+// The `account_deletions` list: deletions a person asked for that are not finished yet.
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
+import { account } from './auth-schema'
+import type { Db } from './index'
+import { accountDeletions, appleTokens, type PendingAppleAccess } from './schema'
+
+/** Longer than a cron run can last, so a claim cannot lapse under a run that is still going. */
+const LEASE_MS = 20 * 60 * 1000
+/** Runs of the job before it stops trying: about five days of them. */
+export const MAX_DELETION_ATTEMPTS = 10
+
+const unclaimed = (now: Date) =>
+	or(isNull(accountDeletions.claimedUntil), lte(accountDeletions.claimedUntil, now))
+
+/** Records the person's request. Asking again starts the job's count over. */
+export async function recordAccountDeletion(db: Db, userId: string) {
+	await db
+		.insert(accountDeletions)
+		.values({ userId })
+		.onConflictDoUpdate({
+			target: accountDeletions.userId,
+			set: { attempts: 0, failedAt: null },
+		})
+}
+
+/**
+ * Takes a recorded deletion for one run, or undefined when another run has it. `byJob` counts the attempt,
+ * before it is made, so that a run that dies is counted too.
+ */
+export async function claimAccountDeletion(
+	db: Db,
+	input: { userId: string; now: Date; byJob: boolean },
+) {
+	const { userId, now, byJob } = input
+	const [row] = await db
+		.update(accountDeletions)
+		.set({
+			claimedUntil: new Date(now.getTime() + LEASE_MS),
+			...(byJob ? { attempts: sql`${accountDeletions.attempts} + 1` } : {}),
+		})
+		.where(and(eq(accountDeletions.userId, userId), unclaimed(now)))
+		.returning()
+	return row
+}
+
+/** Recorded deletions the job should take up, the longest waiting first. */
+export async function dueAccountDeletions(db: Db, input: { now: Date; limit: number }) {
+	const rows = await db
+		.select({ userId: accountDeletions.userId })
+		.from(accountDeletions)
+		.where(
+			and(
+				isNull(accountDeletions.failedAt),
+				lt(accountDeletions.attempts, MAX_DELETION_ATTEMPTS),
+				lte(accountDeletions.nextAttemptAt, input.now),
+				unclaimed(input.now),
+			),
+		)
+		.orderBy(asc(accountDeletions.nextAttemptAt))
+		.limit(input.limit)
+	return rows.map((row) => row.userId)
+}
+
+export async function noteDeletionStep(
+	db: Db,
+	input: { userId: string; step: (typeof accountDeletions.$inferSelect)['step']; now: Date },
+) {
+	await db
+		.update(accountDeletions)
+		.set({ step: input.step, claimedUntil: new Date(input.now.getTime() + LEASE_MS) })
+		.where(eq(accountDeletions.userId, input.userId))
+}
+
+export async function keepPendingAppleAccess(
+	db: Db,
+	input: { userId: string; appleAccess: PendingAppleAccess[] },
+) {
+	await db
+		.update(accountDeletions)
+		.set({ appleAccess: input.appleAccess })
+		.where(eq(accountDeletions.userId, input.userId))
+}
+
+export async function pendingAppleAccess(db: Db, userId: string): Promise<PendingAppleAccess[]> {
+	const [row] = await db
+		.select({ appleAccess: accountDeletions.appleAccess })
+		.from(accountDeletions)
+		.where(eq(accountDeletions.userId, userId))
+		.limit(1)
+	return row?.appleAccess ?? []
+}
+
+/** Of these Apple Accounts, those another Hare account uses now, e.g. after signing up again. */
+export async function appleIdsUsedByOthers(
+	db: Db,
+	input: { userId: string; appleIds: string[] },
+): Promise<Set<string>> {
+	const { userId, appleIds } = input
+	if (appleIds.length === 0) return new Set()
+	const [linked, tokens] = await Promise.all([
+		db
+			.select({ appleId: account.accountId })
+			.from(account)
+			.where(
+				and(
+					eq(account.providerId, 'apple'),
+					inArray(account.accountId, appleIds),
+					ne(account.userId, userId),
+				),
+			),
+		db
+			.select({ appleId: appleTokens.appleId })
+			.from(appleTokens)
+			.where(and(inArray(appleTokens.appleId, appleIds), ne(appleTokens.userId, userId))),
+	])
+	return new Set([...linked, ...tokens].map((row) => row.appleId))
+}
+
+/** Lets go of a deletion that is not finished, to be tried again at `nextAttemptAt`. */
+export async function postponeAccountDeletion(
+	db: Db,
+	input: { userId: string; error: string; nextAttemptAt: Date },
+) {
+	await db
+		.update(accountDeletions)
+		.set({ lastError: input.error, nextAttemptAt: input.nextAttemptAt, claimedUntil: null })
+		.where(eq(accountDeletions.userId, input.userId))
+}
+
+export async function completeAccountDeletion(db: Db, userId: string) {
+	await db.delete(accountDeletions).where(eq(accountDeletions.userId, userId))
+}
+
+/**
+ * Marks those that used every attempt as failed, dropping any Apple tokens they held, and returns every
+ * failed one.
+ */
+export async function failedAccountDeletions(db: Db, now: Date) {
+	await db
+		.update(accountDeletions)
+		.set({ failedAt: now, appleAccess: null, claimedUntil: null })
+		.where(
+			and(
+				isNull(accountDeletions.failedAt),
+				gte(accountDeletions.attempts, MAX_DELETION_ATTEMPTS),
+				unclaimed(now),
+			),
+		)
+	return db
+		.select({
+			userId: accountDeletions.userId,
+			step: accountDeletions.step,
+			lastError: accountDeletions.lastError,
+		})
+		.from(accountDeletions)
+		.where(isNotNull(accountDeletions.failedAt))
+}

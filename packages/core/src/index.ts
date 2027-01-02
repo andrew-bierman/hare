@@ -259,7 +259,7 @@ export {
 	unsubscribePushOp,
 } from './push'
 export { reportMessageOp, ReportMessageOutput } from './reports'
-export { DeleteAccountOutput, deleteAccountOp } from './delete-account'
+export { DeleteAccountOutput, deleteAccountOp, finishAccountDeletions } from './delete-account'
 export {
 	applyMarkup,
 	createConnectTokenOp,
