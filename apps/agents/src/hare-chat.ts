@@ -394,9 +394,16 @@ const isApiChannel = (channel: string | undefined) =>
 
 /**
  * `cron` marks a recurring reminder hare arms one occurrence at a time, in the agent timezone: the SDK's own
- * cron schedules are UTC only. `series` keeps two reminders with the same text apart when one is re-armed.
+ * cron schedules are UTC only. `series` keeps two reminders with the same text apart when one is re-armed,
+ * and `armedFrom` names the occurrence a re-armed row came from (see `runReminder`).
  */
-type ReminderPayload = { description: string; cron?: string; timezone?: string; series?: string }
+type ReminderPayload = {
+	description: string
+	cron?: string
+	timezone?: string
+	series?: string
+	armedFrom?: number
+}
 
 /** The answer to a proxied MCP call whose server asks for input no one can give. */
 const MCP_INPUT_UNAVAILABLE = 'This tool needs input, which is not available in this run.'
@@ -4449,7 +4456,9 @@ export class HareChat extends VoiceThink<Env> {
 			def = null
 		}
 		// Armed before anything can return or throw, so the series outlives a turn that fails or a setting that
-		// is off. Idempotent: a retried callback arms the same occurrence once.
+		// is off. The SDK keeps the row that fired until the callback returns and drops it then, and matches an
+		// idempotent request on the payload, not the time: `armedFrom` makes the next occurrence a row of its
+		// own, and a retried callback still arms it once.
 		if (payload.cron) {
 			try {
 				const timezone = def?.timezone ?? payload.timezone ?? DEFAULTS.timezone
@@ -4457,7 +4466,7 @@ export class HareChat extends VoiceThink<Env> {
 				await this.schedule<ReminderPayload>(
 					nextCronOccurrence({ cron: payload.cron, timeZone: timezone, after }),
 					REMINDER_CALLBACK,
-					{ ...payload, timezone },
+					{ ...payload, timezone, armedFrom: schedule.time },
 					{ idempotent: true },
 				)
 			} catch (error) {

@@ -885,6 +885,99 @@ describe('HareChat', () => {
 		ws.close()
 	})
 
+	/** Makes every reminder row due, then lets the scheduler run as its alarm would. */
+	const comeDue = async (agentId: string, secondsAgo: number) =>
+		runInDurableObject(await agent(agentId), async (instance, state) => {
+			state.storage.sql.exec(
+				"UPDATE cf_agents_jobs SET time = ? WHERE fn = 'runReminder'",
+				Date.now() - secondsAgo * 1000,
+			)
+			await instance.alarm()
+		})
+
+	/** Asks the model to use a reminder tool, and returns what the tool said. */
+	const reminderTool = async <T>(agentId: string, name: string, input: unknown) =>
+		JSON.parse(
+			await ask(agentId, `${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({ name, input })}`),
+		) as T
+
+	const remindersOf = async (agentId: string) =>
+		(await runInDurableObject(await agent(agentId), (instance) => instance.listSchedules())).filter(
+			(s) => s.callback === 'runReminder',
+		)
+
+	/** The reminder turns in the thread that carry `description`. */
+	const firedTurns = async (agentId: string, description: string) => {
+		const { ws } = await connect(agentId)
+		const page = await call<{
+			messages: Array<{ role: string; parts: Array<{ text?: string }> }>
+		}>(ws, 'getHistoryPage')
+		ws.close()
+		return page.messages.filter(
+			(m) =>
+				m.role === 'user' &&
+				m.parts.some((p) => p.text?.includes(description) && p.text.includes('due now')),
+		).length
+	}
+
+	const daily = (description: string) => ({
+		description,
+		when: { type: 'cron', cron: '0 9 * * *' },
+	})
+
+	it('keeps a recurring reminder firing', async () => {
+		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
+		await reminderTool(agentId, 'schedule_reminder', daily('Check deploys'))
+
+		for (const [index, secondsAgo] of [30, 20, 10].entries()) {
+			await comeDue(agentId, secondsAgo)
+			expect(
+				await remindersOf(agentId),
+				`armed again after firing ${index + 1} times`,
+			).toHaveLength(1)
+			await vi.waitFor(async () =>
+				expect(await firedTurns(agentId, 'Check deploys')).toBe(index + 1),
+			)
+		}
+	})
+
+	it('stops a cancelled recurring reminder, and runs only what replaced an edited one', async () => {
+		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
+		await reminderTool(agentId, 'schedule_reminder', daily('Check deploys'))
+		await comeDue(agentId, 30)
+		await vi.waitFor(async () => expect(await firedTurns(agentId, 'Check deploys')).toBe(1))
+
+		// There is no edit tool: a reminder is changed by cancelling the row now armed and setting another.
+		const [armed] = await remindersOf(agentId)
+		expect(await reminderTool(agentId, 'cancel_reminder', { id: armed?.id })).toEqual({
+			cancelled: true,
+		})
+		expect(await remindersOf(agentId)).toHaveLength(0)
+		await reminderTool(agentId, 'schedule_reminder', daily('Check the backups'))
+		await comeDue(agentId, 20)
+		await comeDue(agentId, 10)
+
+		await vi.waitFor(async () => expect(await firedTurns(agentId, 'Check the backups')).toBe(2))
+		expect(await firedTurns(agentId, 'Check deploys')).toBe(1)
+	})
+
+	it('arms once and sends once when a reminder callback is retried', async () => {
+		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
+		await reminderTool(agentId, 'schedule_reminder', daily('Check deploys'))
+		const stub = await agent(agentId)
+		const [due] = await remindersOf(agentId)
+		if (!due) throw new Error('no reminder armed')
+
+		// The row that fired is still there when a callback is retried.
+		await stub.runReminder(due.payload as never, due as never)
+		await stub.runReminder(due.payload as never, due as never)
+
+		expect((await remindersOf(agentId)).filter((s) => s.id !== due.id)).toHaveLength(1)
+		// Turns run in order, so by the time this one answers both submissions would have run.
+		await ask(agentId, 'hello')
+		expect(await firedTurns(agentId, 'Check deploys')).toBe(1)
+	})
+
 	it('enforces reminder interval and per-agent count limits', async () => {
 		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
 		const tooSoon = await ask(
