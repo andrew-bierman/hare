@@ -312,8 +312,10 @@ public final class ChatSession {
 	private func dropSocket() {
 		socket?.close()
 		socket = nil
-		// A resumed stream replays from its first chunk. `streaming` stays up until then.
-		if let activeReply { streaming = activeReply }
+		// A resumed stream replays from its first chunk. `streaming` stays up until then, with the text still waiting.
+		if streamingUpdate != nil, let activeReply { streaming = activeReply }
+		streamingUpdate?.cancel()
+		streamingUpdate = nil
 		reducers = [:]
 		for (_, call) in calls { call.resume(throwing: ChatError.notConnected) }
 		calls = [:]
