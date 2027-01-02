@@ -11,10 +11,11 @@ import {
 	DynamicWorkerExecutor,
 	type PendingAction,
 	type ProxyToolOutput,
+	type ToolExecuteContext,
 } from '@cloudflare/codemode'
 import { ToolSetConnector } from '@cloudflare/codemode/ai'
 import { truncatePausedExecutionOutput } from '@cloudflare/think/tools/execute'
-import { capToolResult, redactToolResult } from '@hare/kit'
+import { capToolResult, redact, redactToolResult } from '@hare/kit'
 import type { Tool, ToolSet } from 'ai'
 
 /** Longest one pass of a run may take, tool calls included; a resumed run starts a new pass. */
@@ -45,6 +46,59 @@ export function isToolErrorResult(output: unknown): boolean {
 	return (
 		result.isError === true || (result.status === 'error' && typeof result.executionId === 'string')
 	)
+}
+
+const MAX_FAILURE_CHARS = 500
+
+/**
+ * What a failed call said, for the log. The AI SDK's validation errors quote the input they refuse, so that
+ * part is left out.
+ */
+export function toolFailureMessage(failure: unknown, secrets: readonly string[]): string {
+	const { message, error, content } = Object(failure) as Record<string, unknown>
+	const [first] = (Array.isArray(content) ? content : []) as Array<{ text?: unknown } | undefined>
+	const said = [failure, message, error, first?.text].find((s) => typeof s === 'string' && s)
+	return redact(String(said ?? 'The call gave no message'), secrets)
+		.replace(/(?:Value|Text): [\s\S]*\nError message: /, '')
+		.slice(0, MAX_FAILURE_CHARS)
+}
+
+/**
+ * Told of each call from code that failed, a name that is no tool and refused arguments included, and of a run
+ * that failed once approved.
+ */
+export type OnToolFailure = (call: {
+	tool: string
+	failure: unknown
+	executionId: string | undefined
+	/** The turn whose `execute` call ran the code; none when an approval resumed it. */
+	turnId: string | undefined
+}) => void
+
+/** Codemode looks a tool up and checks its arguments itself, so only here is every failed call seen. */
+class ReportingConnector extends ToolSetConnector {
+	readonly #onFailure: (call: Omit<Parameters<OnToolFailure>[0], 'turnId'>) => void
+
+	constructor(options: {
+		ctx: DurableObjectState
+		tools: ToolSet
+		onFailure: (call: Omit<Parameters<OnToolFailure>[0], 'turnId'>) => void
+	}) {
+		super(options.ctx, { tools: options.tools })
+		this.#onFailure = options.onFailure
+	}
+
+	override async executeTool(tool: string, args: unknown, ctx?: ToolExecuteContext) {
+		const executionId = ctx?.executionId
+		try {
+			const output: unknown = await super.executeTool(tool, args, ctx)
+			if (isToolErrorResult(output)) this.#onFailure({ tool, failure: output, executionId })
+			return output
+		} catch (error) {
+			this.#onFailure({ tool, failure: error, executionId })
+			throw error
+		}
+	}
 }
 
 /**
@@ -165,12 +219,15 @@ export function createCodeExecution(options: {
 	maxChars: number
 	secrets: () => readonly string[]
 	persistOutput?: PersistCodeOutput
+	/** The running turn's id, read as an `execute` call starts: a background run outlives its turn. */
+	turnId?: () => string | undefined
+	onToolFailure?: OnToolFailure
 }): CodeExecution {
-	const { ctx, loader, tools, maxChars, secrets, persistOutput } = options
+	const { ctx, loader, tools, maxChars, secrets, persistOutput, onToolFailure } = options
 	const shape = (output: ProxyToolOutput, toolCallId?: string) =>
 		executionOutput({ output, maxChars, secrets: secrets(), persistOutput, toolCallId })
 	/** A handle on the runtime whose tools are `given`. Runs are kept in storage, so any handle sees them all. */
-	const handle = (given: ToolSet) =>
+	const handle = (given: ToolSet, turnId?: string) =>
 		createCodemodeRuntime({
 			ctx,
 			name: RUNTIME_NAME,
@@ -179,12 +236,25 @@ export function createCodeExecution(options: {
 				timeout: PASS_TIMEOUT_MS,
 				globalOutbound: null,
 			}),
-			connectors: [new ToolSetConnector(ctx, { tools: given })],
+			connectors: [
+				new ReportingConnector({
+					ctx,
+					tools: given,
+					onFailure: (call) => onToolFailure?.({ ...call, turnId }),
+				}),
+			],
 		})
 	const runtime = handle(tools)
 	// Think writes what `approve` returns straight into the thread, so shape it here too.
 	const approve = runtime.approve.bind(runtime)
-	runtime.approve = async (request) => shape(await approve(request))
+	runtime.approve = async (request) => {
+		const output = await approve(request)
+		if (isToolErrorResult(output)) {
+			const { executionId } = output
+			onToolFailure?.({ tool: RUNTIME_NAME, failure: output, executionId, turnId: undefined })
+		}
+		return shape(output)
+	}
 
 	const names = Object.keys(tools)
 	const base = runtime.tool({
@@ -204,9 +274,9 @@ export function createCodeExecution(options: {
 						? (callOptions as { toolCallId: string }).toolCallId
 						: undefined
 				// Codemode hands the tools code calls no signal, and cannot say which run is calling: each
-				// run gets a handle bound to its own.
+				// run gets a handle bound to its own signal and turn.
 				const signal = (callOptions as { abortSignal?: AbortSignal } | undefined)?.abortSignal
-				const run = signal ? handle(stoppable(tools, signal)).tool() : base
+				const run = handle(signal ? stoppable(tools, signal) : tools, options.turnId?.()).tool()
 				return shape(await run.execute!(input, callOptions as never), toolCallId)
 			},
 		} as unknown as Tool,

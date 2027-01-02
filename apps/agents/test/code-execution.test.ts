@@ -1,4 +1,4 @@
-import { tool } from 'ai'
+import { tool, TypeValidationError } from 'ai'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -7,7 +7,9 @@ import {
 	createCodeExecution,
 	executionOutput,
 	isToolErrorResult,
+	type OnToolFailure,
 	sandboxTool,
+	toolFailureMessage,
 } from '../src/code-execution'
 
 const pendingAction = (seq: number, args: unknown = {}) => ({
@@ -114,6 +116,118 @@ describe('isToolErrorResult', () => {
 		expect(isToolErrorResult({ status: 'error' })).toBe(false)
 		expect(isToolErrorResult({ status: 'completed', executionId: 'exec_1' })).toBe(false)
 	})
+})
+
+describe('toolFailureMessage', () => {
+	const secrets = ['s3cret-value-123456']
+
+	it('reads a thrown error, an MCP error result, a failed code run and a bare string', () => {
+		expect(toolFailureMessage(new Error('boom'), [])).toBe('boom')
+		expect(
+			toolFailureMessage({ isError: true, content: [{ type: 'text', text: 'no such page' }] }, []),
+		).toBe('no such page')
+		expect(toolFailureMessage({ status: 'error', executionId: 'e', error: 'threw' }, [])).toBe(
+			'threw',
+		)
+		expect(toolFailureMessage('refused', [])).toBe('refused')
+		expect(toolFailureMessage({ isError: true }, [])).toBe('The call gave no message')
+		expect(toolFailureMessage(undefined, [])).toBe('The call gave no message')
+	})
+
+	it('redacts secrets before it cuts the message short', () => {
+		const text = toolFailureMessage(new Error(`${'x'.repeat(490)} ${secrets[0]}`), secrets)
+		expect(text).not.toContain('s3cret')
+		expect(text.length).toBeLessThanOrEqual(500)
+	})
+
+	it('leaves out the input a validation error quotes', () => {
+		const error = new TypeValidationError({
+			value: { note: 'my private\nnote' },
+			cause: new Error('expected a number'),
+		})
+		for (const failure of [error, `Invalid input for tool "x": ${error.message}`]) {
+			expect(toolFailureMessage(failure, [])).toContain('expected a number')
+			expect(toolFailureMessage(failure, [])).not.toContain('private')
+		}
+	})
+})
+
+describe('onToolFailure', () => {
+	it('names each call from code that failed, and the turn that ran the code', async () => {
+		const stub = env.HareChat.get(env.HareChat.newUniqueId())
+		await runInDurableObject(stub, async (_instance, ctx) => {
+			const failures: Parameters<OnToolFailure>[0][] = []
+			let turnId: string | undefined = 'turn-1'
+			const wrap = (execute: () => Promise<unknown>, needsApproval = false) =>
+				sandboxTool({
+					tool: tool({ inputSchema: z.object({ n: z.number().optional() }), execute }),
+					needsApproval,
+					secrets: () => [],
+				})
+			const breaks = async () => {
+				turnId = 'turn-2'
+				throw new Error('boom')
+			}
+			const code = createCodeExecution({
+				ctx,
+				loader: env.LOADER!,
+				maxChars: 1000,
+				secrets: () => [],
+				turnId: () => turnId,
+				onToolFailure: (call) => failures.push(call),
+				tools: {
+					fine: wrap(async () => 'ok'),
+					breaks: wrap(breaks),
+					answers: wrap(async () => ({
+						isError: true,
+						content: [{ type: 'text', text: 'mcp said no' }],
+					})),
+					asks: wrap(breaks, true),
+				},
+			})
+			const run = (body: string) =>
+				code.tool.execute!({ code: `async () => { ${body} }` }, {
+					toolCallId: 'call-1',
+					messages: [],
+				} as never) as Promise<{ status: string; executionId: string }>
+
+			await run(
+				`const quiet = (call) => call.catch(() => null)
+				await tools.fine({})
+				await quiet(tools.ls({ path: '/' }))
+				await quiet(tools.fine({ n: 'private' }))
+				await quiet(tools.answers({}))
+				await quiet(tools.breaks({}))
+				await quiet(tools.breaks({}))`,
+			)
+			expect(failures.map(({ tool, turnId }) => [tool, turnId])).toEqual([
+				['ls', 'turn-1'],
+				['fine', 'turn-1'],
+				['answers', 'turn-1'],
+				['breaks', 'turn-1'],
+				// Still its own turn's, though another has begun.
+				['breaks', 'turn-1'],
+			])
+			const said = failures.map((f) => toolFailureMessage(f.failure, []))
+			expect(said).toEqual([
+				'Tool "ls" not found on tools',
+				expect.stringContaining('expected number'),
+				'mcp said no',
+				'boom',
+				'boom',
+			])
+			expect(said.join()).not.toContain('private')
+
+			failures.length = 0
+			const paused = await run('await tools.asks({})')
+			expect(paused.status).toBe('paused')
+			await code.runtime.approve({ executionId: paused.executionId })
+			expect(failures).toMatchObject([
+				{ tool: 'asks', executionId: paused.executionId, turnId: undefined },
+				{ tool: 'execute', executionId: paused.executionId, turnId: undefined },
+			])
+		})
+	}, 30_000)
 })
 
 describe('sandboxTool onCall', () => {
