@@ -35,8 +35,38 @@ export interface McpOwner {
 			 * answer. Omitted keeps the owner's own chat as the destination.
 			 */
 			promptTo?: string | null
+			/** Names this call to `cancelMcpTool`: an `AbortSignal` does not cross Durable Object RPC. */
+			callId?: string
 		},
 	): Promise<unknown>
+	cancelMcpTool(callId: string): Promise<void>
+}
+
+/** Runs one tool on its owner, ending the call there when `signal` aborts. */
+export async function callOnOwner({
+	owner,
+	orgId,
+	input,
+	signal,
+}: {
+	owner: Pick<McpOwner, 'callMcpTool' | 'cancelMcpTool'>
+	orgId: string
+	input: Parameters<McpOwner['callMcpTool']>[1]
+	signal?: AbortSignal
+}): Promise<unknown> {
+	signal?.throwIfAborted()
+	const callId = crypto.randomUUID()
+	const result = owner.callMcpTool(orgId, { ...input, callId })
+	const cancel = () =>
+		void owner
+			.cancelMcpTool(callId)
+			.catch((error: unknown) => console.warn('Cancelling a proxied MCP call failed', error))
+	signal?.addEventListener('abort', cancel)
+	try {
+		return await result
+	} finally {
+		signal?.removeEventListener('abort', cancel)
+	}
 }
 
 const EMPTY_OBJECT_SCHEMA = jsonSchema<Record<string, unknown>>({ type: 'object' })
@@ -64,11 +94,10 @@ export function proxiedMcpTools({
 	call,
 }: {
 	descriptors: McpToolDescriptor[]
-	call: (input: {
-		serverId: string
-		name: string
-		args: Record<string, unknown>
-	}) => Promise<unknown>
+	call: (
+		input: { serverId: string; name: string; args: Record<string, unknown> },
+		signal: AbortSignal | undefined,
+	) => Promise<unknown>
 }): ToolSet {
 	const tools: ToolSet = {}
 	for (const d of descriptors) {
@@ -77,7 +106,8 @@ export function proxiedMcpTools({
 			description: d.description,
 			// The server validates arguments; this only tells the model their shape.
 			inputSchema: resolveInputSchema(d.inputSchema),
-			execute: (args) => call({ serverId: d.serverId, name: d.name, args }),
+			execute: (args, options) =>
+				call({ serverId: d.serverId, name: d.name, args }, options?.abortSignal),
 		})
 	}
 	return tools

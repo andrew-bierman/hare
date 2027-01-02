@@ -242,24 +242,24 @@ describe('ElicitationBroker when a client cannot be told', () => {
 		log.mockRestore()
 	})
 
-	it('coalesces cancel broadcasts for a server into a single publish', async () => {
+	it("cancels one call's prompts with a single publish, leaving other calls' alone", async () => {
 		const publish = vi.fn()
 		const instance = new ElicitationBroker({ canPrompt: () => true, publish })
-		const first = instance.ask({ server: 'asker', request: url })
-		const second = instance.ask({ server: 'asker', request: url })
-		const other = instance.ask({ server: 'other', request: url })
+		const first = instance.ask({ server: 'asker', request: url, owner: 'call-1' })
+		const second = instance.ask({ server: 'asker', request: url, owner: 'call-1' })
+		const other = instance.ask({ server: 'asker', request: url, owner: 'call-2' })
 		publish.mockClear()
 
-		instance.cancel('asker')
+		instance.cancel('call-1')
 		expect(await first).toEqual({ action: 'cancel' })
 		expect(await second).toEqual({ action: 'cancel' })
 		expect(publish).toHaveBeenCalledTimes(1)
-		expect(publish).toHaveBeenCalledWith([expect.objectContaining({ server: 'other' })])
+		expect(instance.list()).toHaveLength(1)
 
 		instance.cancel('nonexistent')
 		expect(publish).toHaveBeenCalledTimes(1)
 
-		instance.cancel('other')
+		instance.cancel('call-2')
 		expect(await other).toEqual({ action: 'cancel' })
 		expect(publish).toHaveBeenCalledTimes(2)
 	})

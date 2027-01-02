@@ -174,6 +174,7 @@ export {
 	type Operation,
 	type OperationContext,
 	type AppleToken,
+	type UnlinkedAccount,
 	type OperationDeps,
 	OperationError,
 	type OperationErrorStatus,
