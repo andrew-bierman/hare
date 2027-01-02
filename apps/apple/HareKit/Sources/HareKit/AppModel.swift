@@ -30,6 +30,8 @@ public final class AppModel {
 	}
 
 	public var errorMessage: String?
+	/// What to say if the sign-in ends after a deletion request that may have gone through.
+	var deletionNotice: String?
 	/// Active voice call, owned by the app model so dismissing the call sheet, switching views,
 	/// folding iPhone Duo, or locking the screen keeps the call running until explicitly ended.
 	public internal(set) var activeCall: ActiveCall?
@@ -140,6 +142,7 @@ public final class AppModel {
 	public func handleSessionInvalidated() {
 		guard isSignedIn, !isDemoMode else { return }
 		clear()
+		if let deletionNotice { errorMessage = deletionNotice }
 	}
 
 	func performAuthenticated<T>(_ operation: () async throws -> T) async throws -> T {

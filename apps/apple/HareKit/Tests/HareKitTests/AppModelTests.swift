@@ -158,6 +158,35 @@ struct AppModelTests {
 		#expect(model.errorMessage == nil)
 	}
 
+	@Test(arguments: [false, true])
+	func aDeletionWithNoAnswerIsNotReportedAsUndone(signedOutByAnotherCall: Bool) async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
+		let client = APIClient(
+			baseURL: URL(string: "https://hare.test")!, store: store, transport: LostReplyTransport())
+		let model = AppModel(client: client)
+		model.isSignedIn = true
+
+		await #expect(throws: URLError.self) { try await model.deleteAccount() }
+		#expect(model.isSignedIn)
+		if signedOutByAnotherCall {
+			model.handleSessionInvalidated()
+		} else {
+			await #expect(throws: SignInError.notSignedIn) { try await model.deleteAccount() }
+		}
+
+		#expect(!model.isSignedIn)
+		#expect(model.errorMessage?.hasPrefix("Your account may already be deleted") == true)
+		#expect(model.errorMessage?.contains("Sign in with Apple") == true)
+	}
+
+	@Test func onlyAConflictSaysTheAccountIsClosing() {
+		let closing = APIError.server(status: 409, error: "CONFLICT", message: "This account is being deleted.")
+		#expect(AppModel.closingAccountMessage(closing) == "This account is being deleted.")
+		let refused = APIError.server(status: 500, error: "INTERNAL", message: "Could not delete your account.")
+		#expect(AppModel.closingAccountMessage(refused) == nil)
+		#expect(AppModel.closingAccountMessage(URLError(.timedOut)) == nil)
+	}
+
 	@Test func enterAndExitDemoModeTransitionsCleanlyWithoutTouchingLiveClient() async throws {
 		let liveClient = DemoRecordingClient()
 		let model = AppModel(client: liveClient)
@@ -571,5 +600,21 @@ private actor CoalescingDownloadClient: HareClient {
 		downloadCalls += 1
 		await withCheckedContinuation { waiters.append($0) }
 		return (Data("payload".utf8), "image/png")
+	}
+}
+
+/// The server deletes the account but the reply is lost, and from then on the tokens are refused.
+private actor LostReplyTransport: HTTPTransport {
+	private var deleted = false
+
+	func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+		if !deleted {
+			deleted = true
+			throw URLError(.networkConnectionLost)
+		}
+		let isAPI = request.url?.path.hasPrefix("/api/v1/") == true
+		let body = isAPI ? #"{"error":"UNAUTHORIZED","message":"The access token is invalid or expired."}"# : #"{"error":"invalid_grant"}"#
+		let response = HTTPURLResponse(url: request.url!, statusCode: isAPI ? 401 : 400, httpVersion: nil, headerFields: nil)!
+		return (Data(body.utf8), response)
 	}
 }

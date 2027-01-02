@@ -179,6 +179,7 @@ extension AppModel {
 			return
 		}
 		errorMessage = nil
+		deletionNotice = nil
 		isSignedIn = true
 		async let orgsTask: Void = loadOrgs()
 		async let userTask: Void = loadUser()
@@ -223,9 +224,25 @@ extension AppModel {
 		await client.signOut()
 	}
 
+	static let deletionUnansweredMessage =
+		"Your account may already be deleted: Hare got no answer to your request. Signing in again shows your account if it is still there, and starts a new one if it is not. If it is deleted and Apple still lists Hare, open Settings, tap your name, then Sign in with Apple, select Hare and tap Delete."
+
+	/// The server's own words when it answered that the account is closed and being deleted, else nil.
+	public static func closingAccountMessage(_ error: any Error) -> String? {
+		guard case .server(409, _, let message) = error as? APIError else { return nil }
+		return message
+	}
+
+	/// False for a refusal: then the account was not deleted.
+	private static func leftUnanswered(_ error: any Error) -> Bool {
+		guard case .server(let status, _, _) = error as? APIError else { return true }
+		return status >= 500
+	}
+
 	/// Deletes the account on the server, then clears local state and stored credentials on success.
 	/// Throws when the server refuses, keeping the session signed in, for the Account screen to show in place.
-	/// An expired sign-in goes back to the sign-in screen, which says the account was not deleted.
+	/// An expired sign-in goes back to the sign-in screen, which says the account was not deleted, unless an
+	/// earlier request got no answer: then the server may have deleted it, which also ends the sign-in.
 	public func deleteAccount() async throws {
 		let appleAccessRemains: Bool
 		do {
@@ -233,7 +250,12 @@ extension AppModel {
 		} catch {
 			if error as? SignInError == .notSignedIn {
 				clear()
-				errorMessage = "Your account was not deleted because your sign-in expired. Sign in and try again."
+				errorMessage = deletionNotice
+					?? "Your account was not deleted because your sign-in expired. Sign in and try again."
+			} else if let closing = Self.closingAccountMessage(error) {
+				deletionNotice = closing
+			} else if Self.leftUnanswered(error) {
+				deletionNotice = Self.deletionUnansweredMessage
 			}
 			throw error
 		}
