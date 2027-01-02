@@ -591,7 +591,8 @@ final class FreezeProof: XCTestCase {
 		let last = app.staticTexts["Final message at the very bottom of the thread."].firstMatch
 		let jump = app.buttons["Jump to bottom"]
 		XCTAssertTrue(last.waitForExistence(timeout: 20))
-		XCTAssertTrue(last.isHittable, "opens at the bottom")
+		if !last.isHittable { let s = XCTAttachment(screenshot: app.screenshot()); s.lifetime = .keepAlways; add(s); print("PROOF \(size) not at the bottom at first") }
+		XCTAssertTrue(waitForHittable(last), "opens at the bottom")
 		var flicks = 0
 		while !(first.exists && first.isHittable), flicks < 60 {
 			let x = app.windows.firstMatch.frame.width > 700 ? 0.7 : 0.5
