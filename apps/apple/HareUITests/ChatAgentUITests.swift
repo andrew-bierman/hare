@@ -626,13 +626,19 @@ final class FreezeProof: XCTestCase {
 		defer { app.terminate() }
 		Thread.sleep(forTimeInterval: 8)
 		let opened = downloads()
-		for _ in 0..<5 {
+		// Each drag brings in images that arrive 1.5 s later and make their rows taller.
+		var moves: [Int] = []
+		for _ in 0..<8 {
 			app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(
 				forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)), withVelocity: .default, thenHoldForDuration: 0.3)
-			Thread.sleep(forTimeInterval: 1)
+			let code = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Checked that code'")).allElementsBoundByIndex.first { $0.isHittable }
+			let before = code?.frame.minY
+			Thread.sleep(forTimeInterval: 3)
+			if let code, let before { moves.append(Int(code.frame.minY - before)) }
 		}
+		print("PROOF images moved the text by \(moves) points")
 		let after = downloads()
-		print("PROOF images: \(opened.count) downloaded on opening, \(after.count) after 5 drags, \(Set(after).count) different")
+		print("PROOF images: \(opened.count) downloaded on opening, \(after.count) after 8 drags, \(Set(after).count) different")
 		let shot = XCTAttachment(screenshot: app.screenshot()); shot.lifetime = .keepAlways; add(shot)
 		XCTAssertLessThan(opened.count, 6)
 		XCTAssertGreaterThan(after.count, opened.count)
