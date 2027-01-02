@@ -46,8 +46,8 @@ Error challenges follow RFC 6750 / RFC 9728:
 
 | Scope | Meaning | Tools |
 |-------|---------|-------|
-| `hare:read` | Read your workspace | `getMe`, `listConnectedApps`, `getLandingData`, `getSignInConfig`, `listAgents`, `newAgentOptions`, `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`, `listAgentVersions`, `getMcpConnections`², `listMembersAndInvites`, `getActivity`, `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries` |
-| `hare:write` | Make changes | `createAgent`, `duplicateAgent`, `setAgentPaused`, `saveAgentVersion`, `restoreAgentVersion`, `createInviteLink`, `inviteByEmail`, `revokeInvite`, `acceptInvite`, `setOrgTimezone` |
+| `hare:read` | Read your workspace | `getMe`, `listConnectedApps`, `getLandingData`, `getSignInConfig`, `listAgents`, `listArchivedAgents`, `newAgentOptions`, `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`, `listAgentVersions`, `getMcpConnections`², `listMembersAndInvites`, `getActivity`, `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries` |
+| `hare:write` | Make changes | `createAgent`, `duplicateAgent`, `setAgentPaused`, `setAgentArchived`, `saveAgentVersion`, `restoreAgentVersion`, `createInviteLink`, `inviteByEmail`, `revokeInvite`, `acceptInvite`, `setOrgTimezone` |
 | `hare:admin` | Platform administration (platform admins only) | `listAdminOrgs`, `listAdminReconcileRuns`, `grantCredits`, `setOrgCaps`, `setOrgSuspended`, `setOrgVoice`, `getEmailSignInSettings`, `setEmailSignIn` |
 
 Mutating tools carry `readOnlyHint: false`, and destructive tools (`revokeInvite`,

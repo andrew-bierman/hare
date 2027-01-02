@@ -9,13 +9,20 @@ enum HareUITestSupport {
 	static let signedInArguments = [
 		"-HareStubData", "YES",
 		"-HareResetDraft", "YES",
+		// A Mac otherwise restores the last run's windows, which may be none.
+		"-ApplePersistenceIgnoreState", "YES",
 		"-AppleLanguages", "(en)",
 		"-AppleLocale", "en_US",
 	]
 
+	/// The largest accessibility text size. iOS ignores a name it does not know and keeps the default size, so
+	/// these are the system's own short names, not the ones in UIKit's Swift API.
+	static let largestTextArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+
 	/// Launch arguments that keep the real APIClient (signed out on a fresh simulator).
 	static let signedOutArguments = [
 		"-HareStubData", "NO",
+		"-ApplePersistenceIgnoreState", "YES",
 		"-AppleLanguages", "(en)",
 		"-AppleLocale", "en_US",
 	]
@@ -31,9 +38,10 @@ func launchSignedInApp(extraArguments: [String] = []) -> XCUIApplication {
 	let app = XCUIApplication()
 	app.launchArguments = HareUITestSupport.signedInArguments + extraArguments
 	app.launch()
-	XCTAssertTrue(
-		agentRow("Assistant", in: app).waitForExistence(timeout: 20),
-		"Stub signed-in launch should load the sample agents")
+	// At the largest text size the agents start below the fold, where a list has not built their rows yet.
+	let loaded = extraArguments.contains(HareUITestSupport.largestTextArguments[1])
+		? app.navigationBars["Home"] : agentRow("Assistant", in: app)
+	XCTAssertTrue(loaded.waitForExistence(timeout: 20), "Stub signed-in launch should load the sample agents")
 	return app
 }
 
@@ -83,6 +91,31 @@ func select(_ element: XCUIElement) {
 		element.tap()
 	#endif
 }
+
+#if os(macOS)
+	/// Gives the window a usual size: it opens at whatever size it last had on this Mac.
+	@MainActor
+	func resizeWindow(of app: XCUIApplication, to size: CGSize = CGSize(width: 1100, height: 860)) {
+		let window = app.windows.firstMatch
+		guard window.waitForExistence(timeout: 10) else { return }
+		// Up first, so there is room to grow. The list column's title bar has nothing in it to click by mistake.
+		let titleBar = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 340, dy: 26))
+		titleBar.click(
+			forDuration: 0.2, thenDragTo: titleBar.withOffset(CGVector(dx: 0, dy: 40 - window.frame.minY)))
+		let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+			.withOffset(CGVector(dx: -3, dy: -3))
+		corner.click(
+			forDuration: 0.2,
+			thenDragTo: corner.withOffset(
+				CGVector(dx: size.width - window.frame.width, dy: size.height - window.frame.height)))
+		// Then to the right edge, so an alert from another app in the middle of the screen misses the chat.
+		if let screen = NSScreen.main {
+			titleBar.click(
+				forDuration: 0.2,
+				thenDragTo: titleBar.withOffset(CGVector(dx: screen.frame.maxX - window.frame.maxX, dy: 0)))
+		}
+	}
+#endif
 
 /// Drags vertically inside a regular-width column so a split-view swipe doesn't land in a peer column
 /// (sidebar or chat detail). `columnX` is a screen x-coordinate inside the target column.
@@ -152,9 +185,14 @@ func revealSidebar(in app: XCUIApplication, file: StaticString = #filePath, line
 	XCTAssertTrue(members.exists && members.isHittable, "The sidebar should open", file: file, line: line)
 }
 
-/// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently.
+/// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently. An open chat
+/// covers the tab bar, so this goes back from it first.
 @MainActor
 func tabButton(_ title: String, in app: XCUIApplication) -> XCUIElement {
+	if !app.tabBars.firstMatch.exists, element("chatMoreMenu", in: app).exists {
+		let back = app.navigationBars.buttons.firstMatch
+		if back.exists { back.tap() }
+	}
 	let tabBarButton = app.tabBars.buttons[title]
 	if tabBarButton.waitForExistence(timeout: 10) {
 		return tabBarButton
@@ -474,7 +512,13 @@ func assertNoConnectedAppsBanner(
 /// Keeps a screenshot in the result bundle, for a flow worth looking at even when it passes.
 @MainActor
 func attachScreenshot(_ name: String, of app: XCUIApplication, in test: XCTestCase) {
-	let attachment = XCTAttachment(screenshot: app.screenshot())
+	// On a Mac the app's own screenshot is the whole desktop.
+	#if os(macOS)
+		let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+	#else
+		// The app's own screenshot is cut off when an iPad is on its side.
+		let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+	#endif
 	attachment.name = name
 	attachment.lifetime = .keepAlways
 	test.add(attachment)

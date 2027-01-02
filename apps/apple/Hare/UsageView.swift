@@ -83,8 +83,7 @@ struct UsageView: View {
 					}
 				}
 				.formStyle(.grouped)
-				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-				.frame(maxWidth: .infinity)
+				.readableListWidth()
 			} else if let error = model.usageError {
 				ContentUnavailableView {
 					Label("Couldn't Load Usage", systemImage: "chart.bar")

@@ -143,8 +143,7 @@ struct MembersView: View {
 				}
 				.formStyle(.grouped)
 				.searchable(text: $searchQuery, prompt: "Search members or invites")
-				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-				.frame(maxWidth: .infinity)
+				.readableListWidth()
 			} else if let error = model.membersError {
 				ContentUnavailableView {
 					Label("Couldn't Load Members", systemImage: "person.3")

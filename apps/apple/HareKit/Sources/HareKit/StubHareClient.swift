@@ -47,6 +47,7 @@ public actor StubHareClient: HareClient {
 
 	var pausedAgentIDs: Set<Agent.ID> = []
 	var deletedAgentIDs: Set<Agent.ID> = []
+	var archivedAgentIDs: Set<Agent.ID> = []
 	var createdAgentsByOrg: [Org.ID: [Agent]] = [:]
 	var nextAgentNumber = 1
 	var skillsByAgent: [Agent.ID: [AgentSkill]] = [

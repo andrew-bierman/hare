@@ -9,6 +9,13 @@ export const agentsQuery = (orgId: string) =>
 		enabled: Boolean(orgId),
 	})
 
+export const archivedAgentsQuery = (orgId: string) =>
+	queryOptions({
+		queryKey: ['agents', orgId, 'archived'] as const,
+		queryFn: async () => unwrap(await (await apiClient()).v1.orgs({ orgId }).agents.archived.get()),
+		enabled: Boolean(orgId),
+	})
+
 export const newAgentOptionsQuery = (orgId: string) =>
 	queryOptions({
 		queryKey: ['agents', orgId, 'new-options'] as const,

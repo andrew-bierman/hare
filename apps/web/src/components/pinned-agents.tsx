@@ -1,8 +1,10 @@
-// The sidebar's pinned agents, each shown as its own character, with unpin on hover.
+// The sidebar's pinned agents, each shown as its own character, with a "more" menu.
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from '@tanstack/react-router'
-import { PinOffIcon } from 'lucide-react'
+import { MoreHorizontalIcon, PinOffIcon } from 'lucide-react'
+import { AgentMenu } from '@/components/agent-lifecycle'
 import { PersonaDot } from '@/components/persona/agent-persona'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import {
 	SidebarGroup,
 	SidebarGroupLabel,
@@ -59,9 +61,21 @@ function PinnedAgent({
 					<span title={name}>{name}</span>
 				</Link>
 			</SidebarMenuButton>
-			<SidebarMenuAction showOnHover aria-label={`Unpin ${name}`} onClick={onUnpin}>
-				<PinOffIcon />
-			</SidebarMenuAction>
+			<AgentMenu
+				orgId={orgId}
+				agentId={agentId}
+				side="right"
+				trigger={(label) => (
+					<SidebarMenuAction aria-label={label}>
+						<MoreHorizontalIcon />
+					</SidebarMenuAction>
+				)}
+			>
+				<DropdownMenuItem onSelect={onUnpin}>
+					<PinOffIcon />
+					Unpin
+				</DropdownMenuItem>
+			</AgentMenu>
 		</SidebarMenuItem>
 	)
 }

@@ -679,6 +679,24 @@ describe('what deleting an account leaves', () => {
 		expect(await countFor(agentInstances, eq(agentInstances.userId, u.id))).toBe(0)
 	})
 
+	it.each([
+		['an organization that goes with them', false],
+		['one kept for its billing history', true],
+	])('deletes an archived agent and its thread in %s', async (_, ledger) => {
+		const u = await seedUser('Archiver')
+		const orgId = await seedOrg('Personal', u.id, { ledger })
+		const agentId = await seedFullAgent(orgId, u.id)
+		await db.update(agents).set({ archivedAt: NOW() }).where(eq(agents.id, agentId))
+
+		destroyed.length = 0
+		await invoke(deleteAccountOp, deps, principalOf(u), undefined)
+
+		expect(await countFor(user, eq(user.id, u.id))).toBe(0)
+		expect(await countFor(agents, eq(agents.id, agentId))).toBe(0)
+		expect(await countFor(agentVersions, eq(agentVersions.agentId, agentId))).toBe(0)
+		expect(destroyed).toContain(`${agentId}.${u.id}`)
+	})
+
 	it('destroys an agent and an organization made while the account is being deleted', async () => {
 		const u = await seedUser('Busy Tab')
 		const orgId = await seedOrg('Personal', u.id, { ledger: true })

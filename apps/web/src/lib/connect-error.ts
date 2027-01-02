@@ -68,6 +68,14 @@ export function describeConnectError(
 			detail,
 		}
 	}
+	if (refusal === 'agent_archived') {
+		return {
+			title: 'This agent is archived',
+			description: 'Restore the agent to carry on where the conversation stopped.',
+			action: 'none',
+			detail,
+		}
+	}
 	if (refusal === 'org_suspended') {
 		return {
 			title: 'This organization is suspended',

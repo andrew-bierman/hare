@@ -19,10 +19,8 @@ struct AgentsList: View {
 	@State private var statusFilter: StatusFilter = .all
 	@State private var settingsAgent: Agent?
 	@State private var showsCreateAgent = false
-	@State private var pauseError: String?
-	@State private var pauseFeedbackCount = 0
-	@State private var deletingAgent: Agent?
-	@State private var deleteError: String?
+	@State private var showsArchived = false
+	@State private var action: AgentAction?
 
 	private var canManage: Bool { model.canManageAgents }
 	private var hasPausedAgents: Bool { model.agents.contains { $0.status == .suspended } }
@@ -48,10 +46,8 @@ struct AgentsList: View {
 		list
 			.searchable(text: $query, prompt: "Search Agents")
 			// A wide detail column keeps the list at a readable measure; compact iPhone is unchanged.
-			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-			.frame(maxWidth: .infinity)
+			.readableListWidth()
 			.navigationTitle("Agents")
-			.hareSensoryFeedback(.success, trigger: pauseFeedbackCount)
 			.hareSensoryFeedback(.selection, trigger: selection?.wrappedValue)
 			.hareSensoryFeedback(.selection, trigger: statusFilter)
 			.animation(HareMotion.animation(HareMotion.standard, reduceMotion: reduceMotion), value: shown.count)
@@ -91,6 +87,9 @@ struct AgentsList: View {
 						if canManage {
 							Button("Create Agent", systemImage: "plus") { showsCreateAgent = true }
 						}
+						if !model.archivedAgents.isEmpty {
+							Button("View Archived", systemImage: "archivebox") { showsArchived = true }
+						}
 					}
 				} else if shown.isEmpty {
 					if statusFilter != .all, query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -117,42 +116,8 @@ struct AgentsList: View {
 					CreateAgentSheet(orgID: orgID)
 				}
 			}
-			.alert(
-				"Couldn't Update Agent",
-				isPresented: Binding(
-					get: { pauseError != nil },
-					set: { if !$0 { pauseError = nil } }
-				)
-			) {
-				Button("OK", role: .cancel) {}
-			} message: {
-				Text(pauseError ?? "")
-			}
-			.alert(
-				"Delete \(deletingAgent?.name ?? "this agent")?",
-				isPresented: Binding(
-					get: { deletingAgent != nil },
-					set: { if !$0 { deletingAgent = nil } }
-				)
-			) {
-				Button("Delete Agent", role: .destructive) {
-					if let agent = deletingAgent { deleteAgent(agent) }
-				}
-				Button("Cancel", role: .cancel) {}
-			} message: {
-				Text("This removes the agent, its settings, chats, files, schedules, webhooks and workflows. Usage and billing history stay. This cannot be undone.")
-			}
-			.alert(
-				"Couldn't Delete Agent",
-				isPresented: Binding(
-					get: { deleteError != nil },
-					set: { if !$0 { deleteError = nil } }
-				)
-			) {
-				Button("OK", role: .cancel) {}
-			} message: {
-				Text(deleteError ?? "")
-			}
+			.sheet(isPresented: $showsArchived) { ArchivedAgentsView() }
+			.agentLifecycle($action)
 	}
 
 	@ViewBuilder
@@ -161,11 +126,13 @@ struct AgentsList: View {
 			List(selection: selection) {
 				statusFilterSection
 				rows
+				archivedSection
 			}
 		} else {
 			List {
 				statusFilterSection
 				rows
+				archivedSection
 			}
 		}
 	}
@@ -187,47 +154,25 @@ struct AgentsList: View {
 
 	private var rows: some View {
 		ForEach(shown) { agent in
-			NavigationLink(value: agent.id) {
-				AgentRow(agent: agent)
-					.equatable()
-			}
-			.accessibilityLabel(agent.name)
-			.accessibilityValue(agent.modelId ?? "No version yet")
-			.agentActions(
-				agent,
-				settings: $settingsAgent,
-				canManage: canManage,
-				onTogglePause: { togglePause($0) },
-				onDelete: { deletingAgent = $0 }
-			)
+			AgentListItemRow(agent: agent, settings: $settingsAgent, action: $action)
 		}
 	}
 
-	private func deleteAgent(_ agent: Agent) {
-		guard let orgID = model.selectedOrgID else { return }
-		Task {
-			do {
-				_ = try await model.client.deleteAgent(orgId: orgID, agentId: agent.id)
-				deletingAgent = nil
-				await model.loadAgents()
-			} catch {
-				deletingAgent = nil
-				deleteError = error.localizedDescription
-			}
-		}
-	}
-
-	private func togglePause(_ agent: Agent) {
-		guard let orgID = model.selectedOrgID else { return }
-		let paused = agent.status != .suspended
-		Task {
-			do {
-				_ = try await model.client.setAgentPaused(
-					orgId: orgID, agentId: agent.id, paused: paused)
-				pauseFeedbackCount += 1
-				await model.loadAgents()
-			} catch {
-				pauseError = error.localizedDescription
+	@ViewBuilder
+	private var archivedSection: some View {
+		if !model.archivedAgents.isEmpty {
+			Section {
+				Button {
+					showsArchived = true
+				} label: {
+					LabeledContent {
+						Text(model.archivedAgents.count, format: .number)
+					} label: {
+						Label("Archived", systemImage: "archivebox")
+					}
+				}
+				.accessibilityIdentifier("archivedAgents")
+				.selectionDisabled()
 			}
 		}
 	}
@@ -235,17 +180,18 @@ struct AgentsList: View {
 
 struct AgentRow: View, Equatable {
 	let agent: Agent
+	var isArchived = false
 	@ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 24
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.agent == rhs.agent
+		lhs.agent == rhs.agent && lhs.isArchived == rhs.isArchived
 	}
 
 	var body: some View {
 		HStack(spacing: HareSpacing.md) {
 			AgentPersonaView(
 				agentID: agent.id,
-				state: agent.status == .suspended ? .asleep : .idle,
+				state: isArchived || agent.status == .suspended ? .asleep : .idle,
 				size: max(28, iconWidth + 4)
 			)
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
@@ -263,7 +209,7 @@ struct AgentRow: View, Equatable {
 		}
 		.padding(.vertical, HareSpacing.xxs)
 		.accessibilityElement(children: .combine)
-		.accessibilityHint("Open chat with \(agent.name).")
+		.accessibilityHint(isArchived ? "Archived." : "Open chat with \(agent.name).")
 	}
 }
 
@@ -272,78 +218,5 @@ struct PausedBadge: View {
 	var body: some View {
 		HareBadge("Paused", tone: .warning)
 			.accessibilityLabel("Paused")
-	}
-}
-
-extension View {
-	/// Swipe actions and a context menu for an agent row: open in new window, pause/resume, settings, and copy ID.
-	func agentActions(
-		_ agent: Agent,
-		settings: Binding<Agent?>,
-		canManage: Bool = false,
-		onTogglePause: @escaping (Agent) -> Void = { _ in },
-		onDelete: @escaping (Agent) -> Void = { _ in }
-	) -> some View {
-		modifier(
-			AgentActionsModifier(
-				agent: agent,
-				settings: settings,
-				canManage: canManage,
-				onTogglePause: onTogglePause,
-				onDelete: onDelete
-			)
-		)
-	}
-}
-
-private struct AgentActionsModifier: ViewModifier {
-	let agent: Agent
-	@Binding var settings: Agent?
-	let canManage: Bool
-	let onTogglePause: (Agent) -> Void
-	let onDelete: (Agent) -> Void
-	@Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
-	@Environment(\.openWindow) private var openWindow
-
-	func body(content: Content) -> some View {
-		let paused = agent.status == .suspended
-		content
-			.swipeActions(edge: .trailing) {
-				Button("Settings", systemImage: "gearshape") { settings = agent }
-					.tint(.gray)
-				if canManage {
-					Button {
-						onTogglePause(agent)
-					} label: {
-						Label(
-							paused ? "Resume agent" : "Pause agent",
-							systemImage: paused ? "play.circle" : "pause.circle"
-						)
-					}
-					.tint(paused ? HareColors.success : HareColors.warning)
-				}
-			}
-			.contextMenu {
-				if supportsMultipleWindows {
-					Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-						openWindow(id: "agent", value: agent.id)
-					}
-				}
-				Button("Settings", systemImage: "gearshape") { settings = agent }
-				if canManage {
-					Button {
-						onTogglePause(agent)
-					} label: {
-						Label(
-							paused ? "Resume agent" : "Pause agent",
-							systemImage: paused ? "play.circle" : "pause.circle"
-						)
-					}
-					Button("Delete agent", systemImage: "trash", role: .destructive) {
-						onDelete(agent)
-					}
-				}
-				Button("Copy Agent ID", systemImage: "doc.on.doc") { Pasteboard.copy(agent.id) }
-			}
 	}
 }

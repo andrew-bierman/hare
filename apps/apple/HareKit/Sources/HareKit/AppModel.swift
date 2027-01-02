@@ -12,6 +12,8 @@ public final class AppModel {
 	/// The signed-in user, for the Account screen; nil until loaded.
 	public internal(set) var user: Me.User?
 	public internal(set) var agents: [Agent] = []
+	/// The selected org's archived agents; empty until loaded, and against a server without archiving.
+	public internal(set) var archivedAgents: [Agent] = []
 	/// `persona.color` by agent, for the agents whose definition has been read; see `personaColor(for:)`.
 	public internal(set) var personaColors: [Agent.ID: PersonaColor] = [:]
 	/// The mascot by agent, for those whose definition asks for one; see `personaMascot(for:)`.
@@ -432,6 +434,7 @@ public final class AppModel {
 	public func loadAgents() async {
 		guard let orgID = selectedOrgID else {
 			agents = []
+			archivedAgents = []
 			return
 		}
 		let session = session
@@ -442,6 +445,9 @@ public final class AppModel {
 			self.agents = agents
 			settledAgents = Loaded(orgID: orgID, value: ())
 			cache.save(agents, for: .agents(orgID: orgID))
+			let archived = (try? await client.archivedAgents(orgId: orgID)) ?? []
+			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
+			archivedAgents = archived
 		} catch {
 			handle(error, session: session)
 			settleAgents(orgID: orgID, after: error, session: session)
@@ -470,6 +476,7 @@ public final class AppModel {
 	}
 
 	private func hydrateOrgFromCache(_ orgID: Org.ID?) {
+		archivedAgents = []
 		guard isSignedIn, let orgID else {
 			agents = []
 			settledAgents = nil
@@ -500,6 +507,7 @@ public final class AppModel {
 		orgs = []
 		user = nil
 		agents = []
+		archivedAgents = []
 		personaColors = [:]
 		personaMascots = [:]
 		settledAgents = nil
