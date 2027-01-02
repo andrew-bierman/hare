@@ -434,44 +434,76 @@ describe('Apple tokens for account deletion', () => {
 		expect(await db.select().from(appleTokens).where(eq(appleTokens.userId, userId))).toEqual([])
 	})
 
-	it.each([
-		['both end', [200, 200], []],
-		['Apple refuses both', [400, 400], ['app', 'web']],
-		['Apple refuses one', [200, 400], ['web']],
-	])('keeps for account deletion what unlinking could not revoke: %s', async (_, revoke, left) => {
-		const testEnv = await keyedEnv()
-		const { userId, cookie } = await appSignIn({ testEnv, code: 'good-code' })
-		await db.insert(account).values({
-			id: crypto.randomUUID(),
-			accountId: crypto.randomUUID(),
-			providerId: 'github',
-			userId,
-			createdAt: new Date(),
-			updatedAt: new Date(),
-		})
-		const ofApple = and(eq(account.userId, userId), eq(account.providerId, 'apple'))
-		const [linked] = await db
-			.update(account)
-			.set({ refreshToken: 'web-refresh' })
-			.where(ofApple)
-			.returning()
-		const apple = await fakeApple({ jwk: {}, idToken: '', revoke: [...revoke] })
-		try {
-			const response = await createAuth(testEnv).handler(
+	/** The website unlinks through Better Auth; the iPhone, iPad and Mac app through Hare's API. */
+	const UNLINK = {
+		website: (options: { testEnv: TestAuthEnv; cookie: string; accountId: string }) =>
+			createAuth(options.testEnv).handler(
 				new Request(`${BASE}/api/auth/unlink-account`, {
 					method: 'POST',
-					headers: { 'content-type': 'application/json', cookie, origin: BASE },
-					body: JSON.stringify({ accountId: linked!.id }),
+					headers: {
+						'content-type': 'application/json',
+						cookie: options.cookie,
+						origin: BASE,
+					},
+					body: JSON.stringify({ accountId: options.accountId }),
 				}),
-			)
-			expect(response.status).toBe(200)
-			expect(apple.calls.map((call) => call.form.token)).toEqual(['app-refresh', 'web-refresh'])
-		} finally {
-			apple.restore()
-		}
-		const rows = await db.select().from(appleTokens).where(eq(appleTokens.userId, userId))
-		expect(rows.map((row) => row.client).sort()).toEqual(left)
-	})
+			),
+		app: (options: { testEnv: TestAuthEnv; cookie: string; accountId: string }) =>
+			exports.default.fetch(`${BASE}/api/v1/me/linked-accounts/${options.accountId}`, {
+				method: 'DELETE',
+				headers: { cookie: options.cookie, origin: BASE },
+			}),
+	}
+
+	it.each(
+		(['website', 'app'] as const).flatMap((from) => [
+			{ from, case: 'both end', revoke: [200, 200], left: [] },
+			{ from, case: 'Apple refuses both', revoke: [400, 400], left: ['app', 'web'] },
+			{ from, case: 'Apple refuses one', revoke: [200, 400], left: ['web'] },
+		]),
+	)(
+		'keeps for account deletion what unlinking from the $from could not revoke: $case',
+		async ({ from, revoke, left }) => {
+			const testEnv = await keyedEnv()
+			const { userId, cookie } = await appSignIn({ testEnv, code: 'good-code' })
+			await db.insert(account).values({
+				id: crypto.randomUUID(),
+				accountId: crypto.randomUUID(),
+				providerId: 'github',
+				userId,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			})
+			const ofApple = and(eq(account.userId, userId), eq(account.providerId, 'apple'))
+			const [linked] = await db
+				.update(account)
+				.set({ refreshToken: 'web-refresh' })
+				.where(ofApple)
+				.returning()
+			const apple = await fakeApple({ jwk: {}, idToken: '', revoke: [...revoke] })
+			try {
+				// The deployed Worker reads its own env, which has no Apple key.
+				const before = { ...env }
+				Object.assign(env, testEnv)
+				try {
+					const response = await UNLINK[from]({ testEnv, cookie, accountId: linked!.id })
+					expect(response.status).toBe(200)
+					await vi.waitFor(async () => {
+						const rows = await db.select().from(appleTokens).where(eq(appleTokens.userId, userId))
+						expect(apple.calls.map((call) => call.form.token)).toEqual([
+							'app-refresh',
+							'web-refresh',
+						])
+						expect(rows.map((row) => row.client).sort()).toEqual(left)
+					})
+				} finally {
+					Object.assign(env, before)
+				}
+			} finally {
+				apple.restore()
+			}
+		},
+	)
 
 	it('never logs a token when the database refuses it', async () => {
 		const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
