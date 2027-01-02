@@ -9,6 +9,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 7feb2758597685ee9d372765165daf61cdcb6a0a
       - working-directory: apps/apple
         run: |
           git log -1 --format='%H %s'
@@ -21,6 +23,8 @@ jobs:
   iphone:
     runs-on: macos-latest
     timeout-minutes: 60
+    needs: [kit]
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v4
       - run: bash .github/ui.sh iPhone light AccountUITests TemporaryPictureUITests
@@ -35,7 +39,7 @@ jobs:
   mac:
     runs-on: macos-latest
     timeout-minutes: 60
-    needs: [kit]
+    needs: [iphone]
     if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v4
