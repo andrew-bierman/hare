@@ -30,6 +30,7 @@ import {
 	type DestroyAgentInstancesRpcResponse,
 } from './delete-agent'
 import { authorize } from './authorize'
+import { quietCodemodeLog } from './codemode-log'
 import {
 	deleteAgentFileRpc,
 	type DeleteAgentFileRpcInput,
@@ -54,6 +55,8 @@ import { type AnalyticsSecrets, reconcileLastHour } from './reconcile'
 import { executeAgentRun, type RunAgentRpcInput, type RunAgentRpcResponse } from './runs'
 import { handleWebhookRequest, type WebhookSecrets } from './webhooks'
 import { workflowRpc } from './workflows/rpc'
+
+quietCodemodeLog(console)
 
 /** Codemode keeps each agent's code runs in a facet of this class, found by its export name. */
 export { CodemodeRuntime } from '@cloudflare/codemode'
