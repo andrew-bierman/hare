@@ -1,17 +1,22 @@
 import {
 	Client,
 	InsufficientScopeError,
+	isJSONRPCRequest,
+	type JSONRPCMessage,
+	ProtocolError,
 	SdkError,
 	SdkErrorCode,
 	SdkHttpError,
 	StreamableHTTPClientTransport,
 	type Tool,
+	type TransportSendOptions,
 	UnauthorizedError,
 } from '@modelcontextprotocol/client'
 import packageJson from '../package.json' with { type: 'json' }
 import type { CredentialStore } from './credentials'
 import { CliError, signedOutError } from './errors'
 import { mcpUrl, StoredOAuthProvider, tokenOrganization } from './oauth'
+import { TimedOutError, UnansweredError } from './retry'
 
 export type Operation = Tool
 
@@ -29,8 +34,30 @@ export interface HareApi {
 	close: () => Promise<void>
 }
 
-/** Raised when a call may have reached the server although no answer came back. */
-export class TimedOutError extends CliError {}
+/** In the range JSON-RPC leaves to implementations, and used by neither the SDK nor Hare. */
+const STREAM_LOST = -32_050
+
+/**
+ * Fails a request whose reply stream ends without a reply. The SDK drops that event, which leaves the
+ * request waiting for its whole timeout.
+ */
+class Transport extends StreamableHTTPClientTransport {
+	override send(message: JSONRPCMessage | JSONRPCMessage[], options?: TransportSendOptions) {
+		if (Array.isArray(message) || !isJSONRPCRequest(message)) return super.send(message, options)
+		return super.send(message, {
+			...options,
+			onRequestStreamEnd: () => {
+				options?.onRequestStreamEnd?.()
+				// Ignored when the reply has arrived, as the request is no longer waiting.
+				this.onmessage?.({
+					jsonrpc: '2.0',
+					id: message.id,
+					error: { code: STREAM_LOST, message: 'The reply stream ended early.' },
+				})
+			},
+		})
+	}
+}
 
 const SCOPE_HINTS: Record<string, string> = {
 	'hare:write': 'This sign-in is read-only. Run `hare login` to allow changes.',
@@ -51,9 +78,13 @@ function explain(error: unknown, origin: string): unknown {
 	if (error instanceof SdkHttpError) {
 		if (error.status === 401) return signedOutError('Your sign-in has expired or was revoked.')
 		if (error.status === 429) {
-			return new CliError('Too many requests.', { hint: 'Wait a minute and try again.' })
+			return new UnansweredError('Too many requests.', { hint: 'Wait a minute and try again.' })
 		}
-		return new CliError(`${origin} answered HTTP ${error.status}.`)
+		const message = `${origin} answered HTTP ${error.status}.`
+		return (error.status ?? 0) >= 500 ? new UnansweredError(message) : new CliError(message)
+	}
+	if (error instanceof ProtocolError && error.code === STREAM_LOST) {
+		return new UnansweredError(`The connection to ${origin} was lost.`)
 	}
 	if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) {
 		return new TimedOutError('Hare did not answer in time.')
@@ -61,7 +92,7 @@ function explain(error: unknown, origin: string): unknown {
 	// fetch reports every network failure as a TypeError and keeps the reason in `cause`.
 	if (error instanceof TypeError) {
 		const { cause } = error
-		return new CliError(
+		return new UnansweredError(
 			`Could not reach ${origin}${cause instanceof Error ? `: ${cause.message}` : '.'}`,
 		)
 	}
@@ -78,7 +109,7 @@ export async function connect(options: {
 		throw signedOutError(`You are not signed in to ${origin}.`)
 	}
 	const client = new Client({ name: 'hare-cli', version: packageJson.version })
-	const transport = new StreamableHTTPClientTransport(mcpUrl(origin), {
+	const transport = new Transport(mcpUrl(origin), {
 		authProvider: new StoredOAuthProvider({ store, origin }),
 		onInsufficientScope: 'throw',
 	})
