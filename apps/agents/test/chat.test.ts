@@ -21,6 +21,7 @@ import {
 	voiceAssistantTemplate,
 	webResearcherTemplate,
 } from '../../../packages/templates/src'
+import { quietCodemodeLog } from '../src/codemode-log'
 import { formatModelChatError, turnOriginFor, withReasoningFallback } from '../src/hare-chat'
 import {
 	ask,
@@ -1805,6 +1806,28 @@ describe('Tool approval', () => {
 			expect((await stub.stubCallsForTest()).browser).toBe(before)
 		},
 	)
+
+	it('keeps a failed call’s message and made-up method name out of the log', async () => {
+		// The production entry installs the wrapper.
+		expect(console.error.name).toContain('withoutCodemodeDetail')
+		const agentId = await seedAgent(
+			definition({ tools: { codeExecution: true, approval: { codeExecution: 'always' } } }),
+		)
+		const real = console.error
+		const log = vi.fn()
+		console.error = log
+		quietCodemodeLog(console)
+		try {
+			await ask(
+				agentId,
+				runCode("async () => { try { await tools.PRIVATE_METHOD({}) } catch {} return 'ran' }"),
+			)
+		} finally {
+			console.error = real
+		}
+		expect(log.mock.calls).toContainEqual(['codemode: a call from sandboxed code failed (Error)'])
+		expect(log.mock.calls.flat().map(String).join('\n')).not.toContain('PRIVATE_METHOD')
+	})
 
 	it('pauses code at an Ask tool and runs it once the action shown is approved', async () => {
 		const agentId = await seedAgent(
