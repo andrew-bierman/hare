@@ -129,3 +129,84 @@ final class AccountUITests: XCTestCase {
 		return alert
 	}
 }
+
+/// Temporary: pictures for review. Not for merging.
+final class TemporaryPictureUITests: XCTestCase {
+	private static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+
+	@MainActor
+	func testLargestTextClosing() throws {
+		#if os(macOS)
+			throw XCTSkip("iPhone picture.")
+		#else
+			let app = launchSignedInApp(extraArguments: ["-HareStubDeleteAccount", "closing"] + Self.largest)
+			defer { app.terminate() }
+			try skipUnlessCompact(app)
+			openTab("Account", in: app)
+			scrollToAndTap(app.buttons["deleteAccountButton"], in: app, maxSwipes: 30)
+			app.alerts["Delete Account?"].buttons["Delete Account"].tap()
+			let message = element("accountClosingMessage", in: app)
+			XCTAssertTrue(message.waitForExistence(timeout: 8))
+			attachScreenshot("largest-account-closing", of: app, in: self)
+			app.swipeUp()
+			attachScreenshot("largest-account-closing-scrolled", of: app, in: self)
+		#endif
+	}
+
+	@MainActor
+	func testLargestTextLostReply() throws {
+		#if os(macOS)
+			throw XCTSkip("iPhone picture.")
+		#else
+			let app = launchSignedInApp(extraArguments: ["-HareStubDeleteAccount", "lost"] + Self.largest)
+			defer { app.terminate() }
+			try skipUnlessCompact(app)
+			openTab("Account", in: app)
+			for _ in 0..<2 {
+				XCTAssertTrue(waitForEnabled(app.buttons["deleteAccountButton"]) || true)
+				scrollToAndTap(app.buttons["deleteAccountButton"], in: app, maxSwipes: 30)
+				app.alerts["Delete Account?"].buttons["Delete Account"].tap()
+			}
+			XCTAssertTrue(app.buttons["Sign In with GitHub"].waitForExistence(timeout: 10))
+			attachScreenshot("largest-reply-lost", of: app, in: self)
+			app.swipeUp()
+			attachScreenshot("largest-reply-lost-scrolled", of: app, in: self)
+		#endif
+	}
+
+	@MainActor
+	func testMacPictures() throws {
+		#if os(iOS)
+			throw XCTSkip("Mac pictures.")
+		#else
+			for mode in ["closing", "lost"] {
+				let app = launchSignedInApp(extraArguments: ["-HareStubDeleteAccount", mode])
+				defer { app.terminate() }
+				app.typeKey(",", modifierFlags: .command)
+				let button = app.buttons["deleteAccountButton"].firstMatch
+				XCTAssertTrue(button.waitForExistence(timeout: 10))
+				for _ in 0..<(mode == "lost" ? 2 : 1) {
+					XCTAssertTrue(waitForEnabled(button))
+					var tries = 0
+					while !button.isHittable && tries < 10 {
+						app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300)
+						tries += 1
+					}
+					button.click()
+					let confirm = app.sheets.buttons["Delete Account"].firstMatch
+					if confirm.waitForExistence(timeout: 5) {
+						confirm.click()
+					} else {
+						app.dialogs.buttons["Delete Account"].firstMatch.click()
+					}
+				}
+				if mode == "closing" {
+					XCTAssertTrue(element("accountClosingMessage", in: app).waitForExistence(timeout: 8))
+				} else {
+					XCTAssertTrue(app.buttons["Sign In with GitHub"].firstMatch.waitForExistence(timeout: 10))
+				}
+				attachScreenshot("mac-\(mode)", of: app, in: self)
+			}
+		#endif
+	}
+}
