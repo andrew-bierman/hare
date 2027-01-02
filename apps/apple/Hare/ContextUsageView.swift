@@ -152,7 +152,7 @@ enum ContextUsageEstimator {
 			4
 		case .bool(let flag):
 			flag ? 4 : 5
-		case .number:
+		case .number, .largeInteger:
 			6
 		case .string(let text):
 			text.utf8.count + 2

@@ -23,6 +23,46 @@ struct JSONValueStreamReducerTests {
 		#expect(parsed.jsonString == #"{"items":[false,null,"x"],"ok":true,"one":1,"zero":0}"#)
 	}
 
+	@Test func wholeNumbersTooLargeForADoubleKeepEveryDigit() throws {
+		for digits in ["9007199254740993", "-9007199254740993", "1152921504606846976", "1234567890123456768", "1234567890123456789",
+			"18446744073709551615", "1234567890123456789012345"] {
+			let text = "{\"id\":\(digits)}"
+			let parsed = try #require(JSONValue.parse(text))
+			#expect(parsed.jsonString == text)
+			let decoded = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+			#expect(decoded == parsed)
+			#expect(decoded.jsonString == text)
+			#expect(parsed["id"]?.number == Double(digits))
+		}
+		// Numbers a `Double` holds exactly stay ordinary numbers.
+		#expect(JSONValue.parse("9007199254740992") == .number(9_007_199_254_740_992))
+		for text in ["1e23", "1.2345678901234568e25", "1e300"] {
+			let expected = JSONValue.number(try #require(Double(text)))
+			#expect(JSONValue.parse(text) == expected)
+			#expect(try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) == expected)
+		}
+	}
+
+	@Test func questionsKeepLargeWholeNumbers() throws {
+		let frame: JSONValue = try #require(JSONValue.parse("""
+			{"type":"hare_elicitations","pending":[{"id":"e1","server":"linear","expiresAt":1900000000000,"mode":"form",
+			"message":"Pick an ID","fields":[
+			{"key":"id","label":"ID","required":true,"type":"integer","maximum":9223372036854775807},
+			{"key":"ref","label":"Ref","required":true,"type":"number","maximum":9223372036854775807,"default":9223372036854775807}]}]}
+			"""))
+		let prompt = try #require(ElicitationPrompt.parseFrame(frame)?.first, "A large limit must not hide the question")
+		guard case .form(_, let fields) = prompt.mode else { Issue.record("expected a form"); return }
+		let typed: [String: ElicitationDraftValue] = ["id": .text("9007199254740993"), "ref": .text("9007199254740993")]
+		let answer = JSONValue.object(ElicitationDraft.content(fields: fields, draft: typed))
+		#expect(answer.jsonString == #"{"id":9007199254740993,"ref":9007199254740993}"#)
+
+		// Neither the default nor the message about the limit may crash on a number past `Int`.
+		#expect(ElicitationDraft.initial(for: fields)["ref"] == .text("9.223372036854776e+18"))
+		#expect(ElicitationDraft.validationError(fields: fields, draft: ["id": .text("1"), "ref": .text("10000000000000000000")]) != nil)
+		let long = ElicitationDraft.content(fields: fields, draft: ["ref": .text("10000000000000000001")])
+		#expect(JSONValue.object(long).jsonString == #"{"ref":10000000000000000001}"#)
+	}
+
 	@Test func appendStringAndSubscriptMutationPreserveValuesInPlace() {
 		var part: JSONValue = ["type": "text", "text": ""]
 		part.appendString("Hello", forKey: "text")

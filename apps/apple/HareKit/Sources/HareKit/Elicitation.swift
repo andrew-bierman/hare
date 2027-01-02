@@ -134,8 +134,7 @@ public struct ElicitationField: Codable, Hashable, Sendable, Identifiable {
 	private static func optionalDouble(_ raw: JSONValue?) -> Double?? {
 		switch raw {
 		case nil, .null: .some(nil)
-		case .number(let value): .some(value)
-		default: nil
+		default: raw?.number.map { .some($0) }
 		}
 	}
 
@@ -144,6 +143,8 @@ public struct ElicitationField: Codable, Hashable, Sendable, Identifiable {
 		case nil, .null: .some(nil)
 		case .number(let value):
 			Int(exactly: value).map { .some($0) }
+		case .largeInteger(let value):
+			Int(value.description).map { .some($0) }
 		default: nil
 		}
 	}
@@ -515,14 +516,16 @@ public enum ElicitationDraft {
 				if case .text(let s) = value {
 					let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
 					if !trimmed.isEmpty, let num = Double(trimmed), num.isFinite {
-						result[field.key] = .number(num)
+						// Reading it as JSON keeps the digits of a whole number too long for `Int`.
+						let long = trimmed.allSatisfy(\.isNumber) ? JSONValue.parse(trimmed) : nil
+						result[field.key] = Int(trimmed).map(JSONValue.init(wholeNumber:)) ?? long ?? .number(num)
 					}
 				}
 			case .integer:
 				if case .text(let s) = value {
 					let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
 					if !trimmed.isEmpty, let intVal = Int(trimmed) {
-						result[field.key] = .number(Double(intVal))
+						result[field.key] = JSONValue(wholeNumber: intVal)
 					}
 				}
 			case .select:
@@ -548,11 +551,6 @@ public enum ElicitationDraft {
 	}
 
 	private static func formatNumber(_ value: Double) -> String {
-		if value.truncatingRemainder(dividingBy: 1) == 0,
-			value >= Double(Int.min), value <= Double(Int.max)
-		{
-			return String(Int(value))
-		}
-		return String(value)
+		Int(exactly: value).map(String.init) ?? String(value)
 	}
 }
