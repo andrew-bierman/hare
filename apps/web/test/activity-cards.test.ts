@@ -324,7 +324,7 @@ describe('activity cards SSR and memoization', () => {
 				],
 			}),
 		)
-		expect(triggersHtml).toContain('Webhook · Last delivery accepted · Last rejected <time')
+		expect(triggersHtml).toContain('Webhook · Last delivery accepted</div>')
 		expect(triggersHtml).toContain(`${INSTANT_UTC}</time>: signature did not match`)
 		expect(triggersHtml).toContain('No runs')
 

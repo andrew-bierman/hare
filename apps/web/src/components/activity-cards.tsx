@@ -327,16 +327,14 @@ const TriggerRow = memo(function TriggerRow({
 		<Row
 			icon={<Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
 			title={<AgentLink agentId={trigger.agentId} agentName={trigger.agentName} />}
-			detail={
-				<>
-					{formatTriggerDetail(trigger)}
-					{trigger.lastRejectedAt && trigger.lastRejectionReason ? (
-						<>
-							{' · Last rejected '}
-							<Ago at={trigger.lastRejectedAt} />: {REJECTION_LABELS[trigger.lastRejectionReason]}
-						</>
-					) : null}
-				</>
+			detail={formatTriggerDetail(trigger)}
+			extra={
+				trigger.lastRejectedAt && trigger.lastRejectionReason ? (
+					<>
+						Last rejected <Ago at={trigger.lastRejectedAt} />:{' '}
+						{REJECTION_LABELS[trigger.lastRejectionReason]}
+					</>
+				) : null
 			}
 			value={plural(trigger.runs, 'run')}
 			note={
